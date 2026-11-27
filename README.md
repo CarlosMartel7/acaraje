@@ -144,7 +144,7 @@ so a typo can't be silently ignored.
 | `DATABASE` *(required)* | `config.orm` | `prisma` or `pure-sql` | — |
 | `DATABASE` | `config.provider` | `postgresql`, `mysql` or `sqlite`. Required for `pure-sql`, not allowed for `prisma` (Prisma reads it from your schema) | — |
 | `DATABASE` | `config.schemaPath` | Folder holding the schema, starting with `/` | `/prisma` or `/database` |
-| `STORAGE` | `enable` | Must be `true`: every panel currently includes the file browser | `true` |
+| `STORAGE` | `enable` | Can be left out. If given, it must be `true`: every panel currently includes the file browser | `true` |
 | `STORAGE` | `config.provider` | `minio` or `gcs` | `minio` |
 
 #### Example `acaraje-design.json`

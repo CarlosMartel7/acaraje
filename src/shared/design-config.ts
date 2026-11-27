@@ -77,11 +77,15 @@ const databaseConfig = z.discriminatedUnion("orm", [
 const databaseSection = z.strictObject({ config: databaseConfig });
 
 // Every generated panel ships a file browser today, so storage can't be switched off yet; the
-// `enable` flag is still part of the section so the shape doesn't change once it can be.
+// `enable` flag is still part of the section so the shape doesn't change once it can be. An
+// omitted `enable` defaults to true, whether the section is omitted entirely or only partly
+// written (e.g. just a provider); an explicit `false` is rejected.
 const storageSection = z.strictObject({
-  enable: z.literal(true, {
-    error: "must be true: every generated panel currently includes storage",
-  }),
+  enable: z
+    .literal(true, {
+      error: "must be true: every generated panel currently includes storage",
+    })
+    .default(true),
   config: z
     .strictObject({
       provider: z.enum(STORAGE_PROVIDERS).default("minio"),
@@ -92,7 +96,7 @@ const storageSection = z.strictObject({
 export const designConfigSchema = z.strictObject({
   PANEL: panelSection.prefault({}),
   DATABASE: databaseSection,
-  STORAGE: storageSection.prefault({ enable: true }),
+  STORAGE: storageSection.prefault({}),
 });
 
 // What a developer may write (defaults may be omitted) vs. the effective, fully-resolved design.
