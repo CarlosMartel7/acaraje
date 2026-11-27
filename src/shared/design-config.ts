@@ -23,12 +23,29 @@ export const STORAGE_PROVIDERS = ["minio", "gcs"] as const;
 export const DEFAULT_PANEL_NAME = "Acaraje";
 export const DEFAULT_SCHEMA_PATHS = { prisma: "/prisma", "pure-sql": "/database" } as const;
 
-// Mirrors the "Panel name" prompt's validation, so both installation modes accept the same names.
-const panelName = z
+// The route segment the admin UI is mounted under (app/<segment>/...): lowercase letters and
+// digits joined by single hyphens, e.g. "My Cool Panel!" -> "my-cool-panel". Empty when the name
+// has no letters or digits at all.
+export function panelRouteSegment(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+// The one panel-name rule, shared by the "Panel name" prompt and acaraje-design.json so both
+// installation modes accept exactly the same names — and only names the generator can mount.
+export const panelNameSchema = z
   .string()
   .trim()
   .min(1, "Panel name cannot be empty")
-  .max(15, "Panel name cannot exceed 15 characters");
+  .max(15, "Panel name cannot exceed 15 characters")
+  // An empty name is already reported by min(1) above; don't pile a second message onto it.
+  .refine(
+    (name) => name === "" || panelRouteSegment(name) !== "",
+    "Panel name must contain at least one letter or digit",
+  );
 
 // Mirrors the "Where is your schema located?" prompt: a project-relative folder such as "/prisma".
 const schemaPath = z.string().trim().startsWith("/", "Schema folder should start with '/'");
@@ -36,7 +53,7 @@ const schemaPath = z.string().trim().startsWith("/", "Schema folder should start
 const panelSection = z.strictObject({
   config: z
     .strictObject({
-      name: panelName.default(DEFAULT_PANEL_NAME),
+      name: panelNameSchema.default(DEFAULT_PANEL_NAME),
       api: z.enum(API_LAYERS).default("rest"),
       docker: z.boolean().default(false),
     })

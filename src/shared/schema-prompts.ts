@@ -2,6 +2,7 @@ import * as p from "@clack/prompts";
 import z from "zod";
 import { SqlDatabaseType } from "../steps/sql-parser";
 import { DbProvider } from "../../templates/config/docker-compose.yml";
+import { panelNameSchema } from "./design-config";
 
 // The "prov" prompt only offers lowercase option values, but sqlParser's SqlDatabaseType
 // literals are capitalized — map one onto the other instead of duplicating the prompt options.
@@ -89,13 +90,10 @@ export function buildSchemaSourcePrompts() {
           message: "Panel name",
           placeholder: "Default: Acaraje",
           defaultValue: "Acaraje",
+          // Same rule as PANEL.config.name in acaraje-design.json.
           validate: (value) => {
             if (isBlank(value)) return;
-            const result = z
-              .string()
-              .trim()
-              .max(15, "Name cannot exceed 15 characters")
-              .safeParse(value);
+            const result = panelNameSchema.safeParse(value);
             if (!result.success) {
               return result.error.issues[0]?.message;
             }

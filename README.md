@@ -138,7 +138,7 @@ so a typo can't be silently ignored.
 
 | Section | Key | Values | Default |
 | --- | --- | --- | --- |
-| `PANEL` | `config.name` | Route segment for the admin UI, up to 15 characters | `Acaraje` |
+| `PANEL` | `config.name` | Names the admin UI route (`app/<name>/...`). Up to 15 characters, with at least one letter or digit (`My Cool Panel!` becomes `my-cool-panel`) | `Acaraje` |
 | `PANEL` | `config.api` | `rest` or `trpc` | `rest` |
 | `PANEL` | `config.docker` | Also write `docker-compose.yml` | `false` |
 | `DATABASE` *(required)* | `config.orm` | `prisma` or `pure-sql` | — |
