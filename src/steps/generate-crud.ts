@@ -8,6 +8,9 @@ import * as S from '../../templates/api/crud/[model]/sql'
 import * as S_id from '../../templates/api/crud/[model]/id/sql'
 import * as S_Opt from '../../templates/api/crud/[model]/options/sql'
 import writeLibCrudFilters from '../../templates/lib/crud/resolve-filters'
+import writePrismaFilters from '../../templates/lib/crud/prisma-filters'
+import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
+import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
@@ -29,13 +32,17 @@ export function generateCRUD(
     throw new Error(`CRUD generation for orm "${orm}" is not implemented yet`);
   }
 
-  // Shared by both the prisma.ts and sql.ts route flavors (filtering/sorting, form validation) —
+  // Shared by both the prisma.ts and sql.ts route flavors (filter/sort rules, form validation) —
   // written once under lib/crud/, matching the "@/lib/crud/resolve-filters" and
-  // "@/lib/crud/build-form-schema" imports both the API routes and crud components use.
+  // "@/lib/crud/build-form-schema" imports both the API routes and crud components use. The ORM
+  // adapter that compiles those rules into a query (prisma-filters.ts / kysely-filters.ts) is
+  // written below, only for the client the project actually uses.
   const libDir = path.join(baseDir, "lib")
   const libCrudDir = path.join(libDir, "crud")
   fs.mkdirSync(libCrudDir, { recursive: true })
   fs.writeFileSync(path.join(libCrudDir, "resolve-filters.ts"), writeLibCrudFilters().toString())
+  // Derived from lib/parsed-schema.ts, which generate-seeder writes alongside on init and update.
+  fs.writeFileSync(path.join(libCrudDir, "filter-schema.ts"), writeFilterSchema().toString())
   fs.writeFileSync(path.join(libCrudDir, "build-form-schema.ts"), writeBuildFormSchema().toString())
   // Also needed by the seed route ("@/lib/enum-values") — written here since generate-crud
   // always runs and always writes lib/ unconditionally, giving it one source of truth.
@@ -48,12 +55,14 @@ export function generateCRUD(
   // never needs to know which client the project uses.
   if (orm === "prisma") {
     fs.writeFileSync(path.join(libDir, "prisma.ts"), writePrisma().toString())
+    fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
     // sql-parser.ts only ever sets datasource.provider to one of postgresql/mysql/sqlite
     // (it comes straight from the validated "prov" prompt), so this cast is safe.
     const dbProvider = schema.datasource!.provider as "postgresql" | "mysql" | "sqlite"
     fs.writeFileSync(path.join(libDir, "db.ts"), writeDbClient(dbProvider).toString())
+    fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
 
@@ -102,10 +111,15 @@ function generateTrpcCrud(schema: PrismaSchema.ParsedSchema, orm: string, baseDi
       orm === "prisma"
         // Prisma's `mode: "insensitive"` is supported on PostgreSQL/MongoDB but not in sqlite
         ? writePrismaCrudHandlers(schema, currModel, schema.datasource?.provider !== "sqlite")
-        // Raw SQL's `ilike` is only understood by PostgreSQL — MySQL and SQLite fall back to `like`.
-        : writeKyselyCrudHandlers(currModel, currModel.name, schema.datasource?.provider === "postgresql")
+        : writeKyselyCrudHandlers(currModel, currModel.name, sqlDialect(schema))
     fs.writeFileSync(path.join(modelsDir, `${currModel.name}.ts`), handlersCode.toString())
   }
+}
+
+// The database a pure-SQL project targets, which the Kysely filter adapter needs for text
+// matching and SQLite's value storage. sql-parser.ts only ever sets one of these three providers.
+function sqlDialect(schema: PrismaSchema.ParsedSchema): S.SqlDialect {
+  return schema.datasource!.provider as S.SqlDialect
 }
 
 function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: PrismaSchema.PrismaModel) {
@@ -156,7 +170,7 @@ function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
 
     ${S.writeCreateFoo(db, table)}
 
-    ${S.writeReadFoo(currModel, db, table, caseInsensitive)}
+    ${S.writeReadFoo(currModel, db, table, sqlDialect(schema))}
 
     ${S.writeDeleteFoo(db, table)}
   `

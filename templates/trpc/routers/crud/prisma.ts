@@ -1,24 +1,20 @@
-import { code, imp, joinCode } from "ts-poet";
+import { code, imp } from "ts-poet";
 
 const TRPCError = imp("TRPCError@@trpc/server");
 const internalError = imp("internalError@@/server/trpc/init");
 const CrudHandlers = imp("t:CrudHandlers@@/server/trpc/routers/crud/types");
 const prismaClient = imp("prisma@@/lib/prisma");
-const getFieldKind = imp("getFieldKind@@/lib/crud/resolve-filters");
-const isFilterableField = imp("isFilterableField@@/lib/crud/resolve-filters");
-const isOperatorValidForKind = imp("isOperatorValidForKind@@/lib/crud/resolve-filters");
-const parseFilterValue = imp("parseFilterValue@@/lib/crud/resolve-filters");
-const buildPrismaFilterCondition = imp("buildPrismaFilterCondition@@/lib/crud/resolve-filters");
+const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
+const resolveListQuery = imp("resolveListQuery@@/lib/crud/resolve-filters");
+const buildPrismaListArgs = imp("buildPrismaListArgs@@/lib/crud/prisma-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
 // Written to server/trpc/routers/crud/models/<Model>.ts for orm "prisma".
 // Mirrors templates/api/crud/[model]/{prisma,id/prisma,options/prisma}.ts — keep them in sync.
-//
-// One deliberate difference: the field metadata filters/sorting are checked against is baked in
-// here at generation time (FIELDS / ENUM_NAMES), the way the kysely flavor already does it,
-// instead of reading Prisma's runtime field refs.
+// Filtering and sorting go through the shared rules (lib/crud/resolve-filters.ts) and the Prisma
+// adapter (lib/crud/prisma-filters.ts), with the model metadata from lib/crud/filter-schema.ts.
 export function writePrismaCrudHandlers(
   schema: PrismaSchema.ParsedSchema,
   model: PrismaSchema.PrismaModel,
@@ -27,24 +23,7 @@ export function writePrismaCrudHandlers(
   const modelVar = model.name.charAt(0).toLowerCase() + model.name.slice(1);
   const delegate = code`${prismaClient}.${modelVar}`;
 
-  const fieldsLiteral = `{ ${model.fields
-    .map((f) => `${JSON.stringify(f.name)}: { type: ${JSON.stringify(f.type)}, isRelation: ${f.isRelation}, isList: ${f.isList} }`)
-    .join(", ")} }`;
-  const enumNamesLiteral = JSON.stringify(schema.enums.map((e) => e.name));
-  const hasCreatedAt = model.fields.some((f) => f.name === "createdAt");
-
-  const stringFields = model.fields.filter((f) => f.type === "String" && !f.isRelation && !f.isList);
   const mode = caseInsensitive ? `, mode: "insensitive"` : "";
-  const searchBlock =
-    stringFields.length > 0
-      ? code`
-      if (search) {
-        searchQuery.push({ OR: [${joinCode(
-          stringFields.map((f) => code`{ ${f.name}: { contains: search${mode} } }`),
-          { on: ", " },
-        )}] });
-      }`
-      : code`// No string fields on this model to search`;
 
   const labelField = model.fields.find((f) => LABEL_CANDIDATES.includes(f.name))?.name ?? null;
   const optionsWhere = labelField ? `{ ${labelField}: { contains: search${mode} } }` : "undefined";
@@ -52,42 +31,23 @@ export function writePrismaCrudHandlers(
   const optionsLabel = labelField ? `r.${labelField}` : "r.id";
 
   return code`
-const FIELDS: Record<string, { type: string; isRelation: boolean; isList: boolean }> = ${fieldsLiteral};
-const ENUM_NAMES = new Set<string>(${enumNamesLiteral});
+const MODEL = ${JSON.stringify(model.name)};
 
 // Relation-picker page size, matching the REST options route.
 const OPTIONS_PAGE_SIZE = 20;
 
 export const handlers: ${CrudHandlers} = {
   async list({ page, pageSize, search, filters = [], sortField, sortOrder = "desc" }) {
-    const searchQuery: any[] = [];
-    ${searchBlock}
+    const query = ${resolveListQuery}({ filters, sortField, sortOrder }, ${filterSchema}, MODEL);
+    if (!query.ok) throw new ${TRPCError}({ code: "BAD_REQUEST", message: query.error });
 
-    for (const f of filters) {
-      const field = FIELDS[f.field];
-      if (!field || !${isFilterableField}(field, ENUM_NAMES)) continue;
-
-      const kind = ${getFieldKind}(field.type, ENUM_NAMES)!;
-      if (!${isOperatorValidForKind}(kind, f.operator)) continue;
-
-      const parsedValue = ${parseFilterValue}(kind, f.value);
-      if (!parsedValue.ok) throw new ${TRPCError}({ code: "BAD_REQUEST", message: parsedValue.error });
-
-      searchQuery.push(${buildPrismaFilterCondition}(f.field, kind, f.operator, parsedValue.value, ${caseInsensitive}));
-    }
-
-    let orderBy: Record<string, "asc" | "desc"> | undefined;
-    if (sortField) {
-      const field = FIELDS[sortField];
-      if (!field || !${isFilterableField}(field, ENUM_NAMES)) {
-        throw new ${TRPCError}({ code: "BAD_REQUEST", message: "Sort field is not sortable" });
-      }
-      orderBy = { [sortField]: sortOrder };
-    }${hasCreatedAt ? code` else {
-      orderBy = { createdAt: "desc" };
-    }` : ""}
-
-    const where = searchQuery.length > 0 ? { AND: searchQuery } : {};
+    const { where, orderBy } = ${buildPrismaListArgs}({
+      filter: query.filter,
+      orderBy: query.orderBy,
+      search,
+      searchFields: ${filterSchema}.models[MODEL].searchFields,
+      caseInsensitive: ${caseInsensitive},
+    });
 
     try {
       const [records, total] = await Promise.all([

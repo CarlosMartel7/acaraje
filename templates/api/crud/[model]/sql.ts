@@ -1,160 +1,71 @@
-import { code, imp, joinCode } from "ts-poet";
+import { code, imp } from "ts-poet";
 
 // Ts-poet imports
 const NextRequest = imp("NextRequest@next/server");
 const NextResponse = imp("NextResponse@next/server");
-const isOperatorValidForKind = imp("isOperatorValidForKind@@/lib/crud/resolve-filters");
-const parseFilterValue = imp("parseFilterValue@@/lib/crud/resolve-filters");
-const buildKyselyFilterCondition = imp("buildKyselyFilterCondition@@/lib/crud/resolve-filters");
+const parseFiltersParam = imp("parseFiltersParam@@/lib/crud/resolve-filters");
+const resolveListQuery = imp("resolveListQuery@@/lib/crud/resolve-filters");
+const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
+const buildKyselyWhere = imp("buildKyselyWhere@@/lib/crud/kysely-filters");
+const applyKyselyOrder = imp("applyKyselyOrder@@/lib/crud/kysely-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
 
-// Prisma-schema-style scalar type names.
-const PRISMA_NUMBER_TYPES = new Set(["Int", "Float", "Decimal", "BigInt"]);
-
-// Raw-SQL-style scalar type names (as produced by sql-parser.ts across postgres/mysql/sqlite),
-// with any `(...)` size/precision argument already stripped and the name upper-cased.
-const SQL_STRING_TYPES = new Set(["TEXT", "VARCHAR", "CHAR", "NVARCHAR", "NCHAR", "CLOB", "UUID"]);
-const SQL_NUMBER_TYPES = new Set([
-  "INT", "INTEGER", "SMALLINT", "MEDIUMINT", "BIGINT", "TINYINT",
-  "SERIAL", "BIGSERIAL", "SMALLSERIAL",
-  "FLOAT", "DOUBLE", "REAL", "DECIMAL", "NUMERIC", "MONEY",
-]);
-const SQL_BOOLEAN_TYPES = new Set(["BOOLEAN", "BOOL"]);
-const SQL_DATETIME_TYPES = new Set(["DATETIME", "TIMESTAMP", "TIMESTAMPTZ", "DATE", "TIME", "TIMETZ"]);
-
-function baseSqlType(type: string): string {
-  return type.replace(/\(.*\)/, "").trim().toUpperCase();
-}
-
-// Kysely has no runtime schema/field metadata to introspect (unlike a Prisma delegate), so the
-// field -> kind map is resolved once here, at generation time, from the parsed model, and baked
-// into the route as a plain object literal. The model may come from either prisma-parser.ts
-// (Prisma type names) or sql-parser.ts (raw SQL type names), so both vocabularies are handled.
-export function inferFieldKind(field: PrismaSchema.PrismaField): "string" | "number" | "boolean" | "datetime" | "enum" {
-  // A `-- @enum A | B | C` / `// @enum ...` column is an enum regardless of its storage type
-  // (e.g. sqlite backs it with TEXT).
-  if (field.pseudoEnumValues && field.pseudoEnumValues.length > 0) return "enum";
-
-  if (field.type === "String") return "string";
-  if (field.type === "Boolean") return "boolean";
-  if (field.type === "DateTime") return "datetime";
-  if (PRISMA_NUMBER_TYPES.has(field.type)) return "number";
-
-  const base = baseSqlType(field.type);
-  if (SQL_STRING_TYPES.has(base)) return "string";
-  if (SQL_NUMBER_TYPES.has(base)) return "number";
-  if (SQL_BOOLEAN_TYPES.has(base)) return "boolean";
-  if (SQL_DATETIME_TYPES.has(base)) return "datetime";
-
-  // Anything left is a named Prisma enum, a Postgres `CREATE TYPE ... AS ENUM`, or MySQL's
-  // inline `ENUM(...)`.
-  return "enum";
-}
-
-export function scalarFields(model: PrismaSchema.PrismaModel) {
-  return model.fields.filter((f) => !f.isRelation && !f.isList);
-}
-
-export function fieldKindsLiteral(model: PrismaSchema.PrismaModel) {
-  const entries = scalarFields(model).map(
-    (f) => `${JSON.stringify(f.name)}: ${JSON.stringify(inferFieldKind(f))}`
-  );
-  return `{ ${entries.join(", ")} }`;
-}
+/** The database a pure-SQL project targets, as the Kysely adapter (lib/crud/kysely-filters.ts) names it. */
+export type SqlDialect = "postgresql" | "mysql" | "sqlite";
 
 export function writeReadFoo(
   model: PrismaSchema.PrismaModel,
   db: string,
   table: string,
-  caseInsensitive: boolean,
+  dialect: SqlDialect,
 ) {
-  const stringFields = scalarFields(model).filter((f) => inferFieldKind(f) === "string");
-
-  const likeOp = caseInsensitive ? "ilike" : "like";
-
-  const orClauses = stringFields.map(
-    (f) => code`eb(${JSON.stringify(f.name)}, ${JSON.stringify(likeOp)}, "%" + search + "%")`
-  );
-
-  const searchBlock =
-    stringFields.length > 0
-      ? code`
-        if (search) {
-          conditions.push(eb.or([${joinCode(orClauses, { on: ", " })}]));
-        }
-      `
-      : code`// No string fields on this model to search`;
-
-  const hasCreatedAt = scalarFields(model).some((f) => f.name === "createdAt");
-
   const body = code`
-    const FIELD_KINDS: Record<string, "string" | "number" | "boolean" | "datetime" | "enum"> = ${fieldKindsLiteral(model)};
+    const MODEL = ${JSON.stringify(model.name)};
 
     export async function GET(req: ${NextRequest}) {
       const { searchParams } = new URL(req.url);
       const page = parseInt(searchParams.get("page") || "1");
       const pageSize = parseInt(searchParams.get("pageSize") || "20");
       const search = searchParams.get("search") || "";
-      const sortField = searchParams.get("sortField") || "";
-      const sortOrder = searchParams.get("sortOrder") === "asc" ? "asc" : "desc";
-      const filtersParam = searchParams.get("filters") || "";
 
       try {
-        let filters: Crud.FilterCondition[] = [];
-        if (filtersParam) {
-          try {
-            const parsed = JSON.parse(filtersParam);
-            if (!Array.isArray(parsed)) throw new Error("filters must be an array");
-            filters = parsed;
-          } catch {
-            return ${NextResponse}.json({ error: "Invalid filters parameter: must be a JSON array" }, { status: 400 });
-          }
+        const filtersParam = ${parseFiltersParam}(searchParams.get("filters") || "");
+        if (!filtersParam.ok) {
+          return ${NextResponse}.json({ error: filtersParam.error }, { status: 400 });
         }
 
-        const parsedFilters: { field: string; kind: string; operator: string; value: any }[] = [];
-        for (const f of filters) {
-          const kind = FIELD_KINDS[f.field];
-          if (!kind || !${isOperatorValidForKind}(kind as any, f.operator)) continue;
-
-          const parsedValue = ${parseFilterValue}(kind as any, f.value);
-          if (!parsedValue.ok) {
-            return ${NextResponse}.json({ error: parsedValue.error }, { status: 400 });
-          }
-
-          parsedFilters.push({ field: f.field, kind, operator: f.operator, value: parsedValue.value });
+        const query = ${resolveListQuery}(
+          {
+            filters: filtersParam.filters,
+            sortField: searchParams.get("sortField") || "",
+            sortOrder: searchParams.get("sortOrder") || "",
+          },
+          ${filterSchema},
+          MODEL,
+        );
+        if (!query.ok) {
+          return ${NextResponse}.json({ error: query.error }, { status: 400 });
         }
 
-        let orderColumn: string | undefined;
-        if (sortField) {
-          if (!FIELD_KINDS[sortField]) {
-            return ${NextResponse}.json({ error: "Sort field is not sortable" }, { status: 400 });
-          }
-          orderColumn = sortField;
-        }${hasCreatedAt ? code` else {
-          orderColumn = "createdAt";
-        }` : ""}
+        const applyWhere = (eb: any) =>
+          ${buildKyselyWhere}(eb, {
+            table: ${JSON.stringify(table)},
+            filter: query.filter,
+            search,
+            searchFields: ${filterSchema}.models[MODEL].searchFields,
+            dialect: ${JSON.stringify(dialect)},
+          });
 
-        const applyWhere = (eb: any) => {
-          const conditions: any[] = [];
-
-          ${searchBlock}
-
-          for (const f of parsedFilters) {
-            conditions.push(${buildKyselyFilterCondition}(eb, f.field, f.kind as any, f.operator as any, f.value, ${caseInsensitive}));
-          }
-
-          return conditions.length > 0 ? eb.and(conditions) : eb.and([]);
-        };
-
-        let recordsQuery = ${db}.selectFrom("${table}").selectAll().where(applyWhere);
-        if (orderColumn) {
-          recordsQuery = recordsQuery.orderBy(orderColumn as any, sortOrder);
-        }
-        recordsQuery = recordsQuery.limit(pageSize).offset((page - 1) * pageSize);
+        const recordsQuery = ${applyKyselyOrder}(
+          ${db}.selectFrom("${table}").selectAll().where(applyWhere),
+          query.orderBy,
+          ${filterSchema}.models[MODEL].fieldKinds,
+          ${JSON.stringify(dialect)},
+        ).limit(pageSize).offset((page - 1) * pageSize);
 
         const countQuery = ${db}
           .selectFrom("${table}")
-          .select((eb: any) => eb.fn.countAll().as("count"))
+          .select((eb) => eb.fn.countAll<number | string | bigint>().as("count"))
           .where(applyWhere);
 
         const [records, countResult] = await Promise.all([
