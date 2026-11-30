@@ -65,11 +65,11 @@ export const handlers: ${CrudHandlers} = {
 
       const countQuery = ${db}
         .selectFrom(${tableName} as any)
-        .select((eb: any) => eb.fn.countAll().as("count"))
+        .select((eb) => eb.fn.countAll<number | string | bigint>().as("count"))
         .where(applyWhere);
 
       const [records, countResult] = await Promise.all([recordsQuery.execute(), countQuery.executeTakeFirst()]);
-      const total = Number((countResult as any)?.count ?? 0);
+      const total = Number(countResult?.count ?? 0);
 
       return { records, total, page, pageSize, pageCount: Math.ceil(total / pageSize) };
     } catch (err) {

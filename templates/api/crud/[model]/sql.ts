@@ -65,7 +65,7 @@ export function writeReadFoo(
 
         const countQuery = ${db}
           .selectFrom("${table}")
-          .select((eb: any) => eb.fn.countAll().as("count"))
+          .select((eb) => eb.fn.countAll<number | string | bigint>().as("count"))
           .where(applyWhere);
 
         const [records, countResult] = await Promise.all([
