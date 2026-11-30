@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import folderStructure from "./folder-structure.json";
 import { ApiLayer } from "../shared/api-layer";
+import { panelRouteSegment } from "../shared/design-config";
 
 interface FolderNode {
   name: string;
@@ -21,12 +22,10 @@ function readFolderStructure(): FolderNode[] {
   return folderStructure as FolderNode[];
 }
 
+// Names reaching this point were already validated by panelNameSchema (prompt or design file);
+// the throw only guards direct callers of the generators.
 export function sanitizeProjectName(name: string): string {
-  const sanitized = name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+  const sanitized = panelRouteSegment(name);
 
   if (!sanitized) {
     throw new Error(`Invalid project name "${name}": must contain at least one alphanumeric character`);

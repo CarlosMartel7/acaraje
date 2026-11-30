@@ -2,6 +2,7 @@ import * as p from "@clack/prompts";
 import z from "zod";
 import { SqlDatabaseType } from "../steps/sql-parser";
 import { DbProvider } from "../../templates/config/docker-compose.yml";
+import { panelNameSchema } from "./design-config";
 
 // The "prov" prompt only offers lowercase option values, but sqlParser's SqlDatabaseType
 // literals are capitalized — map one onto the other instead of duplicating the prompt options.
@@ -36,6 +37,34 @@ export function resolveDbProvider(
   );
 }
 
+export type InstallModeAnswers = {
+  useDesignFile: boolean;
+};
+
+// First question of `acaraje init`: a basic installation through the essential prompts, or one
+// driven by an acaraje-design.json the developer (or the setup skill) prepared beforehand. Built
+// lazily for the same reason as buildSchemaSourcePrompts() below.
+export function buildInstallModePrompt() {
+  return p.group(
+    {
+      useDesignFile: () =>
+        p.select({
+          message: "Do you want to use your acaraje-design.json for a more complete installation?",
+          options: [
+            { value: false, label: "No", hint: "basic installation, answer a few prompts" },
+            { value: true, label: "Yes", hint: "read acaraje-design.json from this folder" },
+          ],
+        }),
+    },
+    {
+      onCancel: () => {
+        p.cancel("Setup canceled");
+        process.exit(1);
+      },
+    }
+  );
+}
+
 // @clack/prompts' group() infers each field's type from its own callback, but a callback that
 // reads a sibling's `results.*` (prov reads results.orm, schemaPath reads results.prov) breaks
 // that inference and collapses to `unknown`/`{}`. Annotate the resolved shape explicitly instead
@@ -61,13 +90,10 @@ export function buildSchemaSourcePrompts() {
           message: "Panel name",
           placeholder: "Default: Acaraje",
           defaultValue: "Acaraje",
+          // Same rule as PANEL.config.name in acaraje-design.json.
           validate: (value) => {
             if (isBlank(value)) return;
-            const result = z
-              .string()
-              .trim()
-              .max(15, "Name cannot exceed 15 characters")
-              .safeParse(value);
+            const result = panelNameSchema.safeParse(value);
             if (!result.success) {
               return result.error.issues[0]?.message;
             }
