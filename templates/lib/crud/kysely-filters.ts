@@ -120,8 +120,9 @@ function relationCondition(eb: Eb, node: ${ResolvedRelation}, dialect: SqlDialec
     case "none":
       return eb.not(related(where));
     case "every":
-      // No related record fails the condition.
-      return where ? eb.not(related(eb.not(where))) : eb.and([]);
+      // No related record lacks a definite match. "is not true" also catches records where the
+      // condition is unknown (a NULL value), which plain NOT would let through.
+      return where ? eb.not(related(${sql}<${SqlBool}>\`(\${where}) is not true\`)) : eb.and([]);
   }
 }
 
