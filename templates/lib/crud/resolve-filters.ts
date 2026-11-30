@@ -386,7 +386,7 @@ function resolveCondition(node: any, config: ModelFilterConfig, model: string): 
  * Validates and resolves a filter tree for 'model'. Every part must be valid — an unknown field,
  * an operator the field's kind doesn't support, a value that doesn't parse, an unknown relation
  * or a malformed node fails the whole request, since silently dropping it would show more rows
- * than were asked for. Empty groups match everything.
+ * than were asked for. Empty groups set no condition and are left out.
  */
 export function resolveFilterTree(input: unknown, schema: FilterSchema, model: string): ResolvedGroup | null {
   if (input === undefined || input === null) return null;
@@ -398,26 +398,29 @@ export function resolveFilterTree(input: unknown, schema: FilterSchema, model: s
       throw new FilterError('Invalid filter group: expected { type: "group", combinator: "and" | "or", children: [...] }');
     }
     const config = schema.models[modelName];
+    const children = group.children.map((child: any): ResolvedNode => {
+      if (++nodes > MAX_FILTER_NODES) throw new FilterError("Too many filters (at most " + MAX_FILTER_NODES + ")");
+      if (!child || typeof child !== "object") throw new FilterError("Invalid filter: expected an object");
+      if (child.type === "group") return resolveGroup(child, modelName, depth + 1);
+      if (child.type === "relation") {
+        const relation = typeof child.relation === "string" ? own(config.relations, child.relation) : undefined;
+        if (!relation) throw new FilterError('Relation "' + String(child.relation) + '" of ' + modelName + " cannot be filtered");
+        if (child.mode !== "some" && child.mode !== "every" && child.mode !== "none") {
+          throw new FilterError('Invalid relation mode "' + String(child.mode) + '": expected "some", "every" or "none"');
+        }
+        const where = child.where === undefined ? null : resolveGroup(child.where, relation.target, depth + 1);
+        return { type: "relation", relation, mode: child.mode, where: where && where.children.length > 0 ? where : null };
+      }
+      if (child.type !== undefined && child.type !== "condition") throw new FilterError('Unknown filter type "' + String(child.type) + '"');
+      return resolveCondition(child, config, modelName);
+    });
     return {
       type: "group",
       combinator: group.combinator,
       not: group.not === true,
-      children: group.children.map((child: any): ResolvedNode => {
-        if (++nodes > MAX_FILTER_NODES) throw new FilterError("Too many filters (at most " + MAX_FILTER_NODES + ")");
-        if (!child || typeof child !== "object") throw new FilterError("Invalid filter: expected an object");
-        if (child.type === "group") return resolveGroup(child, modelName, depth + 1);
-        if (child.type === "relation") {
-          const relation = typeof child.relation === "string" ? own(config.relations, child.relation) : undefined;
-          if (!relation) throw new FilterError('Relation "' + String(child.relation) + '" of ' + modelName + " cannot be filtered");
-          if (child.mode !== "some" && child.mode !== "every" && child.mode !== "none") {
-            throw new FilterError('Invalid relation mode "' + String(child.mode) + '": expected "some", "every" or "none"');
-          }
-          const where = child.where === undefined ? null : resolveGroup(child.where, relation.target, depth + 1);
-          return { type: "relation", relation, mode: child.mode, where: where && where.children.length > 0 ? where : null };
-        }
-        if (child.type !== undefined && child.type !== "condition") throw new FilterError('Unknown filter type "' + String(child.type) + '"');
-        return resolveCondition(child, config, modelName);
-      }),
+      // An empty group sets no condition, so it is left out rather than read as "true" (which
+      // would make an OR match everything and a NOT match nothing).
+      children: children.filter((child: ResolvedNode) => child.type !== "group" || child.children.length > 0),
     };
   };
 
@@ -473,21 +476,28 @@ export function toFilterGroup(input: unknown): Crud.FilterGroup {
 }
 
 /**
- * Drops conditions the user hasn't given a value yet (and relations/groups left with nothing
- * but those), so a half-built filter doesn't fail the list request while it's being edited.
- * Returns null when nothing is left to send.
+ * What a list request sends while the filter is being edited: conditions without a value yet
+ * are dropped, then any group left empty, so a half-built filter leaves the list as it was. A
+ * relation stays (it is a deliberate "has any / has none" check); if its conditions were all
+ * unfinished, it goes back to being a plain check. Returns null when nothing is left to send.
  */
 export function completeFilters(group: Crud.FilterGroup): Crud.FilterGroup | null {
-  const prune = (g: Crud.FilterGroup): Crud.FilterGroup => ({
-    ...g,
-    children: g.children.flatMap((child): Crud.FilterNode[] => {
-      if (child.type === "group") return [prune(child)];
-      if (child.type === "relation") return [child.where ? { ...child, where: prune(child.where) } : child];
+  const prune = (g: Crud.FilterGroup): Crud.FilterGroup | null => {
+    const children = g.children.flatMap((child): Crud.FilterNode[] => {
+      if (child.type === "group") {
+        const pruned = prune(child);
+        return pruned ? [pruned] : [];
+      }
+      if (child.type === "relation") {
+        const { where, ...rest } = child;
+        const pruned = where ? prune(where) : null;
+        return [pruned ? { ...rest, where: pruned } : rest];
+      }
       return child.value === "" ? [] : [child];
-    }),
-  });
-  const pruned = prune(group);
-  return pruned.children.length > 0 ? pruned : null;
+    });
+    return children.length > 0 ? { ...g, children } : null;
+  };
+  return prune(group);
 }
 
 /** Parses the REST 'filters' query parameter (a JSON filter tree, or a pre-group flat array); '' means none. */
