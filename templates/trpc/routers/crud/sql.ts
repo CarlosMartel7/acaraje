@@ -1,41 +1,29 @@
-import { code, imp, joinCode } from "ts-poet";
-import { fieldKindsLiteral, inferFieldKind, scalarFields } from "../../../api/crud/[model]/sql";
+import { code, imp } from "ts-poet";
+import type { SqlDialect } from "../../../api/crud/[model]/sql";
 
 const TRPCError = imp("TRPCError@@trpc/server");
 const internalError = imp("internalError@@/server/trpc/init");
 const CrudHandlers = imp("t:CrudHandlers@@/server/trpc/routers/crud/types");
 const db = imp("db@@/lib/db");
-const isOperatorValidForKind = imp("isOperatorValidForKind@@/lib/crud/resolve-filters");
-const parseFilterValue = imp("parseFilterValue@@/lib/crud/resolve-filters");
-const buildKyselyFilterCondition = imp("buildKyselyFilterCondition@@/lib/crud/resolve-filters");
+const resolveListQuery = imp("resolveListQuery@@/lib/crud/resolve-filters");
+const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
+const buildKyselyWhere = imp("buildKyselyWhere@@/lib/crud/kysely-filters");
+const applyKyselyOrder = imp("applyKyselyOrder@@/lib/crud/kysely-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
 // Written to server/trpc/routers/crud/models/<Model>.ts for orm "pure-sql".
-// Mirrors templates/api/crud/[model]/{sql,id/sql,options/sql}.ts — keep them in sync. Field
-// kinds come from the same generation-time inference the REST sql routes use.
+// Mirrors templates/api/crud/[model]/{sql,id/sql,options/sql}.ts — keep them in sync. Filtering
+// and sorting go through the same shared rules and Kysely adapter the REST sql routes use.
 export function writeKyselyCrudHandlers(
   model: PrismaSchema.PrismaModel,
   table: string,
-  caseInsensitive: boolean,
+  dialect: SqlDialect,
 ) {
-  const likeOp = JSON.stringify(caseInsensitive ? "ilike" : "like");
+  // Raw SQL's `ilike` is only understood by PostgreSQL — MySQL and SQLite fall back to `like`.
+  const likeOp = JSON.stringify(dialect === "postgresql" ? "ilike" : "like");
   const tableName = JSON.stringify(table);
-
-  const stringFields = scalarFields(model).filter((f) => inferFieldKind(f) === "string");
-  const searchBlock =
-    stringFields.length > 0
-      ? code`
-        if (search) {
-          conditions.push(eb.or([${joinCode(
-            stringFields.map((f) => code`eb(${JSON.stringify(f.name)}, ${likeOp}, "%" + search + "%")`),
-            { on: ", " },
-          )}]));
-        }`
-      : code`// No string fields on this model to search`;
-
-  const hasCreatedAt = scalarFields(model).some((f) => f.name === "createdAt");
 
   const labelField = model.fields.find((f) => LABEL_CANDIDATES.includes(f.name))?.name ?? null;
   const optionsWhere = labelField
@@ -48,59 +36,40 @@ export function writeKyselyCrudHandlers(
   const optionsLabel = labelField ? `r.${labelField}` : "r.id";
 
   return code`
-const FIELD_KINDS: Record<string, "string" | "number" | "boolean" | "datetime" | "enum"> = ${fieldKindsLiteral(model)};
+const MODEL = ${JSON.stringify(model.name)};
 
 // Relation-picker page size, matching the REST options route.
 const OPTIONS_PAGE_SIZE = 20;
 
 export const handlers: ${CrudHandlers} = {
   async list({ page, pageSize, search, filters = [], sortField, sortOrder = "desc" }) {
-    const parsedFilters: { field: string; kind: string; operator: string; value: any }[] = [];
-    for (const f of filters) {
-      const kind = FIELD_KINDS[f.field];
-      if (!kind || !${isOperatorValidForKind}(kind as any, f.operator)) continue;
+    const query = ${resolveListQuery}({ filters, sortField, sortOrder }, ${filterSchema}, MODEL);
+    if (!query.ok) throw new ${TRPCError}({ code: "BAD_REQUEST", message: query.error });
 
-      const parsedValue = ${parseFilterValue}(kind as any, f.value);
-      if (!parsedValue.ok) throw new ${TRPCError}({ code: "BAD_REQUEST", message: parsedValue.error });
-
-      parsedFilters.push({ field: f.field, kind, operator: f.operator, value: parsedValue.value });
-    }
-
-    let orderColumn: string | undefined;
-    if (sortField) {
-      if (!FIELD_KINDS[sortField]) {
-        throw new ${TRPCError}({ code: "BAD_REQUEST", message: "Sort field is not sortable" });
-      }
-      orderColumn = sortField;
-    }${hasCreatedAt ? code` else {
-      orderColumn = "createdAt";
-    }` : ""}
-
-    const applyWhere = (eb: any) => {
-      const conditions: any[] = [];
-      ${searchBlock}
-
-      for (const f of parsedFilters) {
-        conditions.push(${buildKyselyFilterCondition}(eb, f.field, f.kind as any, f.operator as any, f.value, ${caseInsensitive}));
-      }
-
-      return eb.and(conditions);
-    };
+    const applyWhere = (eb: any) =>
+      ${buildKyselyWhere}(eb, {
+        table: ${tableName},
+        filter: query.filter,
+        search,
+        searchFields: ${filterSchema}.models[MODEL].searchFields,
+        dialect: ${JSON.stringify(dialect)},
+      });
 
     try {
-      let recordsQuery = ${db}.selectFrom(${tableName} as any).selectAll().where(applyWhere);
-      if (orderColumn) {
-        recordsQuery = recordsQuery.orderBy(orderColumn as any, sortOrder);
-      }
-      recordsQuery = recordsQuery.limit(pageSize).offset((page - 1) * pageSize);
+      const recordsQuery = ${applyKyselyOrder}(
+        ${db}.selectFrom(${tableName} as any).selectAll().where(applyWhere),
+        query.orderBy,
+        ${filterSchema}.models[MODEL].fieldKinds,
+        ${JSON.stringify(dialect)},
+      ).limit(pageSize).offset((page - 1) * pageSize);
 
       const countQuery = ${db}
         .selectFrom(${tableName} as any)
-        .select((eb: any) => eb.fn.countAll().as("count"))
+        .select((eb) => eb.fn.countAll<number | string | bigint>().as("count"))
         .where(applyWhere);
 
       const [records, countResult] = await Promise.all([recordsQuery.execute(), countQuery.executeTakeFirst()]);
-      const total = Number((countResult as any)?.count ?? 0);
+      const total = Number(countResult?.count ?? 0);
 
       return { records, total, page, pageSize, pageCount: Math.ceil(total / pageSize) };
     } catch (err) {

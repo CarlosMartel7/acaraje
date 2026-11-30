@@ -15,7 +15,8 @@ const TABLE_CONSTRAINT_RE =
 interface ForeignKeyRef {
   localCols: string[];
   refTable: string;
-  refCols: string[];
+  /** null when REFERENCES names no columns, which in SQL means the referenced table's primary key. */
+  refCols: string[] | null;
 }
 
 function cleanIdentList(raw: string): string[] {
@@ -163,7 +164,7 @@ function parseConstraintLine(code: string):
       fk: {
         localCols: cleanIdentList(fk[1]),
         refTable: fk[2],
-        refCols: fk[3] ? cleanIdentList(fk[3]) : ["id"],
+        refCols: fk[3] ? cleanIdentList(fk[3]) : null,
       },
     };
   }
@@ -207,7 +208,7 @@ function parseTableBody(lines: string[]): {
         fks.push({
           localCols: [field.name],
           refTable: inlineRef[1],
-          refCols: inlineRef[2] ? cleanIdentList(inlineRef[2]) : ["id"],
+          refCols: inlineRef[2] ? cleanIdentList(inlineRef[2]) : null,
         });
       }
     }
@@ -266,13 +267,22 @@ function buildRelations(
   fksByTable: Map<string, ForeignKeyRef[]>,
 ): PrismaSchema.PrismaRelation[] {
   const relations: PrismaSchema.PrismaRelation[] = [];
-  const modelNames = new Set(models.map((m) => m.name));
+  const modelsByName = new Map(models.map((m) => [m.name, m]));
 
   for (const model of models) {
     const fks = fksByTable.get(model.name) ?? [];
 
     for (const fk of fks) {
-      if (!modelNames.has(fk.refTable)) continue;
+      const target = modelsByName.get(fk.refTable);
+      if (!target) continue;
+
+      // The exact columns the key links, so consumers never have to guess the referenced side.
+      // Left out when the referenced columns can't be paired one-to-one with the local ones.
+      const refCols = fk.refCols ?? target.fields.filter((f) => f.isId).map((f) => f.name);
+      const columnPairs =
+        refCols.length === fk.localCols.length
+          ? fk.localCols.map((col, i) => ({ from: col, to: refCols[i] }))
+          : undefined;
 
       // No back-relation field exists in pure SQL to read a cardinality off of (unlike Prisma),
       // so uniqueness of the local FK column(s) is the only signal: a unique/PK FK column set
@@ -287,6 +297,7 @@ function buildRelations(
         fromField: fk.localCols[0],
         to: fk.refTable,
         type: isLocalUnique ? "one-to-one" : "many-to-one",
+        ...(columnPairs ? { columnPairs } : {}),
       });
     }
   }
