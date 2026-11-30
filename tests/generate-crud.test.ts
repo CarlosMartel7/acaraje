@@ -354,8 +354,16 @@ describe("filter engine wiring (REST)", () => {
 
     const pgSchema = sqlParser(path.join(__dirname, "sampleDBs", "schema.postgresql.sql"), "PostgreSql");
     const sqlModels = rules.buildFilterSchema(pgSchema).models;
-    expect(sqlModels.Product.relations.sellerId).toMatchObject({ target: "User", many: false, localColumn: "sellerId", targetColumn: "id" });
-    expect(sqlModels.User.relations["Product.sellerId"]).toMatchObject({ target: "Product", many: true, localColumn: "id", targetColumn: "sellerId" });
+    expect(sqlModels.Product.relations.sellerId).toMatchObject({
+      target: "User",
+      many: false,
+      columnPairs: [{ local: "sellerId", target: "id" }],
+    });
+    expect(sqlModels.User.relations["Product.sellerId"]).toMatchObject({
+      target: "Product",
+      many: true,
+      columnPairs: [{ local: "id", target: "sellerId" }],
+    });
   });
 
   test("a Prisma list route compiles nested groups and relation filters", async () => {

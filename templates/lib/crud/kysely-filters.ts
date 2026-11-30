@@ -100,11 +100,15 @@ function filterCondition(eb: Eb, filter: ${ResolvedFilter}, dialect: SqlDialect,
 }
 
 function relationCondition(eb: Eb, node: ${ResolvedRelation}, dialect: SqlDialect, scope: Scope): Condition {
-  const { name, target, localColumn, targetColumn } = node.relation;
-  if (!localColumn || !targetColumn) throw new Error('Relation "' + name + '" has no join columns');
+  const { name, target, columnPairs } = node.relation;
+  if (!columnPairs || columnPairs.length === 0) throw new Error('Relation "' + name + '" has no join columns');
 
   const inner: Scope = { table: target, alias: "r" + (scope.depth + 1), depth: scope.depth + 1 };
-  const link = eb(${sql}.ref(inner.alias + "." + targetColumn), "=", ${sql}.ref((scope.alias ?? scope.table) + "." + localColumn));
+  const outer = scope.alias ?? scope.table;
+  // Every column pair of the key must match, so keys over several columns join correctly.
+  const link = eb.and(
+    columnPairs.map((pair) => eb(${sql}.ref(inner.alias + "." + pair.target), "=", ${sql}.ref(outer + "." + pair.local))),
+  );
   const related = (condition: Condition | null) =>
     eb.exists(
       eb

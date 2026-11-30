@@ -170,9 +170,10 @@ export type FieldKindMap = Record<string, FieldKind>;
 /**
  * A relation filters can follow from a model. In Prisma schemas it is a relation field; in
  * pure-SQL schemas it is a foreign key, seen from either end: from the referencing table it is
- * named after its column and is to-one, from the referenced table it is named
- * "<Table>.<column>" and is a collection unless the column is unique. SQL relations carry the
- * columns that join them: related.<targetColumn> = this.<localColumn>.
+ * named after its column(s) ("ownerId", or "warehouse+binCode" for a key over two columns) and
+ * is to-one; from the referenced table it is named "<Table>.<columns>" and is a collection
+ * unless the key is unique. SQL relations carry the exact column pairs that join them:
+ * related.<target> = this.<local> for every pair.
  */
 export interface RelationMeta {
   name: string;
@@ -181,8 +182,7 @@ export interface RelationMeta {
   many: boolean;
   /** To-one only: whether every record has one (Prisma can't test a required relation for null). */
   required: boolean;
-  localColumn?: string;
-  targetColumn?: string;
+  columnPairs?: { local: string; target: string }[];
 }
 
 /** How one model's list endpoint filters, searches and orders. */
@@ -206,7 +206,7 @@ export interface FilterSchema {
 interface SchemaLike {
   models: { name: string; fields: (FieldLike & { isRequired?: boolean; isUnique?: boolean })[] }[];
   enums: { name: string; values: string[] }[];
-  relations?: { from: string; fromField: string; to: string; type: string }[];
+  relations?: { from: string; fromField: string; to: string; type: string; columnPairs?: { from: string; to: string }[] }[];
 }
 
 function isSqlForeignKey(field: FieldLike): boolean {
@@ -221,10 +221,6 @@ function isSqlForeignKey(field: FieldLike): boolean {
 export function buildFilterSchema(schema: SchemaLike): FilterSchema {
   const enumNames = schema.enums.map((e) => e.name);
   const modelsByName = new Map(schema.models.map((m) => [m.name, m]));
-  const primaryKey = (modelName: string) => {
-    const ids = modelsByName.get(modelName)?.fields.filter((f) => f.isId) ?? [];
-    return ids.length === 1 ? ids[0].name : null;
-  };
 
   const models: Record<string, ModelFilterConfig> = {};
   for (const model of schema.models) {
@@ -248,32 +244,35 @@ export function buildFilterSchema(schema: SchemaLike): FilterSchema {
         required: !field.isList && !!field.isRequired,
       };
     }
+    // SQL foreign keys, from the column pairs the parser recorded. A key whose pairs are unknown
+    // isn't offered: guessing the referenced column would join the wrong rows.
     for (const rel of schema.relations ?? []) {
-      const fkField = modelsByName.get(rel.from)?.fields.find((f) => f.name === rel.fromField);
-      if (!fkField || !isSqlForeignKey(fkField) || !modelsByName.has(rel.to)) continue;
-      const targetKey = primaryKey(rel.to);
-      if (rel.from === model.name && targetKey) {
-        relations[rel.fromField] = {
-          name: rel.fromField,
-          label: rel.fromField + " → " + rel.to,
-          target: rel.to,
-          many: false,
-          required: !!fkField.isRequired,
-          localColumn: rel.fromField,
-          targetColumn: targetKey,
-        };
-      }
-      const localKey = primaryKey(model.name);
-      if (rel.to === model.name && localKey) {
-        const name = rel.from + "." + rel.fromField;
+      const pairs = rel.columnPairs ?? [];
+      const from = modelsByName.get(rel.from);
+      const fkFields = pairs.map((p) => from?.fields.find((f) => f.name === p.from));
+      if (pairs.length === 0 || !modelsByName.has(rel.to) || !fkFields.every((f) => f && isSqlForeignKey(f))) continue;
+
+      const columns = pairs.map((p) => p.from);
+      if (rel.from === model.name) {
+        const name = columns.join("+");
         relations[name] = {
           name,
-          label: rel.from + " (" + rel.fromField + ")",
+          label: name + " → " + rel.to,
+          target: rel.to,
+          many: false,
+          required: fkFields.every((f) => !!f!.isRequired),
+          columnPairs: pairs.map((p) => ({ local: p.from, target: p.to })),
+        };
+      }
+      if (rel.to === model.name) {
+        const name = rel.from + "." + columns.join("+");
+        relations[name] = {
+          name,
+          label: rel.from + " (" + columns.join(", ") + ")",
           target: rel.from,
-          many: !(fkField.isUnique || fkField.isId),
+          many: rel.type !== "one-to-one",
           required: false,
-          localColumn: localKey,
-          targetColumn: rel.fromField,
+          columnPairs: pairs.map((p) => ({ local: p.to, target: p.from })),
         };
       }
     }

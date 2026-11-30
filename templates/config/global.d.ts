@@ -147,6 +147,9 @@ declare namespace Schema {
     fromField: string;
     to: string;
     type: "one-to-one" | "one-to-many" | "many-to-one" | "many-to-many";
+    /** Pure-SQL foreign keys only: each referencing column (on 'from') and the column it references
+     *  (on 'to'), in key order — several pairs for a key that spans several columns. */
+    columnPairs?: { from: string; to: string }[];
   }
 
   interface SchemaData {
@@ -220,6 +223,9 @@ declare namespace PrismaSchema {
     fromField: string;
     to: string;
     type: "one-to-one" | "one-to-many" | "many-to-one" | "many-to-many";
+    /** Pure-SQL foreign keys only: each referencing column (on 'from') and the column it references
+     *  (on 'to'), in key order — several pairs for a key that spans several columns. */
+    columnPairs?: { from: string; to: string }[];
   }
 
   interface ParsedSchema {
