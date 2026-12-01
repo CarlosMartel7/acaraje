@@ -248,6 +248,8 @@ describe("acaraje update schema", () => {
     const outDir = tmp("update-schema");
     fs.mkdirSync(path.join(outDir, "prisma"));
     fs.copyFileSync(PRISMA_SCHEMA_PATH, path.join(outDir, "prisma", "schema.prisma"));
+    // update-schema compares against the panel's generated state, so start from a generated one.
+    generateSeeder(schema, "trpc", outDir);
     fs.writeFileSync(
       path.join(outDir, "acaraje-design.json"),
       JSON.stringify({ PANEL: { config: { api: "trpc" } }, DATABASE: { config: { orm: "prisma" } } }),
@@ -258,6 +260,7 @@ describe("acaraje update schema", () => {
       intro: jest.fn(),
       outro: jest.fn(),
       cancel: jest.fn(),
+      note: jest.fn(),
       log: { info: jest.fn(), warn: jest.fn() },
     }));
 

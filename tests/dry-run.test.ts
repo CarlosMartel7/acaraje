@@ -1,10 +1,12 @@
 import { loadUpdateConfig } from "../src/update/config";
 import { buildUpdatePlan } from "../src/update/plan";
 import { DRY_RUN_FILE, buildImpactReport } from "../src/update/report";
+import { assessMigration, migrationSummary } from "../src/update/migration";
 import { cleanupProjects, generatedProject, read, sampleSchema, snapshot, writeSchema } from "./helpers/generated-project";
 import { runCommand } from "./helpers/run-command";
 
-jest.mock("child_process", () => ({ execSync: jest.fn() }));
+// `prisma migrate diff --exit-code` answering 2: the database doesn't match the schema yet.
+jest.mock("child_process", () => ({ execSync: jest.fn(), spawnSync: jest.fn(() => ({ status: 2, stdout: "", stderr: "" })) }));
 
 afterAll(cleanupProjects);
 
@@ -40,7 +42,8 @@ function reportFor(dir: string) {
   if (!config.ok) throw new Error(config.message);
   const plan = buildUpdatePlan(config.config, dir);
   if (!plan.ok) throw new Error(plan.message);
-  return buildImpactReport(config.config, plan.plan);
+  const migration = assessMigration(config.config, plan.plan.changeSet.changes.length > 0, dir);
+  return buildImpactReport(config.config, plan.plan, migrationSummary(migration));
 }
 
 function sectionOf(report: string, title: string): string {
@@ -77,7 +80,10 @@ describe("buildImpactReport", () => {
     expect(warnings).toContain("products may have been renamed to manufacturers");
     expect(warnings).toContain('Protected route "prodcuts" matches no generated route');
 
-    expect(sectionOf(report.full, "Migration requirements")).toContain("the database must be migrated");
+    const migration = sectionOf(report.full, "Migration requirements");
+    expect(migration).toContain("the database must match it");
+    expect(migration).toContain("The database does not match the schema yet.");
+    expect(migration).toContain("offer to run `npx prisma db push --schema prisma/schema.prisma`");
     expect(sectionOf(report.full, "Next command")).toContain("`npx acaraje update-schema`");
   });
 
