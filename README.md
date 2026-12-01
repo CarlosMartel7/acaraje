@@ -130,11 +130,13 @@ at runtime. Keep it in your project root, next to `package.json`.
 The file is made of UPPERCASE sections, and it is strict: an unknown section or key is an error,
 so a typo can't be silently ignored.
 
-- **Core sections** (`PANEL`, `DATABASE`) always apply, so they only have a `config` object.
+- **Core sections** (`PANEL`, `DATABASE`, `AUTH`) always apply, so they only have a `config` object.
 - **Feature sections** (`STORAGE`, and later ones such as auditing) have `enable` and, when the
   feature owns a database table, `table` at the top level. Every other option goes under `config`.
 - **No secrets.** Admin credentials, storage keys and database URLs stay in the generated `.env`.
-  A key that looks like a secret (`password`, `token`, `secret`, …) is rejected.
+  A key that looks like a secret (`password`, `token`, `secret`, …) is rejected. The only exception
+  is `AUTH.config.models.<model>.fields`, whose keys are Better Auth field names (`password`,
+  `token`, …) mapped to the columns that store them.
 
 | Section | Key | Values | Default |
 | --- | --- | --- | --- |
@@ -147,6 +149,12 @@ so a typo can't be silently ignored.
 | `DATABASE` | `config.schemaPath` | Folder holding the schema, starting with `/` | `/prisma` or `/database` |
 | `STORAGE` | `enable` | Can be left out. If given, it must be `true`: every panel currently includes the file browser | `true` |
 | `STORAGE` | `config.provider` | `minio` or `gcs` | `minio` |
+| `AUTH` | `config.mode` | `env` (one admin account configured in `.env`) or `better-auth` (accounts stored in your database through [Better Auth](https://www.better-auth.com), opt-in) | `env` |
+| `AUTH` *(better-auth)* | `config.signIn.identifiers` | What people sign in with: `["email"]`, `["username"]` or both | `["email"]` |
+| `AUTH` *(better-auth)* | `config.models.<user\|session\|account\|verification>.model` | The model (Prisma) or table (SQL) holding each of Better Auth's records | `User`, `Session`, `Account`, `Verification` |
+| `AUTH` *(better-auth)* | `config.models.<model>.fields.<field>` | The field (Prisma) or column (SQL) holding each Better Auth field. `user.fields.displayUsername` may be `null` | Better Auth's own field names |
+| `AUTH` *(better-auth)* | `config.hashing.algorithm` | Password hashing. Only `scrypt`, Better Auth's default, is supported | `scrypt` |
+| `AUTH` *(better-auth, required)* | `config.access` | `{ "field": "<user field>", "allowedValues": ["…"] }`: only users whose field holds exactly one of these values can use the panel | — |
 
 #### Example `acaraje-design.json`
 
@@ -210,7 +218,10 @@ npx acaraje design --init
 ```
 
 Inspects the current project (its schema folder, ORM, database provider, API layer, Docker and
-storage setup) and writes an `acaraje-design.json` with those settings, without asking anything.
+storage setup) and writes an `acaraje-design.json` with those settings. The only question is
+whether to use Better Auth for panel sign-in (default: No). Answering Yes writes a complete,
+editable `AUTH` section with Better Auth's standard model and field names, email sign-in, scrypt
+password hashing, and panel access for users whose `role` is `admin`; adjust it to your schema.
 No routes are protected at first, and the command warns about it. It never replaces an existing
 `acaraje-design.json`.
 

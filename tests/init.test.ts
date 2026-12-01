@@ -154,6 +154,7 @@ describe("prisma + docker", () => {
       PANEL: { config: { name: "Acaraje", api: "rest", docker: true, routes: { protected: [] } } },
       DATABASE: { config: { orm: "prisma", schemaPath: "/prisma" } },
       STORAGE: { enable: true, config: { provider: "minio" } },
+      AUTH: { config: { mode: "env" } },
     });
   });
 
@@ -315,6 +316,7 @@ describe("pure-sql + no docker", () => {
       PANEL: { config: { name: "My Cool Panel!", api: "rest", docker: false, routes: { protected: [] } } },
       DATABASE: { config: { orm: "pure-sql", provider: "sqlite", schemaPath: "/database" } },
       STORAGE: { enable: true, config: { provider: "gcs" } },
+      AUTH: { config: { mode: "env" } },
     });
   });
 
@@ -387,6 +389,7 @@ describe("design-driven installation (pure-sql + trpc from acaraje-design.json)"
       PANEL: { config: { name: "Backoffice", api: "trpc", docker: false, routes: { protected: [] } } },
       DATABASE: { config: { orm: "pure-sql", provider: "sqlite", schemaPath: "/database" } },
       STORAGE: { enable: true, config: { provider: "gcs" } },
+      AUTH: { config: { mode: "env" } },
     });
   });
 

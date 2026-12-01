@@ -29,6 +29,7 @@ import {
   DESIGN_FILE,
   DesignConfig,
   DesignConfigInput,
+  isBetterAuth,
   readDesignConfig,
   validateDesignConfig,
   writeDesignConfig,
@@ -202,6 +203,12 @@ const C = async (opts: InitOptions = {}) => {
   let answers: RestOfPromptAnswers;
   if (useDesignFile === true) {
     design = loadDesignOrExit();
+    // Better Auth panels can't be generated yet; never fall back to the environment-based sign-in
+    // the design didn't ask for.
+    if (isBetterAuth(design)) {
+      p.cancel(`AUTH.config.mode "better-auth" in ${DESIGN_FILE} is not supported by this version of acaraje init yet.`);
+      process.exit(1);
+    }
     answers = (await buildPrompts({ apiPreset: opts.api, fromDesign: true })) as RestOfPromptAnswers;
   } else {
     ({ design, answers } = await askBasicDesign(opts.api));
