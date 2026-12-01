@@ -100,7 +100,14 @@ export function planRoutes(input: RoutePlanInput): RoutePlan {
   const previous = new Set(input.previousModels);
   const current = new Set(input.currentModels);
   const changed = new Set(changeSet.changedModels);
-  const models = [...new Set([...previous, ...current])].sort(compareText);
+  // A protected route can outlive its model in lib/parsed-schema.ts: once an update removed the
+  // model, later runs only see the route through the protection list and the files on disk. It
+  // stays a removed, protected route, preserved and wired, on every run.
+  const orphaned = input.protectedRoutes
+    .map((id) => id.split("/")[0])
+    .filter((model) => !previous.has(model) && !current.has(model))
+    .filter((model) => routeFiles(model, api).some((file) => exists(file.path)));
+  const models = [...new Set([...previous, ...current, ...orphaned])].sort(compareText);
 
   const routes: RouteDecision[] = [];
   const files: FileAction[] = [];
