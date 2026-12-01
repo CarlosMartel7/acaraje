@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
-import vm from "vm";
+import z from "zod";
+import { parseLiteral } from "./literal-data";
 
 // The panel's own record of the schema it was generated from: lib/parsed-schema.ts, written by
 // generate-seeder on init and on every update. It is the "known schema state" update-schema
@@ -13,20 +14,44 @@ export type GeneratedStateResult =
   | { ok: true; schema: PrismaSchema.ParsedSchema }
   | { ok: false; reason: "missing" | "unreadable"; message: string };
 
-function looksLikeParsedSchema(value: unknown): value is PrismaSchema.ParsedSchema {
-  const candidate = value as Partial<PrismaSchema.ParsedSchema> | null;
-  return (
-    !!candidate &&
-    Array.isArray(candidate.models) &&
-    Array.isArray(candidate.enums) &&
-    Array.isArray(candidate.relations) &&
-    candidate.models.every((model) => typeof model?.name === "string" && Array.isArray(model.fields))
-  );
-}
+// The shape PrismaSchema.ParsedSchema promises, checked field by field so a hand-edited or damaged
+// file is reported instead of producing a wrong diff.
+const field = z.object({
+  name: z.string(),
+  type: z.string(),
+  isRequired: z.boolean(),
+  isList: z.boolean(),
+  isId: z.boolean(),
+  isUnique: z.boolean(),
+  hasDefault: z.boolean(),
+  defaultValue: z.string().optional(),
+  isRelation: z.boolean(),
+  relationFields: z.array(z.string()).optional(),
+  attributes: z.array(z.string()),
+  pseudoEnumValues: z.array(z.string()).optional(),
+  rawLine: z.string(),
+});
+
+const parsedSchemaData = z.object({
+  models: z.array(z.object({ name: z.string(), fields: z.array(field), mapName: z.string().optional(), indexes: z.array(z.string()) })),
+  enums: z.array(z.object({ name: z.string(), values: z.array(z.string()) })),
+  relations: z.array(
+    z.object({
+      from: z.string(),
+      fromField: z.string(),
+      to: z.string(),
+      type: z.enum(["one-to-one", "one-to-many", "many-to-one", "many-to-many"]),
+      columnPairs: z.array(z.object({ from: z.string(), to: z.string() })).optional(),
+    }),
+  ),
+  datasource: z.object({ provider: z.string(), url: z.string() }).nullable(),
+  generator: z.object({ provider: z.string() }).nullable(),
+  rawContent: z.string(),
+});
 
 // The file holds a single object literal (strings, numbers, booleans, arrays, null) formatted as
-// TypeScript. It is evaluated as an expression in an empty VM context with a time limit, so it
-// can't reach the CLI's globals or modules, then copied out as plain data.
+// TypeScript. It is parsed as data — never evaluated — and then validated, so nothing in the file
+// can run inside the CLI.
 export function readGeneratedSchema(baseDir: string = process.cwd()): GeneratedStateResult {
   const file = path.join(baseDir, PARSED_SCHEMA_FILE);
   let text: string;
@@ -50,19 +75,17 @@ export function readGeneratedSchema(baseDir: string = process.cwd()): GeneratedS
   if (!declaration) return unreadable("no `export const parsedSchema = ...` declaration");
 
   const literal = text.slice(declaration.index + declaration[0].length).trim().replace(/;\s*$/, "");
-  let value: unknown;
+  let data: unknown;
   try {
-    value = vm.runInNewContext(`(${literal})`, Object.create(null), { timeout: 1000 });
+    data = parseLiteral(literal);
   } catch (error) {
     return unreadable((error as Error).message);
   }
 
-  let data: unknown;
-  try {
-    data = JSON.parse(JSON.stringify(value));
-  } catch (error) {
-    return unreadable((error as Error).message);
+  const result = parsedSchemaData.safeParse(data);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    return unreadable(`${issue.path.join(".") || "(root)"}: ${issue.message}`);
   }
-  if (!looksLikeParsedSchema(data)) return unreadable("it does not describe models, enums and relations");
-  return { ok: true, schema: data };
+  return { ok: true, schema: result.data };
 }
