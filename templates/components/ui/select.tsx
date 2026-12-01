@@ -62,10 +62,15 @@ const SelectScrollDownButton = ${React}.forwardRef<
 ));
 SelectScrollDownButton.displayName = ${SelectPrimitive}.ScrollDownButton.displayName;
 
+// onViewportScroll goes to the Viewport — the element that actually scrolls — so a list can load
+// more items as it nears the bottom (the record form's relation dropdowns do). The outer Content
+// box is overflow-hidden and never fires scroll events.
 const SelectContent = ${React}.forwardRef<
   ${React}.ElementRef<typeof ${SelectPrimitive}.Content>,
-  ${React}.ComponentPropsWithoutRef<typeof ${SelectPrimitive}.Content>
->(({ className, children, position = "popper", ...props }, ref) => (
+  ${React}.ComponentPropsWithoutRef<typeof ${SelectPrimitive}.Content> & {
+    onViewportScroll?: ${React}.UIEventHandler<HTMLDivElement>;
+  }
+>(({ className, children, position = "popper", onViewportScroll, ...props }, ref) => (
   <${SelectPrimitive}.Portal>
     <${SelectPrimitive}.Content
       ref={ref}
@@ -80,6 +85,7 @@ const SelectContent = ${React}.forwardRef<
     >
       <SelectScrollUpButton />
       <${SelectPrimitive}.Viewport
+        onScroll={onViewportScroll}
         className={${cn}(
           "max-h-[min(24rem,var(--radix-select-content-available-height))] p-1",
           position === "popper" && "w-full min-w-[var(--radix-select-trigger-width)]",

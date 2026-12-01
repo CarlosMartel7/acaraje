@@ -66,6 +66,7 @@ export async function PUT(req: ${NextRequest}) {
         indexes: m.indexes,
       })),
       enums: ${parsedSchema}.enums,
+      relations: ${parsedSchema}.relations,
       datasource: ${parsedSchema}.datasource,
       generator: ${parsedSchema}.generator,
     };

@@ -1,6 +1,7 @@
 import { Command, Option } from "commander"
 import AcarajeInit from "./commands/init"
-import AcarajeUpdateSchema from "./commands/update-schema"
+import AcarajeUpdateSchema, { UpdateSchemaOptions } from "./commands/update-schema"
+import AcarajeDesign, { DesignOptions } from "./commands/design"
 import { API_LAYERS, ApiLayer } from "./shared/api-layer"
 
 const program = new Command()
@@ -18,13 +19,32 @@ program
   )
   .action(async (opts: { api?: ApiLayer }) => AcarajeInit(opts))
 
+program
+  .command("design")
+  .description("Manage the panel's acaraje-design.json")
+  .option("--init", "Create acaraje-design.json from the current project, without asking setup questions")
+  .action(async (opts: DesignOptions) => AcarajeDesign(opts))
+
+const UPDATE_SCHEMA_DESCRIPTION =
+  "Sync the generated panel with your schema, keeping the routes protected in acaraje-design.json"
+
+const DRY_RUN_DESCRIPTION = "Write the full impact to dry-run.txt without changing any file or the database"
+
+program
+  .command("update-schema")
+  .description(UPDATE_SCHEMA_DESCRIPTION)
+  .option("--dry-run", DRY_RUN_DESCRIPTION)
+  .action(async (opts: UpdateSchemaOptions) => AcarajeUpdateSchema(opts))
+
+// `acaraje update schema` predates `update-schema`; it stays as an alias for existing scripts.
 const update = program
   .command("update")
   .description("Update parts of a generated Acaraje admin panel")
 
 update
   .command("schema")
-  .description("Re-parse your schema and regenerate schema-dependent code (CRUD routes, seeder, folders)")
-  .action(async () => AcarajeUpdateSchema())
+  .description(`${UPDATE_SCHEMA_DESCRIPTION} (same as \`acaraje update-schema\`)`)
+  .option("--dry-run", DRY_RUN_DESCRIPTION)
+  .action(async (opts: UpdateSchemaOptions) => AcarajeUpdateSchema(opts))
 
 program.parse()

@@ -3,8 +3,9 @@ import path from "path";
 import z from "zod";
 import { API_LAYERS } from "./api-layer";
 
-// acaraje-design.json describes an installation: what `acaraje init` generates and how. It is
-// read by the CLI (init today, update commands later), never by the generated panel at runtime.
+// acaraje-design.json describes an installation: what `acaraje init` generates and how, and what
+// `acaraje update-schema` must leave alone. It is read by the CLI, never by the generated panel at
+// runtime.
 //
 // Shape rules (v1):
 // - Top-level keys are UPPERCASE sections. Unknown sections and unknown keys are rejected, so a
@@ -50,12 +51,34 @@ export const panelNameSchema = z
 // Mirrors the "Where is your schema located?" prompt: a project-relative folder such as "/prisma".
 const schemaPath = z.string().trim().startsWith("/", "Schema folder should start with '/'");
 
+// A generated route, named by its stable generator identifier rather than a filesystem path: a
+// model's name (every route generated for it, e.g. "Product") or one of its sub-routes
+// ("Product/[id]", "Product/options"); update-schema maps each identifier to the files generated
+// for it.
+const routeIdentifier = z
+  .string()
+  .trim()
+  .min(1, "Route identifier cannot be empty")
+  .refine((id) => !id.startsWith("/") && !id.includes("\\"), "Use a route identifier such as \"Product\", not a path");
+
+// Routes `acaraje update-schema` must never overwrite, modify or delete. Empty by default: until
+// the developer lists a route here, every generated route is Acaraje's to regenerate or remove.
+const routesConfig = z
+  .strictObject({
+    protected: z
+      .array(routeIdentifier)
+      .default([])
+      .refine((ids) => new Set(ids).size === ids.length, "Protected routes must not repeat"),
+  })
+  .prefault({});
+
 const panelSection = z.strictObject({
   config: z
     .strictObject({
       name: panelNameSchema.default(DEFAULT_PANEL_NAME),
       api: z.enum(API_LAYERS).default("rest"),
       docker: z.boolean().default(false),
+      routes: routesConfig,
     })
     .prefault({}),
 });

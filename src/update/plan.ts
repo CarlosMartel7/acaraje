@@ -1,0 +1,46 @@
+import fs from "fs";
+import path from "path";
+import { prismaParser } from "../steps/prisma-parser";
+import { sqlParser } from "../steps/sql-parser";
+import { UpdateConfig } from "./config";
+import { readGeneratedSchema } from "./generated-state";
+import { RoutePlan, planRoutes } from "./routes";
+import { ChangeSet, diffSchemas } from "./schema-diff";
+
+// Everything an update-schema run decides before touching anything: what changed in the schema,
+// and what that means for each generated route once protection rules are applied. Always computed
+// from the current project state (never from a saved report), so it can't go stale.
+export type UpdatePlan = {
+  previousSchema: PrismaSchema.ParsedSchema;
+  currentSchema: PrismaSchema.ParsedSchema;
+  changeSet: ChangeSet;
+  routes: RoutePlan;
+};
+
+export type UpdatePlanResult = { ok: true; plan: UpdatePlan } | { ok: false; message: string };
+
+export function parseCurrentSchema(config: UpdateConfig): PrismaSchema.ParsedSchema {
+  return config.orm === "prisma" ? prismaParser(config.schemaFile) : sqlParser(config.schemaFile, config.sqlDialect!);
+}
+
+export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.cwd()): UpdatePlanResult {
+  if (!fs.existsSync(config.schemaFile)) {
+    return { ok: false, message: `The schema file ${config.schemaFile} was not found (DATABASE.config.schemaPath in acaraje-design.json).` };
+  }
+
+  const generated = readGeneratedSchema(baseDir);
+  if (!generated.ok) return { ok: false, message: generated.message };
+
+  const currentSchema = parseCurrentSchema(config);
+  const changeSet = diffSchemas(generated.schema, currentSchema);
+  const routes = planRoutes({
+    changeSet,
+    previousModels: generated.schema.models.map((model) => model.name),
+    currentModels: currentSchema.models.map((model) => model.name),
+    protectedRoutes: config.protectedRoutes,
+    api: config.api,
+    exists: (relativePath) => fs.existsSync(path.join(baseDir, relativePath)),
+  });
+
+  return { ok: true, plan: { previousSchema: generated.schema, currentSchema, changeSet, routes } };
+}

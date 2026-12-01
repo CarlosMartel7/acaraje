@@ -13,7 +13,8 @@
     "start": "node dist/index.mjs",
     "build": "tsup",
     "dev": "tsup --watch",
-    "test": "jest"
+    "test": "jest",
+    "test:build": "jest --runInBand tests/production-build"
   },
   "keywords": [],
   "author": "",
