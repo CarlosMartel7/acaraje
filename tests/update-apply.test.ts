@@ -8,8 +8,8 @@ import { cleanupProjects, exists, generatedProject, read, sampleSchema, snapshot
 import { runCommand } from "./helpers/run-command";
 
 // Same delegating child_process mock as tests/migration.test.ts: the command reloads its modules,
-// so the mock forwards to module-level functions. Every project command (the read-only
-// `prisma migrate diff` check) answers 0, i.e. the database already matches the schema.
+// so the mock forwards to module-level functions. Every project command answers 0: the read-only
+// `prisma migrate diff` check (the database already matches) and `prisma generate`.
 // eslint-disable-next-line no-var
 var mockSpawnSync: jest.Mock | undefined;
 // eslint-disable-next-line no-var
@@ -20,10 +20,13 @@ jest.mock("child_process", () => ({
 }));
 mockSpawnSync = jest.fn(() => ({ status: 0, stdout: "", stderr: "" }));
 mockExecSync = jest.fn();
-const execSync = mockExecSync;
+const spawnSync = mockSpawnSync;
+// The Prisma CLI arguments of every `prisma generate` run so far.
+const generateRuns = () =>
+  spawnSync.mock.calls.filter(([, args, options]) => options?.cwd && args?.[1] === "generate").map(([, args]) => args.slice(1));
 
 afterAll(cleanupProjects);
-beforeEach(() => execSync.mockReset());
+beforeEach(() => spawnSync.mockClear());
 
 const SHOP = `datasource db {
   provider = "postgresql"
@@ -67,7 +70,7 @@ describe("a successful update", () => {
 
   beforeAll(async () => {
     run = await runCommand("update-schema", dir);
-    commandsRun = execSync.mock.calls.slice();
+    commandsRun = generateRuns();
   });
 
   test("finishes without asking anything when a dry run was reviewed and the database already matches", () => {
@@ -87,7 +90,7 @@ describe("a successful update", () => {
     expect(parsed).toContain("manufacturers");
     expect(parsed).toContain('"note"');
     expect(parsed).not.toContain('"reviews"');
-    expect(commandsRun).toEqual([["npx prisma generate", expect.anything()]]);
+    expect(commandsRun).toEqual([["generate", "--schema", "prisma/schema.prisma"]]);
   });
 
   test("archives dry-run.txt as old-dry-run.txt, replacing the previous archive, and cleans up staging", () => {
@@ -208,7 +211,7 @@ describe("failures", () => {
     expect(run.prompts.outro).not.toHaveBeenCalledWith("Schema updated.");
     expect(snapshot(dir)).toEqual(before);
     expect(exists(dir, STAGING_DIR)).toBe(false);
-    expect(execSync).not.toHaveBeenCalled();
+    expect(generateRuns()).toEqual([]);
   });
 
   test("staged output is verified before it can reach the panel", () => {
@@ -251,5 +254,5 @@ test("raw SQL projects update the same way", async () => {
   expect(run.exitCodes).toEqual([]);
   expect(exists(dir, "app", "api", "crud", "Review")).toBe(false);
   expect(read(dir, "lib", "parsed-schema.ts")).not.toContain('"name": "Review"');
-  expect(execSync).not.toHaveBeenCalled();
+  expect(generateRuns()).toEqual([]);
 });

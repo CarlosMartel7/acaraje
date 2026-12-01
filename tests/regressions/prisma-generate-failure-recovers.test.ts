@@ -11,8 +11,9 @@ import { runCommand } from "../helpers/run-command";
 // client generation fails, so a retry redoes it, and an approved migration that already ran is
 // reported separately.
 //
-// child_process is mocked as in tests/migration.test.ts: the database check answers "behind" and
-// then "in sync", and client generation fails on the first update only.
+// child_process is mocked as in tests/migration.test.ts: project commands answer scripted exit
+// codes, so the database check answers "behind" then "in sync", and client generation fails on the
+// first update only.
 // eslint-disable-next-line no-var
 var mockSpawnSync: jest.Mock | undefined;
 // eslint-disable-next-line no-var
@@ -28,7 +29,6 @@ mockSpawnSync = jest.fn((_file: string, _args: unknown, options?: { cwd?: string
   stderr: "",
 }));
 mockExecSync = jest.fn();
-const execSync = mockExecSync;
 
 afterAll(cleanupProjects);
 
@@ -39,22 +39,19 @@ test("a failed Prisma client generation undoes the update, and a retry completes
   const before = snapshot(dir);
 
   // First run: database behind → approved migration succeeds → database in sync → generation fails.
-  projectExitCodes.push(2, 0, 0);
-  execSync.mockImplementationOnce(() => {
-    throw new Error("prisma generate exploded");
-  });
+  projectExitCodes.push(2, 0, 0, 1);
   const failed = await runCommand("update-schema", dir, { confirms: [true] });
 
   expect(failed.exitCodes).toEqual([1]);
   const message = failed.output.join("\n");
-  expect(message).toContain("prisma generate exploded");
+  expect(message).toContain("Generating the Prisma client failed (`prisma generate --schema prisma/schema.prisma` exited with code 1)");
   expect(message).toContain("The panel files were restored");
   expect(message).toContain("The database migration you approved already ran");
   expect(snapshot(dir)).toEqual(before);
   expect(exists(dir, STAGING_DIR)).toBe(false);
 
   // Retry: the database already matches, so no migration runs; this time generation succeeds.
-  projectExitCodes.push(0);
+  projectExitCodes.push(0, 0);
   const retried = await runCommand("update-schema", dir);
 
   expect(retried.exitCodes).toEqual([]);

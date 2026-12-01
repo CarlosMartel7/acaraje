@@ -269,7 +269,11 @@ describe("acaraje update-schema migration approval", () => {
 
     expect(run.exitCodes).toEqual([]);
     expect(run.questions).toEqual([]);
-    expect(shellCalls()).toHaveLength(1);
+    // The status check and client generation; no migration.
+    expect(shellCalls().map((call) => shown(call).split(" ").slice(0, 3).join(" "))).toEqual([
+      "prisma migrate diff",
+      "prisma generate --schema",
+    ]);
     expect(read(dir, "lib", "parsed-schema.ts")).toContain("nickname");
   });
 

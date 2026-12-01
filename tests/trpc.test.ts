@@ -15,9 +15,10 @@ import { sqlParser } from "../src/steps/sql-parser";
 import { ACARAJE_CONFIG_FILE, readAcarajeConfig, writeAcarajeConfig } from "../src/shared/api-layer";
 import { loadGeneratedModule, trpcInitStub, TRPCErrorStub } from "./helpers/generated-module";
 import { createSqliteKysely } from "./helpers/sqlite-kysely";
+import { installFakePrismaCli } from "./helpers/generated-project";
 import { writeLog } from "./logger";
 
-jest.mock("child_process", () => ({ execSync: jest.fn() }));
+jest.mock("child_process", () => ({ execSync: jest.fn(), spawnSync: jest.fn(() => ({ status: 0, stdout: "", stderr: "" })) }));
 // src/shared/api-layer.ts imports @clack/prompts (ESM-only) for its prompt field; none of these
 // tests render a prompt, so a stub is enough (update-schema's test re-mocks it with answers).
 jest.mock("@clack/prompts", () => ({ select: jest.fn() }));
@@ -248,8 +249,10 @@ describe("acaraje update schema", () => {
     const outDir = tmp("update-schema");
     fs.mkdirSync(path.join(outDir, "prisma"));
     fs.copyFileSync(PRISMA_SCHEMA_PATH, path.join(outDir, "prisma", "schema.prisma"));
-    // update-schema compares against the panel's generated state, so start from a generated one.
+    // update-schema compares against the panel's generated state, so start from a generated one,
+    // with the project's Prisma CLI installed (update-schema regenerates the client with it).
     generateSeeder(schema, "trpc", outDir);
+    installFakePrismaCli(outDir);
     fs.writeFileSync(
       path.join(outDir, "acaraje-design.json"),
       JSON.stringify({ PANEL: { config: { api: "trpc" } }, DATABASE: { config: { orm: "prisma" } } }),

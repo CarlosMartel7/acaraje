@@ -1,12 +1,11 @@
 import * as p from "@clack/prompts";
-import { execSync } from "child_process";
 import fs from "fs";
 import path from "path";
 import { UpdateConfig, loadUpdateConfig } from "../update/config";
 import { UpdatePlan, buildUpdatePlan } from "../update/plan";
 import { DRY_RUN_COMMAND, DRY_RUN_FILE, OLD_DRY_RUN_FILE, affectedRouteLines, buildImpactReport } from "../update/report";
 import { applyOperations, cleanupStaging, hasOperations, newStagingDir, planOperations, stageGeneratedState, verifyStaging } from "../update/apply";
-import { assessMigration, coordinateMigration, migrationSummary } from "../update/migration";
+import { assessMigration, coordinateMigration, generatePrismaClient, migrationSummary } from "../update/migration";
 import {
   CONFLICT_DIR,
   ConflictOutput,
@@ -15,10 +14,6 @@ import {
   findConflictOutputs,
   writeConflictOutputs,
 } from "../update/conflicts";
-
-function generatePrismaClient(baseDir: string = process.cwd()): void {
-  execSync("npx prisma generate", { cwd: baseDir, stdio: "inherit" });
-}
 
 // acaraje-design.json is the update contract: without it there is no way to know which routes the
 // developer protected, so the update stops before reading anything else.
@@ -143,14 +138,14 @@ async function update(config: UpdateConfig): Promise<void> {
   // migration that already ran is said explicitly.
   if (config.orm === "prisma") {
     try {
-      generatePrismaClient();
+      generatePrismaClient(config);
     } catch (error) {
       const { note } = applied.rollback();
       const migrationNote = outcome.ran
         ? " The database migration you approved already ran, so the database matches the new schema; the next update won't run it again."
         : "";
       stop(
-        `\`npx prisma generate\` failed (${(error as Error).message}). The panel files were restored (${note}).${migrationNote} ` +
+        `Generating the Prisma client failed (${(error as Error).message}). The panel files were restored (${note}).${migrationNote} ` +
           "Fix the problem, then run update-schema again.",
       );
     }

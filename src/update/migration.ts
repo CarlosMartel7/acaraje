@@ -73,6 +73,20 @@ function npmScriptInvocation(name: string): Invocation {
   return { file: "npm", args: ["run", name], display: `npm run ${name}`, shell: process.platform === "win32" };
 }
 
+// `prisma generate` for the schema update-schema works with: Prisma would otherwise read its
+// default location, which may be a different schema than the one the panel follows.
+export function prismaGenerateInvocation(config: UpdateConfig, baseDir: string = process.cwd()): Invocation | undefined {
+  return prismaInvocation(baseDir, ["generate", "--schema", relativeSchema(config, baseDir)]);
+}
+
+// Regenerates the Prisma client, showing its output. Throws when the CLI is missing or fails.
+export function generatePrismaClient(config: UpdateConfig, baseDir: string = process.cwd(), run: CommandRunner = runCommand): void {
+  const invocation = prismaGenerateInvocation(config, baseDir);
+  if (!invocation) throw new Error("the Prisma CLI is not installed in this project's node_modules; run npm install");
+  const result = run(invocation, { cwd: baseDir, inherit: true });
+  if (result.exitCode !== 0) throw new Error(`\`${invocation.display}\` exited with code ${result.exitCode}`);
+}
+
 // Scripts a project may name its migration after, most specific first.
 const MIGRATION_SCRIPTS = ["db:migrate", "migrate", "migration:run", "migrate:dev", "db:push"];
 
@@ -225,11 +239,20 @@ export async function coordinateMigration(
     return { ok: false, message: `"${shown}" failed (exit code ${result.exitCode}). The panel and lib/parsed-schema.ts were not changed.` };
   }
 
-  // A command that exits cleanly isn't proof by itself; Prisma can confirm the result.
+  // A command that exits cleanly isn't proof by itself, and a project script may migrate a different
+  // schema (Prisma's default location) than the one the panel follows: Prisma must confirm that
+  // the database now matches the selected schema.
   if (config.orm === "prisma") {
+    const schema = relativeSchema(config, baseDir);
     const after = checkDatabaseStatus(config, baseDir, run);
     if (after.state === "pending") {
-      return { ok: false, message: `"${shown}" finished, but the database still does not match the schema. The panel and lib/parsed-schema.ts were not changed.` };
+      return { ok: false, message: `"${shown}" finished, but the database still does not match ${schema}. The panel and lib/parsed-schema.ts were not changed.` };
+    }
+    if (after.state === "unknown") {
+      return {
+        ok: false,
+        message: `"${shown}" finished, but update-schema could not confirm that the database matches ${schema} (${after.detail}). The panel and lib/parsed-schema.ts were not changed.`,
+      };
     }
   }
   return { ok: true, message: `Ran "${shown}".`, ran: true };

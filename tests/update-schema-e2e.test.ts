@@ -154,7 +154,11 @@ describe.each([
         : "A database migration is required, and no migration command was found in this project.\nHas this migration already been applied to your database?",
       `Protected route "Product" conflicts with the new schema.\nGenerate an updated copy in "${CONFLICT_DIR}"?`,
     ]);
-    expect(shellCommands).toEqual(orm === "prisma" ? [expect.stringContaining("migrate diff"), migrationCommand, expect.stringContaining("migrate diff")] : []);
+    expect(shellCommands).toEqual(
+      orm === "prisma"
+        ? [expect.stringContaining("migrate diff"), migrationCommand, expect.stringContaining("migrate diff"), "prisma generate --schema prisma/schema.prisma"]
+        : [],
+    );
   });
 
   test("new routes exist, the unprotected removed route is gone, protected routes are byte-for-byte unchanged", () => {
