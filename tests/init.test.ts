@@ -470,6 +470,33 @@ describe("design-driven installation that cannot proceed", () => {
     }
   });
 
+  test("a Better Auth design that doesn't fit the schema lists every issue before asking or generating anything", async () => {
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-init-design-better-auth-"));
+    try {
+      // The sample schema has a User model, but none of Better Auth's other models or fields.
+      seedPrismaSchema(outDir, PRISMA_SCHEMA_FIXTURE);
+      writeDesign(outDir, {
+        DATABASE: { config: { orm: "prisma" } },
+        AUTH: { config: { mode: "better-auth", access: { field: "role", allowedValues: ["OWNER"] } } },
+      });
+      const design = fs.readFileSync(path.join(outDir, "acaraje-design.json"), "utf-8");
+
+      await expect(runInit(DESIGN_ANSWERS, outDir)).rejects.toThrow("process.exit(1)");
+
+      const message = cancelMessage();
+      expect(message).toContain("The Better Auth configuration in acaraje-design.json doesn't fit your schema");
+      expect(message).toContain('AUTH.config.models.session.model: model "Session" was not found in the schema');
+      expect(message).toContain('AUTH.config.models.user.fields.emailVerified: model "User" has no field "emailVerified"');
+      expect(message).toContain('AUTH.config.access.allowedValues: "OWNER" is not a value of "User.role"');
+      // Only the installation-mode question: the .env admin account doesn't apply to Better Auth.
+      expect(lastGroupMock).toHaveBeenCalledTimes(1);
+      expect(fs.readdirSync(outDir).sort()).toEqual(["acaraje-design.json", "prisma"]);
+      expect(fs.readFileSync(path.join(outDir, "acaraje-design.json"), "utf-8")).toBe(design);
+    } finally {
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
   test("a missing file says where it was expected, exits 1 and generates nothing", async () => {
     const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-init-design-missing-"));
     try {

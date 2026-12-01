@@ -25,7 +25,9 @@ import {
   SchemaSourceAnswers,
 } from "../shared/schema-prompts";
 import { ApiLayer, writeAcarajeConfig } from "../shared/api-layer";
+import { ResolvedBetterAuth, validateBetterAuth } from "../auth/validate";
 import {
+  BetterAuthConfig,
   DESIGN_FILE,
   DesignConfig,
   DesignConfigInput,
@@ -164,6 +166,22 @@ function loadDesignOrExit(): DesignConfig {
   process.exit(1);
 }
 
+// Better Auth runs on the developer's own models, so the design's mappings are checked against the
+// schema before anything is generated, and every problem is listed at once.
+function checkBetterAuthOrExit(
+  auth: BetterAuthConfig,
+  schema: PrismaSchema.ParsedSchema,
+  database: DesignConfig["DATABASE"]["config"],
+): ResolvedBetterAuth {
+  const result = validateBetterAuth(auth, schema, database);
+  if (result.ok) return result.resolved;
+  p.cancel(
+    `The Better Auth configuration in ${DESIGN_FILE} doesn't fit your schema:\n` +
+      result.issues.map((issue) => `  - ${issue}`).join("\n"),
+  );
+  process.exit(1);
+}
+
 // Basic installation: turn the prompt answers into the same effective design a design-driven
 // installation produces, so both paths generate (and record) the panel the same way.
 async function askBasicDesign(apiPreset?: ApiLayer) {
@@ -200,16 +218,13 @@ const C = async (opts: InitOptions = {}) => {
   const { useDesignFile } = (await buildInstallModePrompt()) as InstallModeAnswers;
 
   let design: DesignConfig;
-  let answers: RestOfPromptAnswers;
+  // Undefined for a Better Auth design: the .env admin account it would ask for isn't used.
+  let answers: RestOfPromptAnswers | undefined;
   if (useDesignFile === true) {
     design = loadDesignOrExit();
-    // Better Auth panels can't be generated yet; never fall back to the environment-based sign-in
-    // the design didn't ask for.
-    if (isBetterAuth(design)) {
-      p.cancel(`AUTH.config.mode "better-auth" in ${DESIGN_FILE} is not supported by this version of acaraje init yet.`);
-      process.exit(1);
+    if (!isBetterAuth(design)) {
+      answers = (await buildPrompts({ apiPreset: opts.api, fromDesign: true })) as RestOfPromptAnswers;
     }
-    answers = (await buildPrompts({ apiPreset: opts.api, fromDesign: true })) as RestOfPromptAnswers;
   } else {
     ({ design, answers } = await askBasicDesign(opts.api));
   }
@@ -224,8 +239,8 @@ const C = async (opts: InitOptions = {}) => {
   const orm = database.orm;
   const prov = database.orm === "pure-sql" ? database.provider : undefined;
   const storage = design.STORAGE.config.provider;
-  const username = orDefault(answers.username, "admin");
-  const password = orDefault(answers.password, "password");
+  const username = orDefault(answers?.username ?? "", "admin");
+  const password = orDefault(answers?.password ?? "", "password");
 
   // schemaPath is a project-relative folder (e.g. "/prisma"), not a file path — join it with
   // cwd and the expected filename before handing it to the parsers, which just read whatever
@@ -236,6 +251,15 @@ const C = async (opts: InitOptions = {}) => {
   const schema = orm === "prisma"
     ? prismaParser(resolvedSchemaPath)
     : sqlParser(resolvedSchemaPath, SQL_DB_TYPES[prov!]);
+
+  if (isBetterAuth(design)) {
+    checkBetterAuthOrExit(design.AUTH.config, schema, database);
+    // Better Auth panels can't be generated yet; never fall back to the environment-based sign-in
+    // the design didn't ask for.
+    p.cancel(`AUTH.config.mode "better-auth" in ${DESIGN_FILE} is not supported by this version of acaraje init yet.`);
+    process.exit(1);
+  }
+
   createFolderStructure(name, schema, api)
 
   generateCRUD(schema, orm, api)
