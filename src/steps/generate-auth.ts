@@ -10,7 +10,12 @@ import writeAuthLoginRoute from '../../templates/api/auth/login/route'
 import writeAuthLogoutRoute from '../../templates/api/auth/logout/route'
 import writeAuthSessionRoute from '../../templates/api/auth/session/route'
 import writeBetterAuthServer from '../../templates/lib/auth/better-auth'
-import { writeBetterAuthIndex, writeBetterAuthRequireAuth, writeBetterAuthSession } from '../../templates/lib/auth/better-auth-panel'
+import {
+  writeBetterAuthIndex,
+  writeBetterAuthRequireAuth,
+  writeBetterAuthSession,
+  writePanelAccess,
+} from '../../templates/lib/auth/better-auth-panel'
 import {
   writeBetterAuthHandlerRoute,
   writeBetterAuthLoginRoute,
@@ -30,6 +35,7 @@ function generateBetterAuth(baseDir: string, { resolved, orm }: BetterAuthGenera
   const identifiers = resolved.config.signIn.identifiers
   const files: Record<string, { toString(): string }> = {
     [path.join("lib", "auth", "better-auth.ts")]: writeBetterAuthServer(resolved, orm),
+    [path.join("lib", "auth", "access.ts")]: writePanelAccess(resolved.config.access),
     [path.join("lib", "auth", "session.ts")]: writeBetterAuthSession(identifiers, Boolean(resolved.fields.user.displayUsername)),
     [path.join("lib", "auth", "require-auth.ts")]: writeBetterAuthRequireAuth(),
     [path.join("lib", "auth", "index.ts")]: writeBetterAuthIndex(),

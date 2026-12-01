@@ -109,7 +109,8 @@ export async function proxy(request: NextRequest) {
   const session = await getSessionFromHeaders(request.headers);
 
   if (pathname === LOGIN_PATH) {
-    if (session) {
+    // Only a user who may use the panel skips the login page; anyone else can sign in as another.
+    if (session?.hasAccess) {
       return NextResponse.redirect(new URL(\`\${ACARAJE_BASE}/dashboard\`, request.url));
     }
     return NextResponse.next();
@@ -119,13 +120,17 @@ export async function proxy(request: NextRequest) {
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (!session.hasAccess) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     return NextResponse.next();
   }
 
   if (isProtectedPage(pathname)) {
-    if (!session) {
+    if (!session?.hasAccess) {
       const loginUrl = new URL(LOGIN_PATH, request.url);
       loginUrl.searchParams.set("next", pathname);
+      if (session) loginUrl.searchParams.set("error", "access-denied");
       return NextResponse.redirect(loginUrl);
     }
     return NextResponse.next();

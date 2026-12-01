@@ -32,7 +32,7 @@ export function tsLiteral(value: unknown, depth = 0): string {
  *
  * Public sign-up is off: accounts are created by `acaraje init` (the first administrator) or by
  * the developer. The access field is read-only to Better Auth's endpoints (`input: false`), so no
- * user can grant themselves panel access.
+ * user can grant themselves panel access, and no session is created for an account without it.
  */
 export const writeBetterAuthServer = (resolved: ResolvedBetterAuth, orm: "prisma" | "pure-sql") => {
   const { config, fields, provider, idGeneration } = resolved;
@@ -66,11 +66,13 @@ export const writeBetterAuthServer = (resolved: ResolvedBetterAuth, orm: "prisma
 
   const imports = [
     `import { betterAuth } from "better-auth";`,
+    `import { APIError } from "better-auth/api";`,
     `import { nextCookies } from "better-auth/next-js";`,
     ...(usesUsername ? [`import { username } from "better-auth/plugins";`] : []),
     ...(orm === "prisma"
       ? [`import { prismaAdapter } from "better-auth/adapters/prisma";`, `import { prisma } from "@/lib/prisma";`]
       : [`import { db } from "@/lib/db";`]),
+    `import { PANEL_ACCESS_DENIED, hasPanelAccess } from "@/lib/auth/access";`,
   ].join("\n");
 
   const database =
@@ -86,6 +88,21 @@ export const writeBetterAuthServer = (resolved: ResolvedBetterAuth, orm: "prisma
 export const auth = betterAuth({
   database: ${database},
   ${body},
+  databaseHooks: {
+    session: {
+      create: {
+        // No session for an account that may not use the panel, whichever endpoint signs it in
+        // (the panel's login route or Better Auth's own). Without a request context there is no
+        // way to look the user up, so that is denied too.
+        before: async (session, context) => {
+          const user = await context?.context.internalAdapter.findUserById(session.userId);
+          if (!hasPanelAccess(user)) {
+            throw new APIError("FORBIDDEN", { code: PANEL_ACCESS_DENIED, message: "This account doesn't have access to the panel." });
+          }
+        },
+      },
+    },
+  },
   // nextCookies() must stay last: it sets the session cookie from server actions.
   plugins: [
     ${usernamePlugin}nextCookies(),

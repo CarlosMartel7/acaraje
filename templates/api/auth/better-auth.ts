@@ -42,6 +42,7 @@ export const writeBetterAuthLoginRoute = (identifiers: readonly SignInIdentifier
 import { headers } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { isAPIError } from "better-auth/api";
+import { PANEL_ACCESS_DENIED } from "@/lib/auth/access";
 import { auth } from "@/lib/auth/better-auth";
 import { displayName } from "@/lib/auth/session";
 
@@ -75,6 +76,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, username: displayName(result.user) });
   } catch (error) {
     if (!isAPIError(error)) throw error;
+    // Only reached with the right password: Better Auth refused the session (lib/auth/better-auth.ts).
+    if (error.body?.code === PANEL_ACCESS_DENIED) {
+      return NextResponse.json({ error: "This account doesn't have access to the panel." }, { status: 403 });
+    }
     if (error.statusCode === 429) {
       return NextResponse.json({ error: "Too many attempts. Try again later." }, { status: 429 });
     }
@@ -109,6 +114,9 @@ export async function GET() {
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ authenticated: false }, { status: 401 });
+  }
+  if (!session.hasAccess) {
+    return NextResponse.json({ authenticated: false, error: "Forbidden" }, { status: 403 });
   }
   return NextResponse.json({ authenticated: true, username: session.username });
 }

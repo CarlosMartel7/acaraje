@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 
 import writeBetterAuthServer from "../../templates/lib/auth/better-auth";
+import { writePanelAccess } from "../../templates/lib/auth/better-auth-panel";
 import writeAuthScript, { AUTH_SCRIPT_RESULT_MARKER } from "../../templates/scripts/acaraje-auth";
 import { StorageProvider } from "../../templates/config/docker-compose.yml";
 import { writeBetterAuthEnvFile } from "../../templates/config/.env";
@@ -68,6 +69,7 @@ export function writeBetterAuthFoundation(options: FoundationOptions, baseDir: s
   write(".env", betterAuthEnv(resolved, storage, baseDir));
   generateDatabaseClient(orm, resolved.provider, baseDir);
   write(path.join("lib", "auth", "better-auth.ts"), writeBetterAuthServer(resolved, orm).toString());
+  write(path.join("lib", "auth", "access.ts"), writePanelAccess(resolved.config.access).toString());
   write(AUTH_SCRIPT, writeAuthScript(resolved, orm).toString());
 }
 

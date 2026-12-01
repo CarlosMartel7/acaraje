@@ -42,7 +42,11 @@ const loginSchema = ${z}.object({
 export function LoginForm() {
   const router = ${useRouter}();
   const searchParams = ${useSearchParams}();
-  const [error, setError] = ${useState}<string | null>(null);
+  const [error, setError] = ${useState}<string | null>(${
+    field.key === "identifier"
+      ? `searchParams.get("error") === "access-denied" ? "This account doesn't have access to the panel." : null`
+      : "null"
+  });
 
   const form = ${useForm}({
     defaultValues: { username: "", password: "" },
