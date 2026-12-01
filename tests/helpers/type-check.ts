@@ -13,7 +13,8 @@ const STUBS_DIR = ".acaraje-type-check";
  * panel (`dir`): the CRUD routes (REST) or crud router and handlers (tRPC), lib/crud and
  * lib/parsed-schema.ts. Compiled with the repository's own `tsc` in strict mode against the real
  * Kysely and zod types; only what the CLI repository doesn't install — Next.js, tRPC and the
- * database clients — is stubbed, by its public shape. Returns the compiler output ("" when clean).
+ * database clients — is stubbed, by its public shape. Returns "" when the compiler exits cleanly,
+ * its diagnostics (or a note about the exit code) when it fails, and throws when it can't start.
  *
  * A full `next build` needs the panel's whole dependency tree, so this is the check the test
  * suite can always run.
@@ -97,7 +98,11 @@ export declare function internalError(err: unknown, fallback: string): never;
     execFileSync(TSC, ["-p", tsconfig], { encoding: "utf-8", stdio: "pipe" });
     return "";
   } catch (error: any) {
-    return `${error.stdout ?? ""}${error.stderr ?? ""}`.trim();
+    // No exit status means the compiler never ran (missing binary, a mocked child_process...):
+    // that must fail the caller, never read as a clean result.
+    if (typeof error?.status !== "number") throw error;
+    const output = `${error.stdout ?? ""}${error.stderr ?? ""}`.trim();
+    return output || `tsc exited with code ${error.status} without printing a diagnostic`;
   } finally {
     fs.rmSync(stubs, { recursive: true, force: true });
   }

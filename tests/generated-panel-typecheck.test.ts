@@ -11,9 +11,15 @@ import { typeCheckPanel } from "./helpers/type-check";
 // schema change, for every combination of schema input and API layer. See tests/helpers/type-check.ts
 // for what is compiled and what is stubbed.
 //
-// child_process is mocked as in tests/migration.test.ts: every project command (database check,
-// `prisma generate`) succeeds.
-jest.mock("child_process", () => ({ execSync: jest.fn(), spawnSync: jest.fn(() => ({ status: 0, stdout: "", stderr: "" })) }));
+// Only the commands update-schema runs in the project (database check, `prisma generate`, all via
+// spawnSync) are stubbed to succeed. Everything else in child_process stays real — above all
+// execFileSync, which starts the TypeScript compiler; mocking it would let the check pass without
+// compiling anything.
+jest.mock("child_process", () => ({
+  ...jest.requireActual("child_process"),
+  execSync: jest.fn(),
+  spawnSync: jest.fn(() => ({ status: 0, stdout: "", stderr: "" })),
+}));
 jest.setTimeout(120000);
 
 afterAll(cleanupProjects);
@@ -35,6 +41,21 @@ function upgradedSchema(orm: Orm): string {
     .replace(/(CREATE TABLE "Product" \(\n[^\n]*\n)\s*"name" TEXT NOT NULL,\n/, '$1  "title" TEXT NOT NULL,\n')
     .concat('\nCREATE TABLE "Shipment" (\n  "id" INTEGER PRIMARY KEY AUTOINCREMENT,\n  "weight" REAL NOT NULL\n);\n');
 }
+
+// The control: proves the check really compiles. A generated file with a deliberate type error must
+// produce a diagnostic, for both route flavors.
+test.each([["rest", "app/api/crud/User/route.ts"], ["trpc", "server/trpc/routers/crud/models/User.ts"]] as const)(
+  "reports a deliberate type error in a generated %s file",
+  (api, file) => {
+    const dir = generatedProject({ orm: "pure-sql", api });
+    fs.appendFileSync(path.join(dir, file), '\nexport const deliberateMismatch: number = "not a number";\n');
+
+    const output = typeCheckPanel(dir);
+
+    expect(output).toContain(`${file}(`);
+    expect(output).toContain("error TS2322: Type 'string' is not assignable to type 'number'.");
+  },
+);
 
 describe.each([
   ["prisma", "rest"],
