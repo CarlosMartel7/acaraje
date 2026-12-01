@@ -77,10 +77,11 @@ export function buildImpactReport(
   const removals = routes.files.filter((file) => file.action === "remove");
   const kept = routes.files.filter((file) => file.action === "keep");
 
-  const hasErrors = changeSet.hasErrors;
+  const hasErrors = changeSet.hasErrors || routes.blockingIssues.length > 0;
   const hasChanges = changeSet.changes.length > 0 || byAction("create").length > 0 || byAction("remove").length > 0;
 
   const warnings = [
+    ...routes.blockingIssues.map((issue) => bullet(`[error] ${issue}`)),
     ...changeSet.changes.filter((change) => change.severity !== "info").map(changeLine),
     ...routes.unmatchedProtectedRoutes.map((id) =>
       bullet(`[warning] Protected route "${id}" matches no generated route; check PANEL.config.routes.protected for a typo.`),
@@ -142,7 +143,7 @@ export function buildImpactReport(
     ...count("protected", preserved.length),
     ...count(conflicts.length === 1 ? "conflict" : "conflicts", conflicts.length),
   ];
-  const errorCount = changeSet.changes.filter((change) => change.severity === "error").length;
+  const errorCount = changeSet.changes.filter((change) => change.severity === "error").length + routes.blockingIssues.length;
   const summary = hasChanges
     ? [
         `${changeSet.changes.length} schema change${changeSet.changes.length === 1 ? "" : "s"}${errorCount ? ` (${errorCount} blocking)` : ""}.`,

@@ -77,6 +77,8 @@ export type RoutePlan = {
   wiredModels: string[];
   // Protected identifiers that match no route the panel has or will have (often a typo).
   unmatchedProtectedRoutes: string[];
+  // Problems the update must not proceed with, such as a protected tRPC handler that doesn't exist.
+  blockingIssues: string[];
 };
 
 export type RoutePlanInput = {
@@ -206,11 +208,29 @@ export function planRoutes(input: RoutePlanInput): RoutePlan {
     }
   }
 
+  // The shared tRPC router imports every wired model's handler file. A protected handler is never
+  // written, so if it doesn't exist the router would import a missing file: block instead.
+  const blockingIssues: string[] = [];
+  const missingHandlers = new Set<string>();
+  if (api === "trpc") {
+    for (const model of wiredModels) {
+      const handler = files.find((file) => file.model === model && file.protected && !exists(file.path));
+      if (!handler) continue;
+      missingHandlers.add(model);
+      const ids = routes.find((route) => route.model === model)?.protectedRoutes.join(", ") ?? model;
+      blockingIssues.push(
+        `Protected route "${ids}" has no handler at ${handler.path}, so the tRPC router can't import it. ` +
+          `Create that file, or remove the route from PANEL.config.routes.protected so it can be generated.`,
+      );
+    }
+  }
+
   return {
     routes,
     files,
     removableFolders,
-    wiredModels,
+    wiredModels: wiredModels.filter((model) => !missingHandlers.has(model)),
     unmatchedProtectedRoutes: input.protectedRoutes.filter((id) => !matched.has(id)).sort(compareText),
+    blockingIssues,
   };
 }

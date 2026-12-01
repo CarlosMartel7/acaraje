@@ -92,7 +92,11 @@ async function update(config: UpdateConfig): Promise<void> {
 
   if (report.hasErrors) {
     p.note(report.summary, "Update");
-    p.cancel(`The schema has changes the panel can't represent safely. Run \`${DRY_RUN_COMMAND}\` for details.`);
+    const issues = [
+      ...plan.routes.blockingIssues,
+      ...plan.changeSet.changes.filter((change) => change.severity === "error").map((change) => change.message),
+    ];
+    p.cancel(`The update is blocked:\n${issues.map((issue) => `  - ${issue}`).join("\n")}\nRun \`${DRY_RUN_COMMAND}\` for the full report.`);
     process.exit(1);
   }
 
