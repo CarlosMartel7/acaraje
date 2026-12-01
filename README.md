@@ -141,6 +141,7 @@ so a typo can't be silently ignored.
 | `PANEL` | `config.name` | Names the admin UI route (`app/<name>/...`). Up to 15 characters, with at least one letter or digit (`My Cool Panel!` becomes `my-cool-panel`) | `Acaraje` |
 | `PANEL` | `config.api` | `rest` or `trpc` | `rest` |
 | `PANEL` | `config.docker` | Also write `docker-compose.yml` | `false` |
+| `PANEL` | `config.routes.protected` | Generated routes `acaraje update-schema` must never overwrite, modify or delete, by route identifier: a model name for all of its routes (`Product`), or one of its sub-routes (`Product/[id]`, `Product/options`) | `[]` |
 | `DATABASE` *(required)* | `config.orm` | `prisma` or `pure-sql` | — |
 | `DATABASE` | `config.provider` | `postgresql`, `mysql` or `sqlite`. Required for `pure-sql`, not allowed for `prisma` (Prisma reads it from your schema) | — |
 | `DATABASE` | `config.schemaPath` | Folder holding the schema, starting with `/` | `/prisma` or `/database` |
@@ -157,7 +158,10 @@ A complete file for a Prisma project, in the form `acaraje init` writes it:
     "config": {
       "name": "Backoffice",
       "api": "trpc",
-      "docker": true
+      "docker": true,
+      "routes": {
+        "protected": []
+      }
     }
   },
   "DATABASE": {
@@ -198,6 +202,17 @@ For pure SQL, `provider` is required, and the schema folder can be changed:
   "STORAGE": { "enable": true, "config": { "provider": "gcs" } }
 }
 ```
+
+#### Creating the file for an existing project
+
+```bash
+npx acaraje design --init
+```
+
+Inspects the current project (its schema folder, ORM, database provider, API layer, Docker and
+storage setup) and writes an `acaraje-design.json` with those settings, without asking anything.
+No routes are protected at first, and the command warns about it. It never replaces an existing
+`acaraje-design.json`.
 
 When the same setting comes from several places, the CLI uses the first one it finds: a
 command-line flag (for example `--api`), then `acaraje-design.json`, then the default above.

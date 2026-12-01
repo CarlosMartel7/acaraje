@@ -151,7 +151,7 @@ describe("prisma + docker", () => {
 
   test("records the basic installation's answers as the effective acaraje-design.json", () => {
     expect(readJson(outDir, "acaraje-design.json")).toEqual({
-      PANEL: { config: { name: "Acaraje", api: "rest", docker: true } },
+      PANEL: { config: { name: "Acaraje", api: "rest", docker: true, routes: { protected: [] } } },
       DATABASE: { config: { orm: "prisma", schemaPath: "/prisma" } },
       STORAGE: { enable: true, config: { provider: "minio" } },
     });
@@ -312,7 +312,7 @@ describe("pure-sql + no docker", () => {
 
   test("records the pure-sql provider and the untouched panel name in acaraje-design.json", () => {
     expect(readJson(outDir, "acaraje-design.json")).toEqual({
-      PANEL: { config: { name: "My Cool Panel!", api: "rest", docker: false } },
+      PANEL: { config: { name: "My Cool Panel!", api: "rest", docker: false, routes: { protected: [] } } },
       DATABASE: { config: { orm: "pure-sql", provider: "sqlite", schemaPath: "/database" } },
       STORAGE: { enable: true, config: { provider: "gcs" } },
     });
@@ -384,7 +384,7 @@ describe("design-driven installation (pure-sql + trpc from acaraje-design.json)"
 
   test("rewrites acaraje-design.json as the effective design, with defaults filled in", () => {
     expect(readJson(outDir, "acaraje-design.json")).toEqual({
-      PANEL: { config: { name: "Backoffice", api: "trpc", docker: false } },
+      PANEL: { config: { name: "Backoffice", api: "trpc", docker: false, routes: { protected: [] } } },
       DATABASE: { config: { orm: "pure-sql", provider: "sqlite", schemaPath: "/database" } },
       STORAGE: { enable: true, config: { provider: "gcs" } },
     });

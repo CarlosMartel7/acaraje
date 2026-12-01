@@ -1,6 +1,7 @@
 import { Command, Option } from "commander"
 import AcarajeInit from "./commands/init"
 import AcarajeUpdateSchema from "./commands/update-schema"
+import AcarajeDesign, { DesignOptions } from "./commands/design"
 import { API_LAYERS, ApiLayer } from "./shared/api-layer"
 
 const program = new Command()
@@ -17,6 +18,12 @@ program
       .choices([...API_LAYERS])
   )
   .action(async (opts: { api?: ApiLayer }) => AcarajeInit(opts))
+
+program
+  .command("design")
+  .description("Manage the panel's acaraje-design.json")
+  .option("--init", "Create acaraje-design.json from the current project, without asking setup questions")
+  .action(async (opts: DesignOptions) => AcarajeDesign(opts))
 
 const update = program
   .command("update")
