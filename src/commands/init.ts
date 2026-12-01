@@ -26,8 +26,14 @@ import {
 } from "../shared/schema-prompts";
 import { ApiLayer, writeAcarajeConfig } from "../shared/api-layer";
 import { ResolvedBetterAuth, validateBetterAuth } from "../auth/validate";
-import { FoundationOptions, runAuthScript, writeBetterAuthFoundation } from "../auth/foundation";
-import { databaseCheckFailedMessage, missingStructuresMessage } from "../auth/messages";
+import { AuthScriptResult, FoundationOptions, runAuthScript, writeBetterAuthFoundation } from "../auth/foundation";
+import { adminLabel, askFirstAdmin } from "../auth/first-admin";
+import {
+  adminConflictMessage,
+  adminCreationFailedMessage,
+  databaseCheckFailedMessage,
+  missingStructuresMessage,
+} from "../auth/messages";
 import { prismaInvocation, runCommand } from "../update/migration";
 import {
   BetterAuthConfig,
@@ -194,8 +200,28 @@ function prepareBetterAuthOrExit(options: FoundationOptions, schemaFile: string)
 
   const check = runAuthScript("check");
   if (check.ok) return;
-  p.cancel("problems" in check ? missingStructuresMessage(check.problems, options.orm) : databaseCheckFailedMessage(check.error));
+  p.cancel("problems" in check ? missingStructuresMessage(check.problems, options.orm) : databaseCheckFailedMessage(scriptError(check)));
   process.exit(1);
+}
+
+// Asks for the first administrator and creates it through the panel's own Better Auth instance.
+// The password goes to the script on stdin only. Any failure stops init before the panel exists.
+async function createFirstAdminOrExit(config: BetterAuthConfig): Promise<void> {
+  const admin = await askFirstAdmin(config);
+  const created = runAuthScript("create-admin", { input: JSON.stringify(admin) });
+  if (created.ok) {
+    p.log.success(`Created the first administrator: ${adminLabel(admin, config)}`);
+    return;
+  }
+  p.cancel("conflicts" in created ? adminConflictMessage(created.conflicts) : adminCreationFailedMessage(scriptError(created)));
+  process.exit(1);
+}
+
+function scriptError(result: AuthScriptResult): string {
+  if (result.ok) return "";
+  if ("error" in result) return result.error;
+  if ("problems" in result) return result.problems.join("; ");
+  return result.conflicts.join("; ");
 }
 
 // `prisma generate` for the schema the design names, not Prisma's default location.
@@ -279,9 +305,13 @@ const C = async (opts: InitOptions = {}) => {
   if (isBetterAuth(design)) {
     const resolved = checkBetterAuthOrExit(design.AUTH.config, schema, database);
     prepareBetterAuthOrExit({ resolved, orm, api, storage }, resolvedSchemaPath);
+    await createFirstAdminOrExit(design.AUTH.config);
     // Better Auth panels can't be generated yet; never fall back to the environment-based sign-in
     // the design didn't ask for.
-    p.cancel(`AUTH.config.mode "better-auth" in ${DESIGN_FILE} is not supported by this version of acaraje init yet.`);
+    p.cancel(
+      `The first administrator was created, but this version of acaraje init can't generate the Better Auth panel ` +
+        `(AUTH.config.mode "better-auth" in ${DESIGN_FILE}) yet.`,
+    );
     process.exit(1);
   }
 

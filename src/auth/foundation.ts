@@ -101,7 +101,13 @@ function tsxCli(baseDir: string): string | undefined {
   }
 }
 
-export type AuthScriptResult = { ok: true } | { ok: false; problems: string[] } | { ok: false; error: string };
+export type AuthScriptResult =
+  | { ok: true }
+  // check: what the database is missing.
+  | { ok: false; problems: string[] }
+  // create-admin: identifiers that already belong to an account (left unchanged).
+  | { ok: false; conflicts: string[] }
+  | { ok: false; error: string };
 
 const lastLines = (text: string, count = 5) => text.trim().split(/\r?\n/).slice(-count).join("\n");
 

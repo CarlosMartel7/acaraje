@@ -67,6 +67,7 @@ async function runInit(
     intro: jest.fn(),
     outro: jest.fn(),
     cancel: jest.fn(),
+    log: { step: jest.fn(), success: jest.fn(), info: jest.fn(), warn: jest.fn() },
   }));
 
   const { execSync, spawnSync } = require("child_process") as { execSync: jest.Mock; spawnSync: jest.Mock };
@@ -532,11 +533,77 @@ describe("design-driven installation that cannot proceed", () => {
       return outDir;
     }
 
-    // The auth script's answer to `check`; every other command succeeds.
-    const checkAnswers = (result: unknown): SpawnImpl => (_file, args) =>
-      args.includes("check")
-        ? { status: 0, stdout: `${AUTH_SCRIPT_RESULT_MARKER}${JSON.stringify(result)}\n` }
-        : { status: 0, stdout: "" };
+    // The auth script's answers to `check` and `create-admin`; every other command succeeds.
+    const scriptAnswers =
+      (results: { check?: unknown; "create-admin"?: unknown }): SpawnImpl =>
+      (_file, args) => {
+        const command = (["check", "create-admin"] as const).find((name) => args.includes(name));
+        const result = command ? results[command] : undefined;
+        return result === undefined ? { status: 0, stdout: "" } : { status: 0, stdout: `${AUTH_SCRIPT_RESULT_MARKER}${JSON.stringify(result)}\n` };
+      };
+    const checkAnswers = (result: unknown) => scriptAnswers({ check: result });
+    const ADMIN_ANSWERS = { useDesignFile: true, email: "root@example.com", password: "correct-horse-battery", confirmation: "correct-horse-battery" };
+
+    // Every file init left in the project, outside node_modules.
+    function projectFiles(dir: string): string[] {
+      return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        if (entry.name === "node_modules") return [];
+        const full = path.join(dir, entry.name);
+        return entry.isDirectory() ? projectFiles(full) : [full];
+      });
+    }
+
+    test("creates the first administrator through the auth script, passing the password on stdin only", async () => {
+      const outDir = betterAuthProject();
+      try {
+        await expect(
+          runInit(ADMIN_ANSWERS, outDir, {}, scriptAnswers({ check: { ok: true }, "create-admin": { ok: true } })),
+        ).rejects.toThrow("process.exit(1)");
+
+        const create = lastSpawnMock.mock.calls.find(([, args]) => (args as string[]).includes("create-admin"));
+        expect(create).toBeDefined();
+        const [, args, options] = create!;
+        expect(JSON.parse((options as { input: string }).input)).toEqual({ email: "root@example.com", password: "correct-horse-battery", access: "ADMIN" });
+        expect((args as string[]).join(" ")).not.toContain("correct-horse-battery");
+        for (const file of projectFiles(outDir)) {
+          expect(fs.readFileSync(file, "utf-8")).not.toContain("correct-horse-battery");
+        }
+        const { log } = require("@clack/prompts") as { log: { success: jest.Mock } };
+        expect(log.success).toHaveBeenCalledWith("Created the first administrator: root@example.com");
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
+
+    test("stops before generating the panel when the email already belongs to an account", async () => {
+      const outDir = betterAuthProject();
+      try {
+        const answers = scriptAnswers({ check: { ok: true }, "create-admin": { ok: false, conflicts: ['email "root@example.com"'] } });
+        await expect(runInit(ADMIN_ANSWERS, outDir, {}, answers)).rejects.toThrow("process.exit(1)");
+
+        const message = cancelMessage();
+        expect(message).toContain('The email "root@example.com" already belongs to an account.');
+        expect(message).toContain("left untouched");
+        expect(exists(outDir, "app")).toBe(false);
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
+
+    test("stops before generating the panel when the administrator can't be created", async () => {
+      const outDir = betterAuthProject();
+      try {
+        const answers = scriptAnswers({ check: { ok: true }, "create-admin": { ok: false, error: "UNIQUE constraint failed: User.email" } });
+        await expect(runInit(ADMIN_ANSWERS, outDir, {}, answers)).rejects.toThrow("process.exit(1)");
+
+        const message = cancelMessage();
+        expect(message).toContain("Could not create the first administrator");
+        expect(message).toContain("UNIQUE constraint failed: User.email");
+        expect(exists(outDir, "app")).toBe(false);
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
 
     test("lists the missing tables and columns, and stops before generating the panel", async () => {
       const outDir = betterAuthProject();

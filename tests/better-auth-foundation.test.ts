@@ -85,6 +85,19 @@ describe("writeBetterAuthFoundation", () => {
     expect(auth.slice(auth.indexOf("user: {"), auth.indexOf("session: {"))).not.toContain("username");
   });
 
+  test("creates the first administrator with the design's access field and identifiers", () => {
+    const emailOnly = read(foundation("prisma"), AUTH_SCRIPT);
+    expect(emailOnly).toContain('const ACCESS_FIELD = "role";');
+    expect(emailOnly).toContain('const ALLOWED_ACCESS_VALUES: string[] = ["ADMIN"];');
+    expect(emailOnly).toContain("const USES_USERNAME = false;");
+    expect(emailOnly).toContain('case "create-admin":');
+    // It reads the administrator from stdin, and never writes the password anywhere itself.
+    expect(emailOnly).toContain("readFileSync(0,");
+    expect(emailOnly).not.toMatch(/writeFile/);
+
+    expect(read(foundation("prisma", { signIn: { identifiers: ["username"] } }), AUTH_SCRIPT)).toContain("const USES_USERNAME = true;");
+  });
+
   test("probes the database through Prisma, which Better Auth's own check doesn't reach", () => {
     expect(read(foundation("prisma"), AUTH_SCRIPT)).toContain("probeDatabase");
     expect(read(foundation("pure-sql"), AUTH_SCRIPT)).not.toContain("probeDatabase");

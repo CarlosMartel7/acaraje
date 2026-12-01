@@ -24,3 +24,24 @@ export function databaseCheckFailedMessage(error: string): string {
     "Make sure the database is running and DATABASE_URL in .env points to it, then run `npx acaraje init` again.",
   ].join("\n");
 }
+
+// create-admin found the email or username on an existing account. That account is never changed,
+// so init stops before generating the panel.
+export function adminConflictMessage(conflicts: string[]): string {
+  return [
+    `The ${conflicts.join(" and the ")} already ${conflicts.length > 1 ? "belong" : "belongs"} to an account.`,
+    "acaraje never changes an existing account's password or access, so it was left untouched,",
+    "no administrator was created, and the panel was not generated.",
+    "Run `npx acaraje init` again with an email and username no account uses. If an earlier init run",
+    "created this account, it is already an administrator: remove it yourself to create it again.",
+  ].join("\n");
+}
+
+export function adminCreationFailedMessage(error: string): string {
+  return [
+    "Could not create the first administrator:",
+    `  ${error}`,
+    "",
+    "No administrator was created and the panel was not generated. Fix the problem, then run `npx acaraje init` again.",
+  ].join("\n");
+}
