@@ -1,0 +1,104 @@
+import { execFileSync } from "child_process";
+import fs from "fs";
+import path from "path";
+
+import writeGlobalTypes from "../../templates/config/global.d";
+
+const ROOT = path.join(__dirname, "..", "..");
+const TSC = path.join(ROOT, "node_modules", ".bin", "tsc");
+const STUBS_DIR = ".acaraje-type-check";
+
+/**
+ * Type-checks the schema-dependent code `acaraje init` and `acaraje update-schema` generate in a
+ * panel (`dir`): the CRUD routes (REST) or crud router and handlers (tRPC), lib/crud and
+ * lib/parsed-schema.ts. Compiled with the repository's own `tsc` in strict mode against the real
+ * Kysely and zod types; only what the CLI repository doesn't install — Next.js, tRPC and the
+ * database clients — is stubbed, by its public shape. Returns the compiler output ("" when clean).
+ *
+ * A full `next build` needs the panel's whole dependency tree, so this is the check the test
+ * suite can always run.
+ */
+export function typeCheckPanel(dir: string): string {
+  const stubs = path.join(dir, STUBS_DIR);
+  fs.mkdirSync(stubs, { recursive: true });
+  fs.writeFileSync(path.join(stubs, "global.d.ts"), writeGlobalTypes().toString());
+  fs.writeFileSync(
+    path.join(stubs, "next-server.d.ts"),
+    `export declare class NextRequest extends Request {}
+export declare class NextResponse extends Response {
+  static json(body: unknown, init?: ResponseInit): NextResponse;
+}
+`,
+  );
+  // lib/db.ts and lib/prisma.ts export these clients; the real ones need a database driver or a
+  // generated Prisma client. Prisma's delegates are reached by model name, hence the index type.
+  fs.writeFileSync(path.join(stubs, "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
+  fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: Record<string, any>;\n`);
+  fs.writeFileSync(
+    path.join(stubs, "trpc-server.d.ts"),
+    `export declare class TRPCError extends Error {
+  constructor(opts: { code: string; message?: string; cause?: unknown });
+  code: string;
+}
+`,
+  );
+  // server/trpc/init.ts's procedure builder, reduced to what the crud router uses.
+  fs.writeFileSync(
+    path.join(stubs, "trpc-init.d.ts"),
+    `type Resolver<I> = (opts: { input: I; ctx: unknown }) => unknown;
+type Procedure = {
+  input<S extends import("zod").ZodType>(schema: S): {
+    query(resolver: Resolver<import("zod").infer<S>>): unknown;
+    mutation(resolver: Resolver<import("zod").infer<S>>): unknown;
+  };
+};
+export declare const router: (procedures: Record<string, unknown>) => unknown;
+export declare const protectedProcedure: Procedure;
+export declare function internalError(err: unknown, fallback: string): never;
+`,
+  );
+
+  const tsconfig = path.join(stubs, "tsconfig.json");
+  fs.writeFileSync(
+    tsconfig,
+    JSON.stringify({
+      compilerOptions: {
+        target: "ES2022",
+        module: "esnext",
+        moduleResolution: "bundler",
+        lib: ["ES2022", "DOM"],
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        types: [],
+        // Relative to this tsconfig, which sits one folder below the panel root.
+        paths: {
+          "@/lib/db": ["./db.d.ts"],
+          "@/lib/prisma": ["./prisma.d.ts"],
+          "@/server/trpc/init": ["./trpc-init.d.ts"],
+          "@/*": ["../*"],
+          "next/server": ["./next-server.d.ts"],
+          "@trpc/server": ["./trpc-server.d.ts"],
+          kysely: [path.join(ROOT, "node_modules", "kysely")],
+          zod: [path.join(ROOT, "node_modules", "zod")],
+        },
+      },
+      include: [
+        "global.d.ts",
+        "../lib/crud/**/*.ts",
+        "../lib/parsed-schema.ts",
+        "../app/api/crud/**/*.ts",
+        "../server/trpc/routers/crud/**/*.ts",
+      ],
+    }),
+  );
+
+  try {
+    execFileSync(TSC, ["-p", tsconfig], { encoding: "utf-8", stdio: "pipe" });
+    return "";
+  } catch (error: any) {
+    return `${error.stdout ?? ""}${error.stderr ?? ""}`.trim();
+  } finally {
+    fs.rmSync(stubs, { recursive: true, force: true });
+  }
+}

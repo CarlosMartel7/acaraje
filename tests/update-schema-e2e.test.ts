@@ -197,14 +197,7 @@ describe.each([
     expect(parsed).toContain('"name": "Department"');
     expect(parsed).toContain('"name": "Manufacturer"');
     expect(parsed).not.toContain('"name": "Review"');
-    // Known generator bug, not caused by update-schema: the Prisma REST options route of a model
-    // with no label field (name, title, email, ...) is generated with an empty `select` entry.
-    // `acaraje init` produces the same files. Pinned here so any other breakage still fails.
-    const knownBroken =
-      orm === "prisma" && api === "rest"
-        ? ["Manufacturer", "Order", "OrderItem"].map((model) => `app/api/crud/${model}/options/route.ts`)
-        : [];
-    expect(unparseableFiles(dir)).toEqual(knownBroken);
+    expect(unparseableFiles(dir)).toEqual([]);
   });
 
   test("dry-run.txt is archived as old-dry-run.txt and no staging folder is left", () => {
