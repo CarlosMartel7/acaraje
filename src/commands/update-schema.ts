@@ -1,52 +1,45 @@
 import * as p from "@clack/prompts";
-import path from "path";
 import { execSync } from "child_process";
 import { prismaParser } from "../steps/prisma-parser";
 import { sqlParser } from "../steps/sql-parser";
 import { createFolderStructure } from "../steps/generate-folders";
 import { generateCRUD } from "../steps/generate-crud";
 import { generateSeeder } from "../steps/generate-seeder";
-import {
-  SQL_DB_TYPES,
-  orDefault,
-  buildSchemaSourcePrompts,
-  SchemaSourceAnswers,
-} from "../shared/schema-prompts";
-import { readAcarajeConfig } from "../shared/api-layer";
+import { UpdateConfig, loadUpdateConfig } from "../update/config";
 
 function generatePrismaClient(baseDir: string = process.cwd()): void {
   execSync("npx prisma generate", { cwd: baseDir, stdio: "inherit" });
 }
 
+// acaraje-design.json is the update contract: without it there is no way to know which routes the
+// developer protected, so the update stops before reading anything else.
+function loadConfigOrExit(): UpdateConfig {
+  const result = loadUpdateConfig();
+  if (result.ok) return result.config;
+  p.cancel(result.message);
+  process.exit(1);
+}
+
 const C = async () => {
   p.intro("Update Acaraje Schema");
 
-  let { name, orm, prov, schemaPath } =
-    (await buildSchemaSourcePrompts()) as SchemaSourceAnswers;
+  const config = loadConfigOrExit();
+  const { panelName, orm, api, schemaFile, sqlDialect, protectedRoutes } = config;
 
-  name = orDefault(name, "Acaraje");
-  schemaPath = orDefault(schemaPath, prov ? "/database" : "/prisma");
+  if (protectedRoutes.length) {
+    p.log.info(`Protected routes: ${protectedRoutes.join(", ")}`);
+  } else {
+    p.log.warn("No routes are protected in acaraje-design.json.");
+  }
 
-  // schemaPath is a project-relative folder (e.g. "/prisma"), not a file path — join it with
-  // cwd and the expected filename before handing it to the parsers, which just read whatever
-  // path they're given.
-  const schemaFileName = prov ? "schema.sql" : "schema.prisma";
-  const resolvedSchemaPath = path.join(process.cwd(), schemaPath, schemaFileName);
-
-  const schema = orm === "prisma"
-    ? prismaParser(resolvedSchemaPath)
-    : sqlParser(resolvedSchemaPath, SQL_DB_TYPES[prov!]);
+  const schema = orm === "prisma" ? prismaParser(schemaFile) : sqlParser(schemaFile, sqlDialect!);
 
   // Only re-run the generators whose output actually depends on the schema's contents — folder
   // skeletons (models added/removed), the per-model CRUD API routes, and the seeder (which bakes
   // the parsed schema into lib/parsed-schema.ts). Storage, auth, components, front-end pages, and
   // config files (.env, docker-compose.yml, package.json) don't read from `schema`, so they're
   // left untouched here — re-running them would risk clobbering credentials already in place.
-  //
-  // The API layer (rest/trpc) isn't re-asked — it comes from the acaraje.config.json init wrote,
-  // so the regenerated CRUD handlers/routes match what the rest of the panel was built with.
-  const { api } = readAcarajeConfig();
-  createFolderStructure(name, schema, api);
+  createFolderStructure(panelName, schema, api);
   generateCRUD(schema, orm, api);
   generateSeeder(schema, api);
 

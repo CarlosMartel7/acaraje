@@ -244,18 +244,21 @@ describe("createFolderStructure", () => {
 });
 
 describe("acaraje update schema", () => {
-  test("regenerates the flavor recorded in acaraje.config.json", async () => {
+  test("regenerates the flavor recorded in acaraje-design.json", async () => {
     const outDir = tmp("update-schema");
     fs.mkdirSync(path.join(outDir, "prisma"));
     fs.copyFileSync(PRISMA_SCHEMA_PATH, path.join(outDir, "prisma", "schema.prisma"));
-    writeAcarajeConfig({ api: "trpc" }, outDir);
+    fs.writeFileSync(
+      path.join(outDir, "acaraje-design.json"),
+      JSON.stringify({ PANEL: { config: { api: "trpc" } }, DATABASE: { config: { orm: "prisma" } } }),
+    );
 
     jest.resetModules();
     jest.doMock("@clack/prompts", () => ({
-      group: jest.fn(() => Promise.resolve({ name: "Acaraje", orm: "prisma", prov: undefined, schemaPath: "/prisma" })),
       intro: jest.fn(),
       outro: jest.fn(),
       cancel: jest.fn(),
+      log: { info: jest.fn(), warn: jest.fn() },
     }));
 
     const originalCwd = process.cwd();

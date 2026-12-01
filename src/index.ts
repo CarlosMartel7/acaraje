@@ -25,13 +25,22 @@ program
   .option("--init", "Create acaraje-design.json from the current project, without asking setup questions")
   .action(async (opts: DesignOptions) => AcarajeDesign(opts))
 
+const UPDATE_SCHEMA_DESCRIPTION =
+  "Sync the generated panel with your schema, keeping the routes protected in acaraje-design.json"
+
+program
+  .command("update-schema")
+  .description(UPDATE_SCHEMA_DESCRIPTION)
+  .action(async () => AcarajeUpdateSchema())
+
+// `acaraje update schema` predates `update-schema`; it stays as an alias for existing scripts.
 const update = program
   .command("update")
   .description("Update parts of a generated Acaraje admin panel")
 
 update
   .command("schema")
-  .description("Re-parse your schema and regenerate schema-dependent code (CRUD routes, seeder, folders)")
+  .description(`${UPDATE_SCHEMA_DESCRIPTION} (same as \`acaraje update-schema\`)`)
   .action(async () => AcarajeUpdateSchema())
 
 program.parse()

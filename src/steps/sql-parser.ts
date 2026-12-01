@@ -3,6 +3,14 @@ import path from "path";
 
 export type SqlDatabaseType = "Sqlite" | "Mysql" | "PostgreSql";
 
+// The "prov" prompt and acaraje-design.json use lowercase provider names, but SqlDatabaseType
+// literals are capitalized — map one onto the other instead of duplicating the options.
+export const SQL_DB_TYPES: Record<string, SqlDatabaseType> = {
+  postgresql: "PostgreSql",
+  mysql: "Mysql",
+  sqlite: "Sqlite",
+};
+
 const DATASOURCE_PROVIDER: Record<SqlDatabaseType, string> = {
   Sqlite: "sqlite",
   Mysql: "mysql",
