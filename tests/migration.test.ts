@@ -13,8 +13,8 @@ import { cleanupProjects, generatedProject, read, sampleSchema, snapshot, writeJ
 import { runCommand } from "./helpers/run-command";
 
 // spawnSync runs both the read-only `prisma migrate diff` check and approved migrations, always
-// through a shell; each test scripts their exit codes. Other callers (detect-libc, loaded by
-// ts-poet) get a neutral answer. execSync only runs `prisma generate` after a successful update.
+// inside the project (a `cwd` option); each test scripts their exit codes. Other callers
+// (detect-libc, loaded by ts-poet) get a neutral answer. execSync only runs `prisma generate` after a successful update.
 const NEUTRAL = { status: 0, stdout: "", stderr: "" };
 // The command reloads its modules (jest.resetModules), which rebuilds this mock; delegating to the
 // module-level jest.fn()s keeps every reload pointing at the same, scriptable functions. `var` so a
@@ -33,11 +33,13 @@ const spawnSync = mockSpawnSync;
 const execSync = mockExecSync;
 
 function scriptShell(...exitCodes: number[]) {
-  spawnSync.mockImplementation((_command: string, options?: { shell?: boolean }) =>
-    options?.shell ? { status: exitCodes.length > 1 ? exitCodes.shift() : exitCodes[0] ?? 0, stdout: "", stderr: "" } : NEUTRAL,
+  spawnSync.mockImplementation((_file: string, _args: unknown, options?: { cwd?: string }) =>
+    options?.cwd ? { status: exitCodes.length > 1 ? exitCodes.shift() : exitCodes[0] ?? 0, stdout: "", stderr: "" } : NEUTRAL,
   );
 }
-const shellCalls = () => spawnSync.mock.calls.filter(([, options]) => options?.shell);
+const shellCalls = () => spawnSync.mock.calls.filter(([, , options]) => options?.cwd);
+// What a spawned project command looks like when shown, e.g. "prisma db push --schema ...".
+const shown = (call: unknown[]) => `prisma ${(call[1] as string[]).slice(1).join(" ")}`;
 
 afterAll(cleanupProjects);
 beforeEach(() => {
@@ -55,8 +57,8 @@ function configOf(dir: string): UpdateConfig {
 // A runner answering each command with the next scripted exit code, recording what ran.
 function scriptedRunner(...exitCodes: number[]) {
   const calls: { command: string; inherit: boolean }[] = [];
-  const run: CommandRunner = (command, { inherit }) => {
-    calls.push({ command, inherit });
+  const run: CommandRunner = (invocation, { inherit }) => {
+    calls.push({ command: invocation.display, inherit });
     return { exitCode: exitCodes.shift() ?? 0, output: "" };
   };
   return { run, calls };
@@ -76,15 +78,18 @@ describe("discoverMigrationCommand", () => {
     const dir = generatedProject({ orm: "prisma" });
     writeJson(dir, "package.json", { scripts: { "db:push": "prisma db push", "db:migrate": "prisma migrate deploy" } });
 
-    expect(discoverMigrationCommand(configOf(dir), dir)).toEqual({ command: "npm run db:migrate", source: "package.json script" });
+    expect(discoverMigrationCommand(configOf(dir), dir)).toEqual({
+      invocation: { file: "npm", args: ["run", "db:migrate"], display: "npm run db:migrate", shell: process.platform === "win32" },
+      source: "package.json script",
+    });
   });
 
   test("falls back to Prisma: migrate dev with a migrations folder, db push without one", () => {
     const dir = generatedProject({ orm: "prisma" });
 
-    expect(discoverMigrationCommand(configOf(dir), dir)?.command).toBe("npx prisma db push --schema prisma/schema.prisma");
+    expect(discoverMigrationCommand(configOf(dir), dir)?.invocation.display).toBe("prisma db push --schema prisma/schema.prisma");
     fs.mkdirSync(path.join(dir, "prisma", "migrations"));
-    expect(discoverMigrationCommand(configOf(dir), dir)?.command).toBe("npx prisma migrate dev --schema prisma/schema.prisma");
+    expect(discoverMigrationCommand(configOf(dir), dir)?.invocation.display).toBe("prisma migrate dev --schema prisma/schema.prisma");
   });
 
   test("never guesses a raw SQL command, and ignores the Prisma script generated panels ship", () => {
@@ -93,7 +98,7 @@ describe("discoverMigrationCommand", () => {
     expect(discoverMigrationCommand(configOf(dir), dir)).toBeUndefined();
 
     writeJson(dir, "package.json", { scripts: { "db:push": "prisma db push", migrate: "node scripts/migrate.js" } });
-    expect(discoverMigrationCommand(configOf(dir), dir)?.command).toBe("npm run migrate");
+    expect(discoverMigrationCommand(configOf(dir), dir)?.invocation.display).toBe("npm run migrate");
   });
 });
 
@@ -110,7 +115,7 @@ describe("checkDatabaseStatus", () => {
     checkDatabaseStatus(config, dir, run);
     expect(calls).toEqual([
       {
-        command: "npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code",
+        command: "prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code",
         inherit: false,
       },
     ]);
@@ -128,7 +133,10 @@ describe("checkDatabaseStatus", () => {
 describe("coordinateMigration", () => {
   const prismaDir = generatedProject({ orm: "prisma" });
   const sqlDir = generatedProject({ orm: "pure-sql" });
-  const pushCommand = { command: "npx prisma db push --schema prisma/schema.prisma", source: "Prisma db push workflow" as const };
+  const pushCommand = {
+    invocation: { file: "node", args: ["prisma", "db", "push"], display: "prisma db push --schema prisma/schema.prisma" },
+    source: "Prisma db push workflow" as const,
+  };
   const pending: MigrationAssessment = { required: true, status: { state: "pending" }, command: pushCommand };
 
   test("accepts a migration completed beforehand without asking or running anything", async () => {
@@ -148,9 +156,9 @@ describe("coordinateMigration", () => {
 
     const outcome = await coordinateMigration(configOf(prismaDir), pending, ask, prismaDir, run);
 
-    expect(outcome).toEqual({ ok: true, message: `Ran "${pushCommand.command}".` });
-    expect(questions).toEqual([`A database migration is required.\nRun "${pushCommand.command}"?`]);
-    expect(calls.map((call) => call.command)).toEqual([pushCommand.command, expect.stringContaining("prisma migrate diff")]);
+    expect(outcome).toEqual({ ok: true, message: `Ran "${pushCommand.invocation.display}".` });
+    expect(questions).toEqual([`A database migration is required.\nRun "${pushCommand.invocation.display}"?`]);
+    expect(calls.map((call) => call.command)).toEqual([pushCommand.invocation.display, expect.stringContaining("prisma migrate diff")]);
     expect(calls[0].inherit).toBe(true);
   });
 
@@ -175,7 +183,7 @@ describe("coordinateMigration", () => {
     const assessment: MigrationAssessment = {
       required: true,
       status: { state: "unknown", detail: "raw SQL" },
-      command: { command: "npm run migrate", source: "package.json script" },
+      command: { invocation: { file: "npm", args: ["run", "migrate"], display: "npm run migrate" }, source: "package.json script" },
     };
 
     const applied = scriptedAsk(false, true);
@@ -221,7 +229,7 @@ describe("acaraje update-schema migration approval", () => {
     const run = await runCommand("update-schema", dir, { confirms: [false] });
 
     expect(run.exitCodes).toEqual([1]);
-    expect(run.questions).toEqual(['A database migration is required.\nRun "npx prisma db push --schema prisma/schema.prisma"?']);
+    expect(run.questions).toEqual(['A database migration is required.\nRun "prisma db push --schema prisma/schema.prisma"?']);
     expect(snapshot(dir)).toEqual(before);
     expect(execSync).not.toHaveBeenCalled();
   });
@@ -247,7 +255,9 @@ describe("acaraje update-schema migration approval", () => {
     const run = await runCommand("update-schema", dir, { confirms: [true] });
 
     expect(run.exitCodes).toEqual([]);
-    expect(spawnSync).toHaveBeenCalledWith("npx prisma db push --schema prisma/schema.prisma", expect.objectContaining({ stdio: "inherit" }));
+    const migration = shellCalls().find((call) => call[2].stdio === "inherit")!;
+    expect(shown(migration)).toBe("prisma db push --schema prisma/schema.prisma");
+    expect(migration[2].shell).toBe(false);
     expect(read(dir, "lib", "parsed-schema.ts")).toContain("nickname");
   });
 

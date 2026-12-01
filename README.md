@@ -259,7 +259,9 @@ Before touching the panel, the database has to match the new schema:
 - **Pure SQL:** a migration script from `package.json` is offered if there is one. A command is
   never guessed. Otherwise you're asked whether the migration was already applied.
 
-Nothing runs without your approval (default: no). If the migration is declined while still
+Prisma commands use your project's own Prisma CLI (`node_modules/prisma`, so run `npm install`
+first), and the schema path is passed as a single argument, never through a shell. Nothing runs
+without your approval (default: no). If the migration is declined while still
 outstanding, or fails, the update stops and neither the panel nor `lib/parsed-schema.ts` changes.
 
 When a protected route's model changed and its regenerated code would differ, update-schema

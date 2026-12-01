@@ -83,7 +83,7 @@ describe("buildImpactReport", () => {
     const migration = sectionOf(report.full, "Migration requirements");
     expect(migration).toContain("the database must match it");
     expect(migration).toContain("The database does not match the schema yet.");
-    expect(migration).toContain("offer to run `npx prisma db push --schema prisma/schema.prisma`");
+    expect(migration).toContain("offer to run `prisma db push --schema prisma/schema.prisma`");
     expect(sectionOf(report.full, "Next command")).toContain("`npx acaraje update-schema`");
   });
 

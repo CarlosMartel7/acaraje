@@ -13,7 +13,7 @@ import { CommandRun, runCommand } from "./helpers/run-command";
 // The whole update workflow, as a developer goes through it, for every supported combination of
 // schema input (Prisma, raw SQL) and API layer (REST, tRPC).
 //
-// child_process is mocked as in tests/migration.test.ts. Shell commands answer from a script:
+// child_process is mocked as in tests/migration.test.ts. Project commands answer from a script:
 // `prisma migrate diff --exit-code` (2 = database behind, 0 = in sync) and the approved migration.
 // eslint-disable-next-line no-var
 var mockSpawnSync: jest.Mock | undefined;
@@ -26,9 +26,10 @@ jest.mock("child_process", () => ({
 mockExecSync = jest.fn();
 const shellExitCodes: number[] = [];
 const shellCommands: string[] = [];
-mockSpawnSync = jest.fn((command: string, options?: { shell?: boolean }) => {
-  if (!options?.shell) return { status: 0, stdout: "", stderr: "" };
-  shellCommands.push(command);
+mockSpawnSync = jest.fn((_file: string, args: string[], options?: { cwd?: string }) => {
+  if (!options?.cwd) return { status: 0, stdout: "", stderr: "" };
+  // Shown as the developer sees it: the Prisma CLI's arguments.
+  shellCommands.push(`prisma ${args.slice(1).join(" ")}`);
   return { status: shellExitCodes.shift() ?? 0, stdout: "", stderr: "" };
 });
 
@@ -139,7 +140,7 @@ describe.each([
 
   test("the update asks for the migration, then the conflict copy, and applies the plan", async () => {
     beforeUpdate = snapshot(dir);
-    const migrationCommand = "npx prisma db push --schema prisma/schema.prisma";
+    const migrationCommand = "prisma db push --schema prisma/schema.prisma";
     // Prisma: database behind, migration succeeds, database in sync afterwards.
     if (orm === "prisma") shellExitCodes.push(2, 0, 0);
     shellCommands.length = 0;

@@ -8,7 +8,7 @@ import { cleanupProjects, exists, generatedProject, read, sampleSchema, snapshot
 import { runCommand } from "./helpers/run-command";
 
 // Same delegating child_process mock as tests/migration.test.ts: the command reloads its modules,
-// so the mock forwards to module-level functions. Every shell command (the read-only
+// so the mock forwards to module-level functions. Every project command (the read-only
 // `prisma migrate diff` check) answers 0, i.e. the database already matches the schema.
 // eslint-disable-next-line no-var
 var mockSpawnSync: jest.Mock | undefined;

@@ -56,6 +56,9 @@ export function generatedProject(options: ProjectOptions): string {
   generateCRUD(schema, orm, api, dir);
   generateSeeder(schema, api, dir);
 
+  // `npm install` would put the project's own Prisma CLI here; update-schema runs that one.
+  if (orm === "prisma") installFakePrismaCli(dir);
+
   if (!options.withoutDesign) {
     const database = orm === "prisma" ? { orm } : { orm, provider: "sqlite" };
     writeJson(dir, "acaraje-design.json", {
@@ -65,6 +68,20 @@ export function generatedProject(options: ProjectOptions): string {
     });
   }
   return dir;
+}
+
+// A stand-in for node_modules/prisma: just enough for update-schema to find its CLI entry point.
+// The tests mock child_process, so it never actually runs.
+export function installFakePrismaCli(dir: string): void {
+  const pkgDir = path.join(dir, "node_modules", "prisma");
+  fs.mkdirSync(path.join(pkgDir, "build"), { recursive: true });
+  fs.writeFileSync(path.join(pkgDir, "package.json"), JSON.stringify({ name: "prisma", bin: { prisma: "build/index.js" } }));
+  fs.writeFileSync(path.join(pkgDir, "build", "index.js"), "");
+}
+
+// The path update-schema runs the fake Prisma CLI through.
+export function prismaCliPath(dir: string): string {
+  return path.join(dir, "node_modules", "prisma", "build", "index.js");
 }
 
 export function writeSchema(dir: string, orm: "prisma" | "pure-sql", text: string): void {

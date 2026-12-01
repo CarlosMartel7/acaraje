@@ -9,8 +9,20 @@ import { MigrationSummary } from "./report";
 // already ran. If a required migration is still outstanding, or fails, the update stops before the
 // panel or lib/parsed-schema.ts move forward.
 
+// A process to run: an executable and its arguments, passed to the operating system as a list so
+// no part of them — a schema path with spaces or shell characters included — is ever parsed as
+// shell syntax. `display` is how it is shown to the developer.
+export type Invocation = {
+  file: string;
+  args: string[];
+  display: string;
+  // Only for `npm run <script>` on Windows, where npm is a .cmd file that needs a shell. Its
+  // arguments come from a fixed list of script names, never from project text.
+  shell?: boolean;
+};
+
 export type MigrationCommand = {
-  command: string;
+  invocation: Invocation;
   // Where the command came from, for the report.
   source: "package.json script" | "Prisma migrations folder" | "Prisma db push workflow";
 };
@@ -19,18 +31,47 @@ export type MigrationCommand = {
 export type DatabaseStatus =
   | { state: "in-sync" }
   | { state: "pending" }
-  // Prisma couldn't tell (database unreachable, unsupported CLI), or raw SQL, which has no way to
+  // Prisma couldn't tell (database unreachable, CLI missing), or raw SQL, which has no way to
   // compare a database with schema.sql.
   | { state: "unknown"; detail: string };
 
-// Runs a shell command in the project. `inherit` shows its output (a migration the developer
-// approved); otherwise output is captured (a read-only check).
-export type CommandRunner = (command: string, options: { cwd: string; inherit: boolean }) => { exitCode: number | null; output: string };
+// Runs a process in the project. `inherit` shows its output (a migration the developer approved);
+// otherwise output is captured (a read-only check).
+export type CommandRunner = (invocation: Invocation, options: { cwd: string; inherit: boolean }) => { exitCode: number | null; output: string };
 
-export const runCommand: CommandRunner = (command, { cwd, inherit }) => {
-  const result = spawnSync(command, { cwd, shell: true, stdio: inherit ? "inherit" : "pipe", encoding: "utf-8" });
+export const runCommand: CommandRunner = (invocation, { cwd, inherit }) => {
+  const result = spawnSync(invocation.file, invocation.args, {
+    cwd,
+    shell: invocation.shell === true,
+    stdio: inherit ? "inherit" : "pipe",
+    encoding: "utf-8",
+  });
+  if (result.error) return { exitCode: null, output: result.error.message };
   return { exitCode: result.status, output: `${result.stdout ?? ""}${result.stderr ?? ""}`.trim() };
 };
+
+// How an argument reads in a command line shown to the developer.
+const showArgument = (arg: string) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : JSON.stringify(arg));
+
+// The project's own Prisma CLI (node_modules/prisma), run through Node rather than its .bin shim
+// so it works the same on every platform without a shell. Undefined when it isn't installed.
+export function prismaInvocation(baseDir: string, args: string[]): Invocation | undefined {
+  let bin: string | undefined;
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(baseDir, "node_modules", "prisma", "package.json"), "utf-8"));
+    bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.prisma;
+  } catch {
+    return undefined;
+  }
+  if (typeof bin !== "string") return undefined;
+  const binPath = path.join(baseDir, "node_modules", "prisma", bin);
+  if (!fs.existsSync(binPath)) return undefined;
+  return { file: process.execPath, args: [binPath, ...args], display: `prisma ${args.map(showArgument).join(" ")}` };
+}
+
+function npmScriptInvocation(name: string): Invocation {
+  return { file: "npm", args: ["run", name], display: `npm run ${name}`, shell: process.platform === "win32" };
+}
 
 // Scripts a project may name its migration after, most specific first.
 const MIGRATION_SCRIPTS = ["db:migrate", "migrate", "migration:run", "migrate:dev", "db:push"];
@@ -54,15 +95,16 @@ export function discoverMigrationCommand(config: UpdateConfig, baseDir: string =
     if (typeof script !== "string") continue;
     // Generated panels ship a Prisma `db:push` script even in raw SQL mode, where it can't work.
     if (config.orm === "pure-sql" && /\bprisma\b/.test(script)) continue;
-    return { command: `npm run ${name}`, source: "package.json script" };
+    return { invocation: npmScriptInvocation(name), source: "package.json script" };
   }
 
   if (config.orm !== "prisma") return undefined;
   const schema = relativeSchema(config, baseDir);
   // Projects that keep migration files use them; panels set up by `acaraje init` use db push.
-  return fs.existsSync(path.join(path.dirname(config.schemaFile), "migrations"))
-    ? { command: `npx prisma migrate dev --schema ${schema}`, source: "Prisma migrations folder" }
-    : { command: `npx prisma db push --schema ${schema}`, source: "Prisma db push workflow" };
+  const usesMigrations = fs.existsSync(path.join(path.dirname(config.schemaFile), "migrations"));
+  const invocation = prismaInvocation(baseDir, usesMigrations ? ["migrate", "dev", "--schema", schema] : ["db", "push", "--schema", schema]);
+  if (!invocation) return undefined;
+  return { invocation, source: usesMigrations ? "Prisma migrations folder" : "Prisma db push workflow" };
 }
 
 // Read-only: compares the live database with the schema file. Only Prisma can do this.
@@ -71,12 +113,13 @@ export function checkDatabaseStatus(config: UpdateConfig, baseDir: string = proc
     return { state: "unknown", detail: "raw SQL projects have no tool to compare the database with schema.sql" };
   }
   const schema = relativeSchema(config, baseDir);
+  const check = prismaInvocation(baseDir, ["migrate", "diff", "--from-schema-datasource", schema, "--to-schema-datamodel", schema, "--exit-code"]);
+  if (!check) {
+    return { state: "unknown", detail: "the Prisma CLI is not installed in this project's node_modules; run npm install" };
+  }
   let result: ReturnType<CommandRunner>;
   try {
-    result = run(`npx prisma migrate diff --from-schema-datasource ${schema} --to-schema-datamodel ${schema} --exit-code`, {
-      cwd: baseDir,
-      inherit: false,
-    });
+    result = run(check, { cwd: baseDir, inherit: false });
   } catch (error) {
     return { state: "unknown", detail: (error as Error).message };
   }
@@ -125,7 +168,7 @@ export function migrationSummary(assessment: MigrationAssessment): MigrationSumm
   if (status?.state !== "in-sync") {
     lines.push(
       command
-        ? `- update-schema will offer to run \`${command.command}\` (${command.source}) and only runs it after you approve.`
+        ? `- update-schema will offer to run \`${command.invocation.display}\` (${command.source}) and only runs it after you approve.`
         : "- No migration command was found. Run your project's migration yourself before updating; update-schema will ask whether it was applied.",
     );
   }
@@ -166,7 +209,8 @@ export async function coordinateMigration(
     return applied ? { ok: true, message: "Continuing with the migration you applied." } : stopOutstanding("The required migration is still outstanding.");
   }
 
-  const approved = await ask(`A database migration is required.\nRun "${command.command}"?`);
+  const shown = command.invocation.display;
+  const approved = await ask(`A database migration is required.\nRun "${shown}"?`);
   if (!approved) {
     // Declining to let Acaraje run it is fine when the developer already did it themselves.
     if (status?.state === "pending") return stopOutstanding("The database does not match the schema yet.");
@@ -174,17 +218,17 @@ export async function coordinateMigration(
     return applied ? { ok: true, message: "Continuing with the migration you applied." } : stopOutstanding("The required migration is still outstanding.");
   }
 
-  const result = run(command.command, { cwd: baseDir, inherit: true });
+  const result = run(command.invocation, { cwd: baseDir, inherit: true });
   if (result.exitCode !== 0) {
-    return { ok: false, message: `"${command.command}" failed (exit code ${result.exitCode}). The panel and lib/parsed-schema.ts were not changed.` };
+    return { ok: false, message: `"${shown}" failed (exit code ${result.exitCode}). The panel and lib/parsed-schema.ts were not changed.` };
   }
 
   // A command that exits cleanly isn't proof by itself; Prisma can confirm the result.
   if (config.orm === "prisma") {
     const after = checkDatabaseStatus(config, baseDir, run);
     if (after.state === "pending") {
-      return { ok: false, message: `"${command.command}" finished, but the database still does not match the schema. The panel and lib/parsed-schema.ts were not changed.` };
+      return { ok: false, message: `"${shown}" finished, but the database still does not match the schema. The panel and lib/parsed-schema.ts were not changed.` };
     }
   }
-  return { ok: true, message: `Ran "${command.command}".` };
+  return { ok: true, message: `Ran "${shown}".` };
 }
