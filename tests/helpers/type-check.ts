@@ -119,3 +119,57 @@ export declare function internalError(err: unknown, fallback: string): never;
     fs.rmSync(stubs, { recursive: true, force: true });
   }
 }
+
+/**
+ * Type-checks a Better Auth panel's lib/auth/better-auth.ts and scripts/acaraje-auth.ts in `dir`
+ * against the real Better Auth and Kysely types (both devDependencies of the CLI repository), so
+ * the generated configuration and every Better Auth API the script calls are checked by the
+ * compiler. Only the project's database clients are stubbed: lib/prisma.ts needs a generated
+ * Prisma client, and the Kysely client needs a driver. Same result contract as typeCheckPanel.
+ */
+export function typeCheckBetterAuth(dir: string): string {
+  const stubs = path.join(dir, STUBS_DIR);
+  fs.mkdirSync(stubs, { recursive: true });
+  fs.writeFileSync(path.join(stubs, "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
+  fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: any;\n`);
+  const tsconfig = path.join(stubs, "tsconfig.json");
+  fs.writeFileSync(
+    tsconfig,
+    JSON.stringify({
+      compilerOptions: {
+        target: "ES2022",
+        module: "esnext",
+        moduleResolution: "bundler",
+        lib: ["ES2022", "DOM"],
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        types: ["node"],
+        typeRoots: [path.join(ROOT, "node_modules", "@types")],
+        paths: {
+          "@/lib/db": ["./db.d.ts"],
+          "@/lib/prisma": ["./prisma.d.ts"],
+          "@/*": ["../*"],
+        },
+      },
+      include: ["../lib/auth/**/*.ts", "../scripts/**/*.ts"],
+    }),
+  );
+  // Package imports (better-auth and its subpaths, kysely) resolve through the repository's own
+  // node_modules, with their package.json exports intact.
+  const nodeModules = path.join(dir, "node_modules");
+  const linked = !fs.existsSync(nodeModules);
+  if (linked) fs.symlinkSync(path.join(ROOT, "node_modules"), nodeModules, "dir");
+
+  try {
+    execFileSync(TSC, ["-p", tsconfig], { encoding: "utf-8", stdio: "pipe" });
+    return "";
+  } catch (error: any) {
+    if (typeof error?.status !== "number") throw error;
+    const output = `${error.stdout ?? ""}${error.stderr ?? ""}`.trim();
+    return output || `tsc exited with code ${error.status} without printing a diagnostic`;
+  } finally {
+    fs.rmSync(stubs, { recursive: true, force: true });
+    if (linked) fs.unlinkSync(nodeModules);
+  }
+}

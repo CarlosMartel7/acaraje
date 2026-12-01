@@ -26,6 +26,9 @@ import {
 } from "../shared/schema-prompts";
 import { ApiLayer, writeAcarajeConfig } from "../shared/api-layer";
 import { ResolvedBetterAuth, validateBetterAuth } from "../auth/validate";
+import { FoundationOptions, runAuthScript, writeBetterAuthFoundation } from "../auth/foundation";
+import { databaseCheckFailedMessage, missingStructuresMessage } from "../auth/messages";
+import { prismaInvocation, runCommand } from "../update/migration";
 import {
   BetterAuthConfig,
   DESIGN_FILE,
@@ -182,6 +185,27 @@ function checkBetterAuthOrExit(
   process.exit(1);
 }
 
+// Installs the Better Auth foundation and checks the live database through it. Nothing is created
+// or migrated: missing tables or columns stop init with the list of what to change.
+function prepareBetterAuthOrExit(options: FoundationOptions, schemaFile: string): void {
+  writeBetterAuthFoundation(options);
+  installNodeModules();
+  if (options.orm === "prisma") generatePrismaClientFor(schemaFile);
+
+  const check = runAuthScript("check");
+  if (check.ok) return;
+  p.cancel("problems" in check ? missingStructuresMessage(check.problems, options.orm) : databaseCheckFailedMessage(check.error));
+  process.exit(1);
+}
+
+// `prisma generate` for the schema the design names, not Prisma's default location.
+function generatePrismaClientFor(schemaFile: string, baseDir: string = process.cwd()): void {
+  const invocation = prismaInvocation(baseDir, ["generate", "--schema", path.relative(baseDir, schemaFile)]);
+  if (!invocation) throw new Error("the Prisma CLI is not installed in this project's node_modules");
+  const result = runCommand(invocation, { cwd: baseDir, inherit: true });
+  if (result.exitCode !== 0) throw new Error(`\`${invocation.display}\` exited with code ${result.exitCode}`);
+}
+
 // Basic installation: turn the prompt answers into the same effective design a design-driven
 // installation produces, so both paths generate (and record) the panel the same way.
 async function askBasicDesign(apiPreset?: ApiLayer) {
@@ -253,7 +277,8 @@ const C = async (opts: InitOptions = {}) => {
     : sqlParser(resolvedSchemaPath, SQL_DB_TYPES[prov!]);
 
   if (isBetterAuth(design)) {
-    checkBetterAuthOrExit(design.AUTH.config, schema, database);
+    const resolved = checkBetterAuthOrExit(design.AUTH.config, schema, database);
+    prepareBetterAuthOrExit({ resolved, orm, api, storage }, resolvedSchemaPath);
     // Better Auth panels can't be generated yet; never fall back to the environment-based sign-in
     // the design didn't ask for.
     p.cancel(`AUTH.config.mode "better-auth" in ${DESIGN_FILE} is not supported by this version of acaraje init yet.`);
