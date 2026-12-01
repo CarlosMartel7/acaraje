@@ -262,6 +262,14 @@ Before touching the panel, the database has to match the new schema:
 Nothing runs without your approval (default: no). If the migration is declined while still
 outstanding, or fails, the update stops and neither the panel nor `lib/parsed-schema.ts` changes.
 
+When a protected route's model changed and its regenerated code would differ, update-schema
+offers an updated copy in `acaraje-update-conflict/<Model>/` (default: no), with each file's
+intended path in a comment on its first line. The protected original is never touched. If that
+folder already exists from an earlier run, it lists the folders and asks before overwriting them.
+The conflict folder is temporary output for you to compare, adopt by hand or delete. Next.js
+doesn't route it, and it is excluded in `tsconfig.json` (added to older panels' `exclude` when the
+first copy is written).
+
 The new files are generated in `.acaraje-update-staging/` first, verified, and only then applied:
 just the files that differ, never a protected one, with a backup so that a failure part-way through
 is rolled back. After a successful update, `dry-run.txt` is renamed to `old-dry-run.txt` (replacing

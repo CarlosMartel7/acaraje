@@ -20,7 +20,10 @@ const tsconfigJson = {
     paths: { "@/*": ["./*"] },
   },
   include: ["next-env.d.ts", "global.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  exclude: ["node_modules"],
+  // acaraje-update-conflict/ holds copies `acaraje update-schema` offers for protected routes that
+  // conflict with the schema; .acaraje-update-staging/ is its scratch folder. Neither is part of
+  // the panel.
+  exclude: ["node_modules", "acaraje-update-conflict", ".acaraje-update-staging"],
 };
 
 export const writeTsconfigJson = () => code`${JSON.stringify(tsconfigJson, null, 2)}\n`;

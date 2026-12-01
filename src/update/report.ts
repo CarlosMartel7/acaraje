@@ -111,7 +111,12 @@ export function buildImpactReport(
     "",
     section(
       "Protected route conflicts",
-      conflicts.map((route) => bullet(`${route.model}: ${CONFLICT_TEXT[route.conflict!]}; the protected files are left untouched.`)),
+      conflicts.map((route) =>
+        bullet(
+          `${route.model}: ${CONFLICT_TEXT[route.conflict!]}; the protected files are left untouched.` +
+            (route.conflict === "removed" ? "" : ` update-schema offers an updated copy in acaraje-update-conflict/${route.model} if its generated code differs.`),
+        ),
+      ),
     ),
     "",
     section("Affected files", [

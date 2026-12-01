@@ -7,6 +7,14 @@ import { UpdatePlan, buildUpdatePlan } from "../update/plan";
 import { DRY_RUN_COMMAND, DRY_RUN_FILE, OLD_DRY_RUN_FILE, affectedRouteLines, buildImpactReport } from "../update/report";
 import { applyOperations, cleanupStaging, hasOperations, newStagingDir, planOperations, stageGeneratedState, verifyStaging } from "../update/apply";
 import { assessMigration, coordinateMigration, migrationSummary } from "../update/migration";
+import {
+  CONFLICT_DIR,
+  ConflictOutput,
+  conflictFolderExists,
+  ensureConflictFolderExcluded,
+  findConflictOutputs,
+  writeConflictOutputs,
+} from "../update/conflicts";
 
 function generatePrismaClient(baseDir: string = process.cwd()): void {
   execSync("npx prisma generate", { cwd: baseDir, stdio: "inherit" });
@@ -57,6 +65,26 @@ function archiveDryRun(baseDir: string = process.cwd()): boolean {
   return true;
 }
 
+// Offers an updated copy of each protected route that conflicts with the schema, then confirms
+// before replacing conflict folders left by an earlier run. Declining that only skips those
+// folders; it never stops the update.
+async function chooseConflictOutputs(outputs: ConflictOutput[]): Promise<ConflictOutput[]> {
+  const chosen: ConflictOutput[] = [];
+  for (const output of outputs) {
+    if (await ask(`Protected route "${output.route}" conflicts with the new schema.\nGenerate an updated copy in "${CONFLICT_DIR}"?`)) {
+      chosen.push(output);
+    }
+  }
+  const existing = chosen.filter((output) => conflictFolderExists(output));
+  if (!existing.length) return chosen;
+  const overwrite = await ask(
+    `The following conflict folders will be overwritten:\n${existing.map((output) => `- ${output.folder}`).join("\n")}\nContinue?`,
+  );
+  if (overwrite) return chosen;
+  p.log.info(`Kept ${existing.map((output) => output.folder).join(", ")} as they were.`);
+  return chosen.filter((output) => !existing.includes(output));
+}
+
 async function update(config: UpdateConfig): Promise<void> {
   const plan = planOrExit(config);
   const migration = assessMigration(config, plan.changeSet.changes.length > 0);
@@ -99,9 +127,20 @@ async function update(config: UpdateConfig): Promise<void> {
   if (!outcome.ok) stop(outcome.message);
   if (outcome.message) p.log.info(outcome.message);
 
+  // Asked before anything is applied; the copies are only written once the update succeeded.
+  const conflicts = await chooseConflictOutputs(findConflictOutputs(plan, staging, config.api));
+
   const result = applyOperations(staging, operations, plan);
   if (!result.ok) stop(result.message);
   cleanupStaging(staging);
+
+  if (conflicts.length) {
+    const written = writeConflictOutputs(conflicts);
+    p.log.info(`Updated copies of protected routes written to ${conflicts.map((output) => output.folder).join(", ")} (${written.length} files). The protected originals were not touched.`);
+    const exclusion = ensureConflictFolderExcluded();
+    if (exclusion === "added") p.log.info(`Added ${CONFLICT_DIR} to tsconfig.json's "exclude", so the copies stay out of the panel's build.`);
+    if (exclusion === "unreadable") p.log.warn(`Add "${CONFLICT_DIR}" to tsconfig.json's "exclude" yourself, so the copies stay out of the panel's build.`);
+  }
 
   // Regenerating the Prisma client from the updated schema doesn't touch the database.
   if (config.orm === "prisma") {
