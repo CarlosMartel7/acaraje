@@ -178,7 +178,9 @@ export function migrationSummary(assessment: MigrationAssessment): MigrationSumm
 // A yes/no question whose default is "no".
 export type Ask = (message: string) => Promise<boolean>;
 
-export type MigrationOutcome = { ok: true; message?: string } | { ok: false; message: string };
+// `ran` is true when update-schema itself ran the migration: the database has changed even if the
+// rest of the update later fails.
+export type MigrationOutcome = { ok: true; message?: string; ran?: boolean } | { ok: false; message: string };
 
 const ALREADY_APPLIED = "Has this migration already been applied to your database?";
 
@@ -230,5 +232,5 @@ export async function coordinateMigration(
       return { ok: false, message: `"${shown}" finished, but the database still does not match the schema. The panel and lib/parsed-schema.ts were not changed.` };
     }
   }
-  return { ok: true, message: `Ran "${shown}".` };
+  return { ok: true, message: `Ran "${shown}".`, ran: true };
 }

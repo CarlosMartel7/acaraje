@@ -137,11 +137,18 @@ export function hasOperations(operations: ApplyOperations, baseDir: string = pro
 
 const hash = (content: string | undefined) => (content === undefined ? "missing" : crypto.createHash("sha256").update(content).digest("hex"));
 
-export type ApplyResult = { ok: true } | { ok: false; message: string; rolledBack: boolean };
+export type Rollback = { rolledBack: boolean; note: string };
+
+// An applied update whose backup is still kept: `commit` discards the backup once everything that
+// depends on the new files (Prisma client generation) has succeeded; `rollback` restores the panel.
+export type AppliedUpdate = { ok: true; commit: () => void; rollback: () => Rollback };
+
+export type ApplyResult = AppliedUpdate | { ok: false; message: string; rolledBack: boolean };
 
 // Applies the operations with a backup of every file it replaces or removes. If anything fails,
 // or the result doesn't verify, every change is undone and the failure is reported — an update is
-// never reported as successful when the panel doesn't match what was staged.
+// never reported as successful when the panel doesn't match what was staged. On success the backup
+// is kept until the caller commits or rolls back.
 export function applyOperations(staging: Staging, operations: ApplyOperations, plan: UpdatePlan, baseDir: string = process.cwd()): ApplyResult {
   const backupDir = path.join(staging.dir, "..", `${path.basename(staging.dir)}-backup`);
   const protectedBefore = new Map(operations.protectedFiles.map((file) => [file, hash(readIfExists(path.join(baseDir, fromPosix(file))))]));
@@ -179,7 +186,7 @@ export function applyOperations(staging: Staging, operations: ApplyOperations, p
 
   // Returns how the undo went, as the tail of the failure message. If it fails too, the backup is
   // kept so the developer can restore the files by hand.
-  const rollback = (): { rolledBack: boolean; note: string } => {
+  const rollback = (): Rollback => {
     try {
       undo();
       fs.rmSync(backupDir, { recursive: true, force: true });
@@ -224,8 +231,11 @@ export function applyOperations(staging: Staging, operations: ApplyOperations, p
     return { ok: false, rolledBack, message: `The updated panel did not verify (${problems.join("; ")}); ${note}.` };
   }
 
-  fs.rmSync(backupDir, { recursive: true, force: true });
-  return { ok: true };
+  return {
+    ok: true,
+    commit: () => fs.rmSync(backupDir, { recursive: true, force: true }),
+    rollback,
+  };
 }
 
 function verifyApplied(

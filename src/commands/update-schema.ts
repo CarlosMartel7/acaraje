@@ -128,14 +128,34 @@ async function update(config: UpdateConfig): Promise<void> {
 
   // The database must match the schema before the generated state moves forward.
   const outcome = await coordinateMigration(config, migration, ask);
-  if (!outcome.ok) stop(outcome.message);
+  if (!outcome.ok) return stop(outcome.message);
   if (outcome.message) p.log.info(outcome.message);
 
   // Asked before anything is applied; the copies are only written once the update succeeded.
   const conflicts = await chooseConflictOutputs(findConflictOutputs(plan, staging, config.api));
 
-  const result = applyOperations(staging, operations, plan);
-  if (!result.ok) stop(result.message);
+  const applied = applyOperations(staging, operations, plan);
+  if (!applied.ok) return stop(applied.message);
+
+  // The backup is kept until the Prisma client matches the new schema: if generation fails, the
+  // panel goes back to how it was, so a retry redoes the whole update instead of finding the saved
+  // schema already updated. The database is the one thing that can't be undone, so an approved
+  // migration that already ran is said explicitly.
+  if (config.orm === "prisma") {
+    try {
+      generatePrismaClient();
+    } catch (error) {
+      const { note } = applied.rollback();
+      const migrationNote = outcome.ran
+        ? " The database migration you approved already ran, so the database matches the new schema; the next update won't run it again."
+        : "";
+      stop(
+        `\`npx prisma generate\` failed (${(error as Error).message}). The panel files were restored (${note}).${migrationNote} ` +
+          "Fix the problem, then run update-schema again.",
+      );
+    }
+  }
+  applied.commit();
   cleanupStaging(staging);
 
   if (conflicts.length) {
@@ -144,16 +164,6 @@ async function update(config: UpdateConfig): Promise<void> {
     const exclusion = ensureConflictFolderExcluded();
     if (exclusion === "added") p.log.info(`Added ${CONFLICT_DIR} to tsconfig.json's "exclude", so the copies stay out of the panel's build.`);
     if (exclusion === "unreadable") p.log.warn(`Add "${CONFLICT_DIR}" to tsconfig.json's "exclude" yourself, so the copies stay out of the panel's build.`);
-  }
-
-  // Regenerating the Prisma client from the updated schema doesn't touch the database.
-  if (config.orm === "prisma") {
-    try {
-      generatePrismaClient();
-    } catch (error) {
-      p.cancel(`The panel files were updated, but \`npx prisma generate\` failed (${(error as Error).message}). Run it yourself to finish the update.`);
-      process.exit(1);
-    }
   }
 
   const archived = archiveDryRun();

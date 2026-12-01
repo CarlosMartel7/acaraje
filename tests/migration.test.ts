@@ -156,7 +156,7 @@ describe("coordinateMigration", () => {
 
     const outcome = await coordinateMigration(configOf(prismaDir), pending, ask, prismaDir, run);
 
-    expect(outcome).toEqual({ ok: true, message: `Ran "${pushCommand.invocation.display}".` });
+    expect(outcome).toEqual({ ok: true, message: `Ran "${pushCommand.invocation.display}".`, ran: true });
     expect(questions).toEqual([`A database migration is required.\nRun "${pushCommand.invocation.display}"?`]);
     expect(calls.map((call) => call.command)).toEqual([pushCommand.invocation.display, expect.stringContaining("prisma migrate diff")]);
     expect(calls[0].inherit).toBe(true);

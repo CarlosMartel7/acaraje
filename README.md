@@ -274,7 +274,9 @@ first copy is written).
 
 The new files are generated in `.acaraje-update-staging/` first, verified, and only then applied:
 just the files that differ, never a protected one, with a backup so that a failure part-way through
-is rolled back. After a successful update, `dry-run.txt` is renamed to `old-dry-run.txt` (replacing
+is rolled back. In Prisma mode the backup is kept until the Prisma client has been regenerated; if
+that fails, the panel is restored so the next run redoes the update (a migration you approved has
+already changed the database, and you're told so). After a successful update, `dry-run.txt` is renamed to `old-dry-run.txt` (replacing
 the previous one). Running `update-schema` again changes nothing.
 
 ### Run it
