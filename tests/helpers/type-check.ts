@@ -10,8 +10,8 @@ const STUBS_DIR = ".acaraje-type-check";
 
 /**
  * Type-checks the schema-dependent code `acaraje init` and `acaraje update-schema` generate in a
- * panel (`dir`): the CRUD routes (REST) or crud router and handlers (tRPC), lib/crud and
- * lib/parsed-schema.ts. Compiled with the repository's own `tsc` in strict mode against the real
+ * panel (`dir`): the CRUD routes (REST) or crud router and handlers (tRPC), the seed endpoints and
+ * the lib/seeder code they use, lib/crud and lib/parsed-schema.ts. Compiled with the repository's own `tsc` in strict mode against the real
  * Kysely and zod types; only what the CLI repository doesn't install — Next.js, tRPC and the
  * database clients — is stubbed, by its public shape. Returns "" when the compiler exits cleanly,
  * its diagnostics (or a note about the exit code) when it fails, and throws when it can't start.
@@ -52,12 +52,17 @@ type Procedure = {
     query(resolver: Resolver<import("zod").infer<S>>): unknown;
     mutation(resolver: Resolver<import("zod").infer<S>>): unknown;
   };
+  query(resolver: Resolver<undefined>): unknown;
+  mutation(resolver: Resolver<undefined>): unknown;
 };
 export declare const router: (procedures: Record<string, unknown>) => unknown;
 export declare const protectedProcedure: Procedure;
 export declare function internalError(err: unknown, fallback: string): never;
 `,
   );
+
+  // The seeder's value generators only call into faker by preset path.
+  fs.writeFileSync(path.join(stubs, "faker.d.ts"), `export declare const faker: any;\n`);
 
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
@@ -71,7 +76,9 @@ export declare function internalError(err: unknown, fallback: string): never;
         strict: true,
         noEmit: true,
         skipLibCheck: true,
-        types: [],
+        // lib/seeder/config.ts reads and writes its config file with fs and path.
+        types: ["node"],
+        typeRoots: [path.join(ROOT, "node_modules", "@types")],
         // Relative to this tsconfig, which sits one folder below the panel root.
         paths: {
           "@/lib/db": ["./db.d.ts"],
@@ -80,6 +87,7 @@ export declare function internalError(err: unknown, fallback: string): never;
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
           "@trpc/server": ["./trpc-server.d.ts"],
+          "@faker-js/faker": ["./faker.d.ts"],
           kysely: [path.join(ROOT, "node_modules", "kysely")],
           zod: [path.join(ROOT, "node_modules", "zod")],
         },
@@ -90,6 +98,10 @@ export declare function internalError(err: unknown, fallback: string): never;
         "../lib/parsed-schema.ts",
         "../app/api/crud/**/*.ts",
         "../server/trpc/routers/crud/**/*.ts",
+        // The seed endpoints build a Schema.SchemaData from lib/parsed-schema.ts; they pull in
+        // lib/seeder and lib/model-store.
+        "../app/api/seed/**/*.ts",
+        "../server/trpc/routers/seed.ts",
       ],
     }),
   );
