@@ -33,14 +33,15 @@ beforeEach(() => {
 });
 
 // A panel whose design points at db/schema.prisma, next to an unrelated default prisma/schema.prisma,
-// with the generated `db:push` script (which uses Prisma's default location).
+// with a custom migration script that update-schema runs as it is (it can't know which schema the
+// script migrates, so it must verify the selected one afterwards).
 function customSchemaProject() {
   const dir = generatedProject({ orm: "prisma" });
   fs.mkdirSync(path.join(dir, "db"));
   const next = sampleSchema("prisma").replace(/(model User \{[^}]*?)(\n\})/, "$1\n  nickname  String?$2");
   fs.writeFileSync(path.join(dir, "db", "schema.prisma"), next);
   writeJson(dir, "acaraje-design.json", { DATABASE: { config: { orm: "prisma", schemaPath: "/db" } } });
-  writeJson(dir, "package.json", { scripts: { "db:push": "prisma db push" } });
+  writeJson(dir, "package.json", { scripts: { "db:migrate": "node scripts/migrate.js" } });
   fs.writeFileSync(path.join(dir, "dry-run.txt"), "");
   return dir;
 }
@@ -65,7 +66,7 @@ test("Prisma client generation uses the selected schema", async () => {
 test("a custom migration that can't be confirmed against the selected schema stops the update", async () => {
   const dir = customSchemaProject();
   const before = snapshot(dir);
-  // Behind → `npm run db:push` succeeds → the re-check can't tell.
+  // Behind → `npm run db:migrate` succeeds → the re-check can't tell.
   exitCodes.push(2, 0, 1);
 
   const run = await runCommand("update-schema", dir, { confirms: [true] });

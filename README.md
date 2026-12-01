@@ -255,7 +255,8 @@ Before touching the panel, the database has to match the new schema:
 - **Prisma:** `prisma migrate diff` checks the database. If you already migrated, nothing runs.
   Otherwise update-schema offers to run your project's migration: a `db:migrate`, `migrate`,
   `migration:run`, `migrate:dev` or `db:push` script, else `prisma migrate dev` when you keep a
-  `migrations` folder, else `prisma db push`. Built-in Prisma commands, including
+  `migrations` folder, else `prisma db push`. The stock `db:push` script generated panels ship
+  (`prisma db push`) runs as `prisma db push --schema <your schema>`. Built-in Prisma commands, including
   `prisma generate`, always get the schema from `acaraje-design.json` (`--schema`). After any
   migration, including one from your own script, the database is checked against that schema again,
   and the update stops unless they match.

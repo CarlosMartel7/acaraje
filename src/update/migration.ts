@@ -102,18 +102,29 @@ function readScripts(baseDir: string): Record<string, string> {
 const relativeSchema = (config: UpdateConfig, baseDir: string) =>
   path.relative(baseDir, config.schemaFile).split(path.sep).join("/");
 
+// The `db:push` script every generated panel ships. It runs plain `prisma db push`, which reads
+// Prisma's default schema location rather than the one selected in acaraje-design.json.
+const STOCK_DB_PUSH = "prisma db push";
+
 export function discoverMigrationCommand(config: UpdateConfig, baseDir: string = process.cwd()): MigrationCommand | undefined {
   const scripts = readScripts(baseDir);
+  const schema = relativeSchema(config, baseDir);
   for (const name of MIGRATION_SCRIPTS) {
     const script = scripts[name];
     if (typeof script !== "string") continue;
     // Generated panels ship a Prisma `db:push` script even in raw SQL mode, where it can't work.
     if (config.orm === "pure-sql" && /\bprisma\b/.test(script)) continue;
+    // The stock entry is the built-in db push workflow: run it against the selected schema, without
+    // a shell, instead of through npm. Genuinely custom scripts are run as they are, and verified
+    // against the selected schema afterwards.
+    if (config.orm === "prisma" && name === "db:push" && script.trim() === STOCK_DB_PUSH) {
+      const invocation = prismaInvocation(baseDir, ["db", "push", "--schema", schema]);
+      return invocation ? { invocation, source: "Prisma db push workflow" } : undefined;
+    }
     return { invocation: npmScriptInvocation(name), source: "package.json script" };
   }
 
   if (config.orm !== "prisma") return undefined;
-  const schema = relativeSchema(config, baseDir);
   // Projects that keep migration files use them; panels set up by `acaraje init` use db push.
   const usesMigrations = fs.existsSync(path.join(path.dirname(config.schemaFile), "migrations"));
   const invocation = prismaInvocation(baseDir, usesMigrations ? ["migrate", "dev", "--schema", schema] : ["db", "push", "--schema", schema]);
