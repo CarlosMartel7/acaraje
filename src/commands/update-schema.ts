@@ -140,13 +140,18 @@ async function update(config: UpdateConfig): Promise<void> {
     try {
       generatePrismaClient(config);
     } catch (error) {
-      const { note } = applied.rollback();
+      const { rolledBack, note } = applied.rollback();
       const migrationNote = outcome.ran
         ? " The database migration you approved already ran, so the database matches the new schema; the next update won't run it again."
         : "";
+      // Report what the undo actually achieved: if it failed, the panel is half-updated and the
+      // backup is the way back.
+      const panelNote = rolledBack
+        ? `The panel files were restored (${note}).`
+        : `The panel files could not be fully restored: ${note}. Copy those files back before running update-schema again.`;
       stop(
-        `Generating the Prisma client failed (${(error as Error).message}). The panel files were restored (${note}).${migrationNote} ` +
-          "Fix the problem, then run update-schema again.",
+        `Generating the Prisma client failed (${(error as Error).message}). ${panelNote}${migrationNote}` +
+          (rolledBack ? " Fix the problem, then run update-schema again." : ""),
       );
     }
   }
