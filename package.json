@@ -1,6 +1,6 @@
 {
   "name": "acaraje",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "description": "",
   "bin": {
     "create-acaraje": "./dist/index.mjs"
@@ -13,7 +13,8 @@
     "start": "node dist/index.mjs",
     "build": "tsup",
     "dev": "tsup --watch",
-    "test": "jest"
+    "test": "jest",
+    "test:build": "jest --runInBand tests/production-build"
   },
   "keywords": [],
   "author": "",

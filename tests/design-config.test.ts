@@ -29,7 +29,7 @@ function issuesOf(raw: unknown): string[] {
 // The two examples documented in the README.
 const BASIC = { DATABASE: { config: { orm: "prisma" } } };
 const ADVANCED = {
-  PANEL: { config: { name: "Backoffice", api: "trpc", docker: true } },
+  PANEL: { config: { name: "Backoffice", api: "trpc", docker: true, routes: { protected: ["Product"] } } },
   DATABASE: { config: { orm: "pure-sql", provider: "postgresql", schemaPath: "/db" } },
   STORAGE: { enable: true, config: { provider: "gcs" } },
 };
@@ -39,7 +39,7 @@ describe("validateDesignConfig", () => {
     expect(validateDesignConfig(BASIC)).toEqual({
       ok: true,
       config: {
-        PANEL: { config: { name: "Acaraje", api: "rest", docker: false } },
+        PANEL: { config: { name: "Acaraje", api: "rest", docker: false, routes: { protected: [] } } },
         DATABASE: { config: { orm: "prisma", schemaPath: "/prisma" } },
         STORAGE: { enable: true, config: { provider: "minio" } },
       },
@@ -106,6 +106,21 @@ describe("validateDesignConfig", () => {
     expect(
       issuesOf({ ...BASIC, STORAGE: { enable: true, config: { provider: "gcs", apiKey: "k" } } }),
     ).toEqual([expect.stringMatching(/^STORAGE\.config\.apiKey: secrets must not be stored/)]);
+  });
+
+  test("lists protected routes by route identifier, rejecting paths, blanks and repeats", () => {
+    const result = validateDesignConfig({ ...BASIC, PANEL: { config: { routes: { protected: [" Product ", "Order/[id]"] } } } });
+    expect(result.ok && result.config.PANEL.config.routes.protected).toEqual(["Product", "Order/[id]"]);
+
+    expect(issuesOf({ ...BASIC, PANEL: { config: { routes: { protected: ["/app/api/crud/Product"] } } } })).toEqual([
+      expect.stringMatching(/^PANEL\.config\.routes\.protected\.0: Use a route identifier/),
+    ]);
+    expect(issuesOf({ ...BASIC, PANEL: { config: { routes: { protected: [" "] } } } })).toEqual([
+      "PANEL.config.routes.protected.0: Route identifier cannot be empty",
+    ]);
+    expect(issuesOf({ ...BASIC, PANEL: { config: { routes: { protected: ["User", "User"] } } } })).toEqual([
+      "PANEL.config.routes.protected: Protected routes must not repeat",
+    ]);
   });
 
   test("keeps storage enabled, since every panel currently ships it", () => {

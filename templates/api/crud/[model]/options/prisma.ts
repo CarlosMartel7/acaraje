@@ -17,7 +17,8 @@ export const writeGetOptionList = (
   const whereClause = field ?
     code`{ ${field}: { contains: search${caseInsensitive ? code`, mode: "insensitive"` : ""} } }` :
     undefined
-  const queryString = field ? `${field}: true` : ""
+  // Without a label field only the id is selected; an empty entry here would not parse.
+  const labelSelect = field ? `\n        ${field}: true,` : ""
   const labelFieldString = field ? `r.${field}` : 'r.id'
 
   const body = code`
@@ -40,8 +41,7 @@ export async function GET(
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE + 1,
       select: {
-        id: true,
-        ${queryString},
+        id: true,${labelSelect}
       },
   });
 
