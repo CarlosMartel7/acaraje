@@ -14,7 +14,8 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "test": "jest",
-    "test:build": "jest --runInBand tests/production-build"
+    "test:build": "jest --runInBand tests/production-build",
+    "test:better-auth": "jest --runInBand tests/better-auth-e2e"
   },
   "keywords": [],
   "author": "",
