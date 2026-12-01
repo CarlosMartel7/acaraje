@@ -1,16 +1,11 @@
 import * as p from "@clack/prompts";
 import z from "zod";
-import { SqlDatabaseType } from "../steps/sql-parser";
+import { SQL_DB_TYPES } from "../steps/sql-parser";
 import { DbProvider } from "../../templates/config/docker-compose.yml";
 import { panelNameSchema } from "./design-config";
 
-// The "prov" prompt only offers lowercase option values, but sqlParser's SqlDatabaseType
-// literals are capitalized — map one onto the other instead of duplicating the prompt options.
-export const SQL_DB_TYPES: Record<string, SqlDatabaseType> = {
-  postgresql: "PostgreSql",
-  mysql: "Mysql",
-  sqlite: "Sqlite",
-};
+// Kept exported from here for the commands that already import it alongside the prompts.
+export { SQL_DB_TYPES };
 
 // Skip validation entirely on empty/whitespace input — that case
 // falls back to the default value after the prompt resolves.

@@ -93,9 +93,10 @@ export const seedRouter = ${router}({
             indexes: m.indexes,
           })),
           enums: ${parsedSchema}.enums,
+          relations: ${parsedSchema}.relations,
           datasource: ${parsedSchema}.datasource,
           generator: ${parsedSchema}.generator,
-        } as Schema.SchemaData;
+        };
 
         return ${updateSeederConfig}({
           optionalNullChance: input.optionalNullChance,
