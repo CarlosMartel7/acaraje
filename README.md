@@ -221,6 +221,52 @@ command-line flag (for example `--api`), then `acaraje-design.json`, then the de
 protected routes from it. A project generated before the design file existed gets one with
 `npx acaraje design --init`. `acaraje.config.json` is still written for older tooling.
 
+### Updating the panel after a schema change
+
+When your `schema.prisma` or `schema.sql` changes, bring the generated panel up to date with:
+
+```bash
+npx acaraje update-schema --dry-run   # review the impact in dry-run.txt
+npx acaraje update-schema             # apply it
+```
+
+`update-schema` requires `acaraje-design.json` (create one with `npx acaraje design --init`). It
+compares your schema with the one the panel was generated from (`lib/parsed-schema.ts`) and plans
+every route change:
+
+- **New models** get their routes generated, and **changed models** get theirs regenerated.
+- **Removed models** have their routes removed, unless they are protected. Only files Acaraje
+  generated are deleted; anything you added to those folders stays.
+- **Protected routes** (`PANEL.config.routes.protected`) are never overwritten, modified or
+  deleted. A protected route whose model changed or disappeared is reported as a conflict.
+- **Renames are never guessed.** A renamed model is handled as a removal plus an addition, so a
+  protected old route stays in place while the new one is generated.
+- Changes the panel can't represent safely, such as switching database providers or Prisma's
+  `Unsupported` type, stop the update before anything is written.
+
+`--dry-run` writes the full impact to `dry-run.txt` (created, updated, removed, preserved and
+conflicting routes, affected files, migration requirements, warnings and the next command) and
+changes nothing else. The report is only for you to read: `update-schema` never reads it and always
+recalculates from the project's current state. Without a `dry-run.txt`, `update-schema` recommends a
+dry run and asks whether to proceed (default: no).
+
+Before touching the panel, the database has to match the new schema:
+
+- **Prisma:** `prisma migrate diff` checks the database. If you already migrated, nothing runs.
+  Otherwise update-schema offers to run your project's migration: a `db:migrate`, `migrate`,
+  `migration:run`, `migrate:dev` or `db:push` script, else `prisma migrate dev` when you keep a
+  `migrations` folder, else `prisma db push`.
+- **Pure SQL:** a migration script from `package.json` is offered if there is one. A command is
+  never guessed. Otherwise you're asked whether the migration was already applied.
+
+Nothing runs without your approval (default: no). If the migration is declined while still
+outstanding, or fails, the update stops and neither the panel nor `lib/parsed-schema.ts` changes.
+
+The new files are generated in `.acaraje-update-staging/` first, verified, and only then applied:
+just the files that differ, never a protected one, with a backup so that a failure part-way through
+is rolled back. After a successful update, `dry-run.txt` is renamed to `old-dry-run.txt` (replacing
+the previous one). Running `update-schema` again changes nothing.
+
 ### Run it
 
 ```bash

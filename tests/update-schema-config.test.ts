@@ -72,7 +72,8 @@ describe("acaraje update-schema with a design contract", () => {
     const dir = generatedProject({ orm: "pure-sql", api: "trpc" });
     fs.rmSync(path.join(dir, "server", "trpc", "routers", "crud", "models"), { recursive: true });
 
-    const run = await runCommand(UPDATE_SCHEMA, dir);
+    // Answers "proceed without a dry run".
+    const run = await runCommand(UPDATE_SCHEMA, dir, { confirms: [true] });
 
     expect(run.exitCodes).toEqual([]);
     expect(fs.existsSync(path.join(dir, "server", "trpc", "routers", "crud", "models", "User.ts"))).toBe(true);

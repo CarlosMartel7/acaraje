@@ -153,3 +153,19 @@ export function buildImpactReport(
 function byModelAction(routes: RouteDecision[], model: string): RouteDecision["action"] | undefined {
   return routes.find((route) => route.model === model)?.action;
 }
+
+// One line per kind of route change, naming the routes: printed before a real update proceeds so
+// destructive removals are visible even when the dry run was skipped.
+export function affectedRouteLines(plan: UpdatePlan): string[] {
+  const names = (action: RouteDecision["action"]) =>
+    plan.routes.routes.filter((route) => route.action === action).map((route) => route.model);
+  const kept = plan.routes.routes.filter((route) => route.protectedRoutes.length).flatMap((route) => route.protectedRoutes);
+  return [
+    ["Create", names("create")],
+    ["Update", names("update")],
+    ["Remove", names("remove")],
+    ["Keep (protected)", kept],
+  ]
+    .filter(([, list]) => list.length)
+    .map(([label, list]) => `${label}: ${(list as string[]).join(", ")}`);
+}

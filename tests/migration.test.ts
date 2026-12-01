@@ -208,6 +208,8 @@ describe("acaraje update-schema migration approval", () => {
         ? sampleSchema("prisma").replace(/(model User \{[^}]*?)(\n\})/, "$1\n  nickname  String?$2")
         : sampleSchema("pure-sql").replace('"name" TEXT NOT NULL,\n  "role"', '"name" TEXT NOT NULL,\n  "phone" TEXT,\n  "role"');
     writeSchema(dir, orm, next);
+    // A reviewed dry run, so the only questions left are about the migration.
+    fs.writeFileSync(path.join(dir, "dry-run.txt"), "reviewed\n");
     return dir;
   }
 

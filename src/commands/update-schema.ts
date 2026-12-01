@@ -2,12 +2,10 @@ import * as p from "@clack/prompts";
 import { execSync } from "child_process";
 import fs from "fs";
 import path from "path";
-import { createFolderStructure } from "../steps/generate-folders";
-import { generateCRUD } from "../steps/generate-crud";
-import { generateSeeder } from "../steps/generate-seeder";
 import { UpdateConfig, loadUpdateConfig } from "../update/config";
 import { UpdatePlan, buildUpdatePlan } from "../update/plan";
-import { DRY_RUN_FILE, buildImpactReport } from "../update/report";
+import { DRY_RUN_COMMAND, DRY_RUN_FILE, OLD_DRY_RUN_FILE, affectedRouteLines, buildImpactReport } from "../update/report";
+import { applyOperations, cleanupStaging, hasOperations, newStagingDir, planOperations, stageGeneratedState, verifyStaging } from "../update/apply";
 import { assessMigration, coordinateMigration, migrationSummary } from "../update/migration";
 
 function generatePrismaClient(baseDir: string = process.cwd()): void {
@@ -30,14 +28,14 @@ function planOrExit(config: UpdateConfig): UpdatePlan {
   process.exit(1);
 }
 
-// `--dry-run`: compute the complete impact and write it to dry-run.txt for the developer to
-// review. Nothing else changes — no generated file, and not the database.
 // Every question defaults to "no": nothing happens unless the developer explicitly agrees.
 async function ask(message: string): Promise<boolean> {
   const answer = await p.confirm({ message, initialValue: false });
   return !p.isCancel(answer) && answer === true;
 }
 
+// `--dry-run`: compute the complete impact and write it to dry-run.txt for the developer to
+// review. Nothing else changes — no generated file, and not the database.
 function dryRun(config: UpdateConfig): void {
   const plan = planOrExit(config);
   const migration = assessMigration(config, plan.changeSet.changes.length > 0);
@@ -50,48 +48,85 @@ function dryRun(config: UpdateConfig): void {
 
 export type UpdateSchemaOptions = { dryRun?: boolean };
 
+// Moves dry-run.txt aside after a successful update, replacing the previous archive, so the next
+// update recommends a fresh dry run.
+function archiveDryRun(baseDir: string = process.cwd()): boolean {
+  const report = path.join(baseDir, DRY_RUN_FILE);
+  if (!fs.existsSync(report)) return false;
+  fs.renameSync(report, path.join(baseDir, OLD_DRY_RUN_FILE));
+  return true;
+}
+
+async function update(config: UpdateConfig): Promise<void> {
+  const plan = planOrExit(config);
+  const migration = assessMigration(config, plan.changeSet.changes.length > 0);
+  const report = buildImpactReport(config, plan, migrationSummary(migration));
+
+  if (report.hasErrors) {
+    p.note(report.summary, "Update");
+    p.cancel(`The schema has changes the panel can't represent safely. Run \`${DRY_RUN_COMMAND}\` for details.`);
+    process.exit(1);
+  }
+
+  // Generate and verify everything in a staging folder first: a failure here leaves the panel as
+  // it was. The staging folder is always removed before the command ends.
+  const staging = stageGeneratedState(config, plan, newStagingDir());
+  const stop = (message: string): never => {
+    cleanupStaging(staging);
+    p.cancel(message);
+    process.exit(1);
+  };
+  const finish = (message: string) => {
+    cleanupStaging(staging);
+    p.outro(message);
+  };
+
+  const stagingProblems = verifyStaging(staging, plan);
+  if (stagingProblems.length) stop(`The update could not be generated (${stagingProblems.join("; ")}). The panel was not changed.`);
+
+  const operations = planOperations(staging, plan);
+  if (!hasOperations(operations)) return finish("The panel already matches the schema. Nothing changed.");
+
+  p.note([report.summary, ...affectedRouteLines(plan)].join("\n"), "Update");
+
+  if (!fs.existsSync(path.join(process.cwd(), DRY_RUN_FILE))) {
+    const proceed = await ask(`No ${DRY_RUN_FILE} was found. We recommend running \`${DRY_RUN_COMMAND}\` first.\nProceed without a dry run?`);
+    if (!proceed) return finish(`Update canceled. Nothing changed. Run \`${DRY_RUN_COMMAND}\` to review the impact.`);
+  }
+
+  // The database must match the schema before the generated state moves forward.
+  const outcome = await coordinateMigration(config, migration, ask);
+  if (!outcome.ok) stop(outcome.message);
+  if (outcome.message) p.log.info(outcome.message);
+
+  const result = applyOperations(staging, operations, plan);
+  if (!result.ok) stop(result.message);
+  cleanupStaging(staging);
+
+  // Regenerating the Prisma client from the updated schema doesn't touch the database.
+  if (config.orm === "prisma") {
+    try {
+      generatePrismaClient();
+    } catch (error) {
+      p.cancel(`The panel files were updated, but \`npx prisma generate\` failed (${(error as Error).message}). Run it yourself to finish the update.`);
+      process.exit(1);
+    }
+  }
+
+  const archived = archiveDryRun();
+  p.log.success(
+    `Wrote ${operations.writes.length} file${operations.writes.length === 1 ? "" : "s"} and removed ${operations.removes.length}.` +
+      (archived ? ` ${DRY_RUN_FILE} was archived as ${OLD_DRY_RUN_FILE}.` : ""),
+  );
+  p.outro("Schema updated.");
+}
+
 const C = async (opts: UpdateSchemaOptions = {}) => {
   p.intro(opts.dryRun ? "Update Acaraje Schema (dry run)" : "Update Acaraje Schema");
 
   const config = loadConfigOrExit();
   if (opts.dryRun) return dryRun(config);
-
-  const { panelName, orm, api } = config;
-  const plan = planOrExit(config);
-  const migration = assessMigration(config, plan.changeSet.changes.length > 0);
-  const report = buildImpactReport(config, plan, migrationSummary(migration));
-  p.note(report.summary, "Update");
-
-  if (report.hasErrors) {
-    p.cancel(`The schema has changes the panel can't represent safely. Run \`npx acaraje update-schema --dry-run\` for details.`);
-    process.exit(1);
-  }
-
-  // The database must match the schema before the generated state moves forward.
-  const outcome = await coordinateMigration(config, migration, ask);
-  if (!outcome.ok) {
-    p.cancel(outcome.message);
-    process.exit(1);
-  }
-  if (outcome.message) p.log.info(outcome.message);
-
-  const schema = plan.currentSchema;
-
-  // Only re-run the generators whose output actually depends on the schema's contents — folder
-  // skeletons (models added/removed), the per-model CRUD API routes, and the seeder (which bakes
-  // the parsed schema into lib/parsed-schema.ts). Storage, auth, components, front-end pages, and
-  // config files (.env, docker-compose.yml, package.json) don't read from `schema`, so they're
-  // left untouched here — re-running them would risk clobbering credentials already in place.
-  createFolderStructure(panelName, schema, api);
-  generateCRUD(schema, orm, api);
-  generateSeeder(schema, api);
-
-  // Regenerating the Prisma client from the updated schema doesn't touch the database.
-  if (orm === "prisma") {
-    generatePrismaClient();
-  }
-
-  p.outro("Schema updated.");
+  return update(config);
 };
 
 export default C;

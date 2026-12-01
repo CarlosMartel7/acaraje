@@ -261,7 +261,10 @@ describe("acaraje update schema", () => {
       outro: jest.fn(),
       cancel: jest.fn(),
       note: jest.fn(),
-      log: { info: jest.fn(), warn: jest.fn() },
+      // "Proceed without a dry run?"
+      confirm: jest.fn(async () => true),
+      isCancel: jest.fn(() => false),
+      log: { info: jest.fn(), warn: jest.fn(), success: jest.fn() },
     }));
 
     const originalCwd = process.cwd();
