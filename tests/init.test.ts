@@ -556,9 +556,7 @@ describe("design-driven installation that cannot proceed", () => {
     test("creates the first administrator through the auth script, passing the password on stdin only", async () => {
       const outDir = betterAuthProject();
       try {
-        await expect(
-          runInit(ADMIN_ANSWERS, outDir, {}, scriptAnswers({ check: { ok: true }, "create-admin": { ok: true } })),
-        ).rejects.toThrow("process.exit(1)");
+        await runInit(ADMIN_ANSWERS, outDir, {}, scriptAnswers({ check: { ok: true }, "create-admin": { ok: true } }));
 
         const create = lastSpawnMock.mock.calls.find(([, args]) => (args as string[]).includes("create-admin"));
         expect(create).toBeDefined();
@@ -571,6 +569,57 @@ describe("design-driven installation that cannot proceed", () => {
         const { log } = require("@clack/prompts") as { log: { success: jest.Mock } };
         expect(log.success).toHaveBeenCalledWith("Created the first administrator: root@example.com");
       } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
+
+    test("then generates the panel with Better Auth sign-in, without pushing the schema to the database", async () => {
+      const outDir = betterAuthProject();
+      try {
+        await runInit(ADMIN_ANSWERS, outDir, {}, scriptAnswers({ check: { ok: true }, "create-admin": { ok: true } }));
+
+        expect(exists(outDir, "app", "acaraje", "dashboard", "page.tsx")).toBe(true);
+        expect(exists(outDir, "app", "api", "auth", "[...all]", "route.ts")).toBe(true);
+        expect(exists(outDir, "lib", "auth", "session-token.ts")).toBe(false);
+        expect(fs.readFileSync(path.join(outDir, "proxy.ts"), "utf-8")).toContain("getSessionFromHeaders");
+        expect(fs.readFileSync(path.join(outDir, ".env"), "utf-8")).not.toContain("ACARAJE_ADMIN");
+        expect(readJson(outDir, "acaraje-design.json").AUTH.config).toMatchObject({ mode: "better-auth", access: { field: "role" } });
+
+        const { execSync } = require("child_process") as { execSync: jest.Mock };
+        expect(execSync).not.toHaveBeenCalledWith("npx prisma db push", expect.anything());
+        const spawned = lastSpawnMock.mock.calls
+          .filter(([file]) => file === process.execPath)
+          .map(([, args]) => (args as string[]).slice(1).join(" "));
+        expect(spawned).toEqual([
+          "generate --schema prisma/schema.prisma",
+          "scripts/acaraje-auth.ts check",
+          "scripts/acaraje-auth.ts create-admin",
+          "generate --schema prisma/schema.prisma",
+        ]);
+        const { outro } = require("@clack/prompts") as { outro: jest.Mock };
+        expect(outro).toHaveBeenCalledWith(expect.stringContaining("sign in at /login as root@example.com"));
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
+
+    test("says the administrator already exists when the panel fails to generate afterwards", async () => {
+      const outDir = betterAuthProject();
+      jest.doMock("../src/steps/generate-front-end", () => ({
+        generateFrontEnd: () => {
+          throw new Error("disk full");
+        },
+      }));
+      try {
+        const answers = scriptAnswers({ check: { ok: true }, "create-admin": { ok: true } });
+        await expect(runInit(ADMIN_ANSWERS, outDir, {}, answers)).rejects.toThrow("process.exit(1)");
+
+        const message = cancelMessage();
+        expect(message).toContain("Generating the panel failed");
+        expect(message).toContain("disk full");
+        expect(message).toContain("The first administrator (root@example.com) was already created");
+      } finally {
+        jest.dontMock("../src/steps/generate-front-end");
         fs.rmSync(outDir, { recursive: true, force: true });
       }
     });

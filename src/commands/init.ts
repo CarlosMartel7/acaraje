@@ -9,7 +9,7 @@ import { generateCRUD } from "../steps/generate-crud";
 import { generateStorage } from "../steps/generate-storage";
 import { generateSeeder } from "../steps/generate-seeder";
 import { generateRestOfApi } from "../steps/generate-rest-of-api";
-import { generateAuth } from "../steps/generate-auth";
+import { BetterAuthGeneration, generateAuth } from "../steps/generate-auth";
 import { generateComponents } from "../steps/generate-components";
 import { generateFrontEnd } from "../steps/generate-front-end";
 import { generateQuery } from "../steps/generate-query";
@@ -33,7 +33,9 @@ import {
   adminCreationFailedMessage,
   databaseCheckFailedMessage,
   missingStructuresMessage,
+  panelGenerationFailedMessage,
 } from "../auth/messages";
+import { betterAuthLoginField } from "../../templates/components/routes/login/login-form";
 import { prismaInvocation, runCommand } from "../update/migration";
 import {
   BetterAuthConfig,
@@ -206,12 +208,13 @@ function prepareBetterAuthOrExit(options: FoundationOptions, schemaFile: string)
 
 // Asks for the first administrator and creates it through the panel's own Better Auth instance.
 // The password goes to the script on stdin only. Any failure stops init before the panel exists.
-async function createFirstAdminOrExit(config: BetterAuthConfig): Promise<void> {
+async function createFirstAdminOrExit(config: BetterAuthConfig): Promise<string> {
   const admin = await askFirstAdmin(config);
   const created = runAuthScript("create-admin", { input: JSON.stringify(admin) });
   if (created.ok) {
-    p.log.success(`Created the first administrator: ${adminLabel(admin, config)}`);
-    return;
+    const label = adminLabel(admin, config);
+    p.log.success(`Created the first administrator: ${label}`);
+    return label;
   }
   p.cancel("conflicts" in created ? adminConflictMessage(created.conflicts) : adminCreationFailedMessage(scriptError(created)));
   process.exit(1);
@@ -302,44 +305,72 @@ const C = async (opts: InitOptions = {}) => {
     ? prismaParser(resolvedSchemaPath)
     : sqlParser(resolvedSchemaPath, SQL_DB_TYPES[prov!]);
 
-  if (isBetterAuth(design)) {
-    const resolved = checkBetterAuthOrExit(design.AUTH.config, schema, database);
-    prepareBetterAuthOrExit({ resolved, orm, api, storage }, resolvedSchemaPath);
-    await createFirstAdminOrExit(design.AUTH.config);
-    // Better Auth panels can't be generated yet; never fall back to the environment-based sign-in
-    // the design didn't ask for.
-    p.cancel(
-      `The first administrator was created, but this version of acaraje init can't generate the Better Auth panel ` +
-        `(AUTH.config.mode "better-auth" in ${DESIGN_FILE}) yet.`,
+  if (!isBetterAuth(design)) {
+    generatePanel({ name, schema, orm, api, storage });
+    generateConfigFiles(name, resolveDbProvider(orm, prov, schema), storage, docker, username, password, api);
+    recordDesign(design, api);
+
+    installNodeModules()
+    if (orm === "prisma") {
+      generatePrismaClient()
+      pushPrismaDb()
+    }
+
+    p.outro(
+      "Acaraje Admin is ready to be used. Read the documentation to see next steps: link"
     );
+    return;
+  }
+
+  // Better Auth: check the design against the schema, then the database, then create the first
+  // administrator, and only then generate the panel. Nothing creates or migrates a table.
+  const resolved = checkBetterAuthOrExit(design.AUTH.config, schema, database);
+  prepareBetterAuthOrExit({ resolved, orm, api, storage }, resolvedSchemaPath);
+  const admin = await createFirstAdminOrExit(design.AUTH.config);
+
+  try {
+    generatePanel({ name, schema, orm, api, storage, betterAuth: { resolved, orm } });
+    generateConfigFiles(name, resolved.provider, storage, docker, "", "", api, process.cwd(), resolved);
+    recordDesign(design, api);
+    installNodeModules();
+    if (orm === "prisma") generatePrismaClientFor(resolvedSchemaPath);
+  } catch (error) {
+    // The administrator already exists in the database: say so, so a re-run isn't a surprise.
+    p.cancel(panelGenerationFailedMessage(error instanceof Error ? error.message : String(error), admin));
     process.exit(1);
   }
 
+  p.outro(`Acaraje Admin is ready. Run \`npm run dev\` and sign in at /login as ${admin}.`);
+};
+
+type PanelOptions = {
+  name: string;
+  schema: PrismaSchema.ParsedSchema;
+  orm: "prisma" | "pure-sql";
+  api: ApiLayer;
+  storage: "minio" | "gcs";
+  betterAuth?: BetterAuthGeneration;
+};
+
+// Everything the panel is made of, apart from its config files.
+function generatePanel({ name, schema, orm, api, storage, betterAuth }: PanelOptions): void {
   createFolderStructure(name, schema, api)
 
   generateCRUD(schema, orm, api)
   generateStorage(storage, api)
   generateSeeder(schema, api)
   generateRestOfApi(api)
-  generateAuth()
-  generateComponents(name, api)
+  generateAuth(process.cwd(), betterAuth)
+  generateComponents(name, api, process.cwd(), betterAuth && betterAuthLoginField(betterAuth.resolved.config.signIn.identifiers))
   generateFrontEnd(name)
   generateQuery(api)
-  generateConfigFiles(name, resolveDbProvider(orm, prov, schema), storage, docker, username, password, api)
-  // Both installation modes record the effective design; acaraje.config.json stays for
-  // `acaraje update schema` and projects generated by earlier versions.
+}
+
+// Both installation modes record the effective design; acaraje.config.json stays for
+// `acaraje update schema` and projects generated by earlier versions.
+function recordDesign(design: DesignConfig, api: ApiLayer): void {
   writeDesignConfig(design)
   writeAcarajeConfig({ api })
-
-  installNodeModules()
-  if (orm === "prisma") {
-    generatePrismaClient()
-    pushPrismaDb()
-  }
-
-  p.outro(
-    "Acaraje Admin is ready to be used. Read the documentation to see next steps: link"
-  );
-};
+}
 
 export default C;

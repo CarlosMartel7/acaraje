@@ -45,3 +45,14 @@ export function adminCreationFailedMessage(error: string): string {
     "No administrator was created and the panel was not generated. Fix the problem, then run `npx acaraje init` again.",
   ].join("\n");
 }
+
+// The panel failed to generate after the first administrator was created.
+export function panelGenerationFailedMessage(error: string, admin: string): string {
+  return [
+    "Generating the panel failed:",
+    `  ${error}`,
+    "",
+    `The first administrator (${admin}) was already created and still exists in the database.`,
+    "Fix the problem and run `npx acaraje init` again with a different email and username, or remove that account first.",
+  ].join("\n");
+}

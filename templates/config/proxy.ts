@@ -73,3 +73,70 @@ export const config = {
 `;
 
 export default writeProxy;
+
+/**
+ * proxy.ts of a Better Auth panel: the same routing as writeProxy, with the session checked by
+ * Better Auth against the database on every matched request. Next 16 runs Proxy on Node.js, so it
+ * can reach the database.
+ *
+ * @param projectName the sanitized project name — see `templates/lib/acaraje-routes.ts`.
+ */
+export const writeBetterAuthProxy = (projectName: string) => code`
+import { NextRequest, NextResponse } from "next/server";
+import { getSessionFromHeaders } from "@/lib/auth/session";
+
+const LOGIN_PATH = "/login";
+const ACARAJE_BASE = "/${projectName}";
+
+// Better Auth's endpoints and the panel's login, logout and session routes check the session
+// themselves.
+function isAuthApi(pathname: string): boolean {
+  return pathname.startsWith("/api/auth/");
+}
+
+function isProtectedPage(pathname: string): boolean {
+  return pathname === ACARAJE_BASE || pathname.startsWith(\`\${ACARAJE_BASE}/\`);
+}
+
+function isProtectedApi(pathname: string): boolean {
+  return pathname.startsWith("/api/") && !isAuthApi(pathname);
+}
+
+export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  if (isAuthApi(pathname)) return NextResponse.next();
+
+  const session = await getSessionFromHeaders(request.headers);
+
+  if (pathname === LOGIN_PATH) {
+    if (session) {
+      return NextResponse.redirect(new URL(\`\${ACARAJE_BASE}/dashboard\`, request.url));
+    }
+    return NextResponse.next();
+  }
+
+  if (isProtectedApi(pathname)) {
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    return NextResponse.next();
+  }
+
+  if (isProtectedPage(pathname)) {
+    if (!session) {
+      const loginUrl = new URL(LOGIN_PATH, request.url);
+      loginUrl.searchParams.set("next", pathname);
+      return NextResponse.redirect(loginUrl);
+    }
+    return NextResponse.next();
+  }
+
+  return NextResponse.next();
+}
+
+// Next.js requires this matcher array to be statically analyzable string literals, so the project
+// name is inlined here too.
+export const config = {
+  matcher: ["/login", "/${projectName}/:path*", "/api/:path*"],
+}
+`;

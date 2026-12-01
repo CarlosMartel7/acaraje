@@ -9,10 +9,52 @@ import writeAuthSessionToken from '../../templates/lib/auth/session-token'
 import writeAuthLoginRoute from '../../templates/api/auth/login/route'
 import writeAuthLogoutRoute from '../../templates/api/auth/logout/route'
 import writeAuthSessionRoute from '../../templates/api/auth/session/route'
+import writeBetterAuthServer from '../../templates/lib/auth/better-auth'
+import { writeBetterAuthIndex, writeBetterAuthRequireAuth, writeBetterAuthSession } from '../../templates/lib/auth/better-auth-panel'
+import {
+  writeBetterAuthHandlerRoute,
+  writeBetterAuthLoginRoute,
+  writeBetterAuthLogoutRoute,
+  writeBetterAuthSessionRoute,
+} from '../../templates/api/auth/better-auth'
+import writeAuthScript from '../../templates/scripts/acaraje-auth'
+import { ResolvedBetterAuth } from '../auth/validate'
 
-export function generateAuth(baseDir: string = process.cwd()): void {
+// scripts/acaraje-auth.ts, relative to the project root (also run by acaraje init).
+const AUTH_SCRIPT = path.join("scripts", "acaraje-auth.ts")
+
+// What a Better Auth panel's sign-in is generated from (see src/auth/validate.ts).
+// lib/auth and app/api/auth of a Better Auth panel. None of the environment-based files
+// (config.ts, credentials.ts, session-token.ts) are written: nothing reads ACARAJE_ADMIN_* here.
+function generateBetterAuth(baseDir: string, { resolved, orm }: BetterAuthGeneration): void {
+  const identifiers = resolved.config.signIn.identifiers
+  const files: Record<string, { toString(): string }> = {
+    [path.join("lib", "auth", "better-auth.ts")]: writeBetterAuthServer(resolved, orm),
+    [path.join("lib", "auth", "session.ts")]: writeBetterAuthSession(identifiers, Boolean(resolved.fields.user.displayUsername)),
+    [path.join("lib", "auth", "require-auth.ts")]: writeBetterAuthRequireAuth(),
+    [path.join("lib", "auth", "index.ts")]: writeBetterAuthIndex(),
+    [path.join("app", "api", "auth", "[...all]", "route.ts")]: writeBetterAuthHandlerRoute(),
+    [path.join("app", "api", "auth", "login", "route.ts")]: writeBetterAuthLoginRoute(identifiers),
+    [path.join("app", "api", "auth", "logout", "route.ts")]: writeBetterAuthLogoutRoute(),
+    [path.join("app", "api", "auth", "session", "route.ts")]: writeBetterAuthSessionRoute(),
+    [AUTH_SCRIPT]: writeAuthScript(resolved, orm),
+  }
+  for (const [file, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(baseDir, file)), { recursive: true })
+    fs.writeFileSync(path.join(baseDir, file), content.toString())
+  }
+}
+
+export type BetterAuthGeneration = { resolved: ResolvedBetterAuth; orm: "prisma" | "pure-sql" }
+
+export function generateAuth(baseDir: string = process.cwd(), betterAuth?: BetterAuthGeneration): void {
   const authLibDir = path.join(baseDir, "lib", "auth")
   fs.mkdirSync(authLibDir, { recursive: true })
+
+  if (betterAuth) {
+    generateBetterAuth(baseDir, betterAuth)
+    return
+  }
 
   const libFiles: Record<string, typeof writeAuthConfig> = {
     "config.ts": writeAuthConfig,

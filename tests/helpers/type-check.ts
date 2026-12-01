@@ -121,7 +121,7 @@ export declare function internalError(err: unknown, fallback: string): never;
 }
 
 /**
- * Type-checks a Better Auth panel's lib/auth/better-auth.ts and scripts/acaraje-auth.ts in `dir`
+ * Type-checks a Better Auth panel's lib/auth, scripts/acaraje-auth.ts, app/api/auth and proxy.ts in `dir`
  * against the real Better Auth and Kysely types (both devDependencies of the CLI repository), so
  * the generated configuration and every Better Auth API the script calls are checked by the
  * compiler. Only the project's database clients are stubbed: lib/prisma.ts needs a generated
@@ -132,6 +132,20 @@ export function typeCheckBetterAuth(dir: string): string {
   fs.mkdirSync(stubs, { recursive: true });
   fs.writeFileSync(path.join(stubs, "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
   fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: any;\n`);
+  // The parts of Next.js the generated auth routes and proxy use (Next isn't installed here).
+  fs.writeFileSync(
+    path.join(stubs, "next-server.d.ts"),
+    `export declare class NextRequest extends Request {
+  nextUrl: URL;
+}
+export declare class NextResponse extends Response {
+  static json(body: unknown, init?: ResponseInit): NextResponse;
+  static redirect(url: string | URL, status?: number): NextResponse;
+  static next(): NextResponse;
+}
+`,
+  );
+  fs.writeFileSync(path.join(stubs, "next-headers.d.ts"), `export declare function headers(): Promise<Headers>;\n`);
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -150,9 +164,12 @@ export function typeCheckBetterAuth(dir: string): string {
           "@/lib/db": ["./db.d.ts"],
           "@/lib/prisma": ["./prisma.d.ts"],
           "@/*": ["../*"],
+          "next/server": ["./next-server.d.ts"],
+          "next/headers": ["./next-headers.d.ts"],
         },
       },
-      include: ["../lib/auth/**/*.ts", "../scripts/**/*.ts"],
+      // proxy.ts and app/api/auth exist once the whole panel is generated.
+      include: ["../lib/auth/**/*.ts", "../scripts/**/*.ts", "../app/api/auth/**/*.ts", "../proxy.ts"],
     }),
   );
   // Package imports (better-auth and its subpaths, kysely) resolve through the repository's own
