@@ -138,9 +138,25 @@ export function inspectProject(baseDir: string = process.cwd()): { ok: true; inp
   };
 }
 
+// The one setup question `acaraje design --init` asks; everything else is detected.
+export const BETTER_AUTH_QUESTION =
+  "Use Better Auth for panel sign-in? (No keeps a single admin account configured in .env)";
+
+// The standard Better Auth section `acaraje design --init` writes when the developer opts in: email
+// sign-in, Better Auth's model and field names, its default password hashing, and panel access for
+// users whose `role` is "admin". Every value is written out so it can be edited to fit the schema.
+export const STANDARD_BETTER_AUTH: DesignConfigInput["AUTH"] = {
+  config: { mode: "better-auth", access: { field: "role", allowedValues: ["admin"] } },
+};
+
+export type DesignInitOptions = {
+  // Write the standard Better Auth section instead of the environment-based sign-in.
+  betterAuth?: boolean;
+};
+
 // `acaraje design --init`: write a valid acaraje-design.json with safe defaults. An existing file
 // is never replaced, since it may hold the developer's protected routes and other decisions.
-export function initDesignFile(baseDir: string = process.cwd()): DesignInitResult {
+export function initDesignFile(baseDir: string = process.cwd(), options: DesignInitOptions = {}): DesignInitResult {
   const file = designConfigPath(baseDir);
   if (fs.existsSync(file)) {
     return {
@@ -152,7 +168,11 @@ export function initDesignFile(baseDir: string = process.cwd()): DesignInitResul
   const inspected = inspectProject(baseDir);
   if (!inspected.ok) return inspected;
 
-  const result = validateDesignConfig(inspected.input);
+  const input: DesignConfigInput = {
+    ...inspected.input,
+    AUTH: options.betterAuth ? STANDARD_BETTER_AUTH : { config: { mode: "env" } },
+  };
+  const result = validateDesignConfig(input);
   // Every detected value comes from a closed set or is checked above, so this only fails on a bug.
   if (!result.ok) throw new Error(`Detected an invalid design:\n${result.issues.join("\n")}`);
 

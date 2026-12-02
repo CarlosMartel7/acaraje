@@ -22,6 +22,22 @@ import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
 import writeKyselyCrudHandlers from '../../templates/trpc/routers/crud/sql'
 import { ApiLayer } from '../shared/api-layer'
 
+// The project's database client singleton: lib/prisma.ts, or lib/db.ts built for the SQL provider.
+// Better Auth panels also need it before the rest of the panel exists, to check the database.
+export function generateDatabaseClient(
+  orm: "prisma" | "pure-sql",
+  dbProvider: "postgresql" | "mysql" | "sqlite" | undefined,
+  baseDir: string = process.cwd(),
+): void {
+  const libDir = path.join(baseDir, "lib")
+  fs.mkdirSync(libDir, { recursive: true })
+  if (orm === "prisma") {
+    fs.writeFileSync(path.join(libDir, "prisma.ts"), writePrisma().toString())
+  } else {
+    fs.writeFileSync(path.join(libDir, "db.ts"), writeDbClient(dbProvider!).toString())
+  }
+}
+
 export function generateCRUD(
   schema: PrismaSchema.ParsedSchema,
   orm: string,
@@ -54,14 +70,14 @@ export function generateCRUD(
   // generate-rest-of-api and generate-seeder), which imports only "@/lib/model-store" and so
   // never needs to know which client the project uses.
   if (orm === "prisma") {
-    fs.writeFileSync(path.join(libDir, "prisma.ts"), writePrisma().toString())
+    generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
     // sql-parser.ts only ever sets datasource.provider to one of postgresql/mysql/sqlite
     // (it comes straight from the validated "prov" prompt), so this cast is safe.
     const dbProvider = schema.datasource!.provider as "postgresql" | "mysql" | "sqlite"
-    fs.writeFileSync(path.join(libDir, "db.ts"), writeDbClient(dbProvider).toString())
+    generateDatabaseClient("pure-sql", dbProvider, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }

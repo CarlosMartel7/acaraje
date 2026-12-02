@@ -3,11 +3,16 @@ import os from "os";
 import path from "path";
 
 import { writeLog } from "./logger";
+import { AUTH_SCRIPT_RESULT_MARKER } from "../templates/scripts/acaraje-auth";
+import { PRISMA_STANDARD } from "./helpers/better-auth-fixtures";
+import { installFakePrismaCli } from "./helpers/generated-project";
 
 const PRISMA_SCHEMA_FIXTURE = path.join(__dirname, "sampleDBs", "schema.prisma");
 const SQLITE_SCHEMA_FIXTURE = path.join(__dirname, "sampleDBs", "schema.sqlite.sql");
 
-jest.mock("child_process", () => ({ execSync: jest.fn() }));
+// spawnSync answers with an empty, successful run by default: ts-poet's formatter probes the C
+// library through it (detect-libc) when it loads.
+jest.mock("child_process", () => ({ execSync: jest.fn(), spawnSync: jest.fn(() => ({ status: 0, stdout: "", stderr: "" })) }));
 
 /**
  * init is meant to be run inside a project that already has a /prisma (or /database, for
@@ -43,7 +48,17 @@ function seedSqlSchema(outDir: string, fixture: string): string {
 // passed in (e.g. that the API layer prompt is skipped when --api was given).
 let lastGroupMock: jest.Mock;
 
-async function runInit(answers: Record<string, unknown>, outDir: string, opts: Record<string, unknown> = {}) {
+// What the mocked spawnSync returns: the commands init runs in the project without a shell
+// (prisma generate, scripts/acaraje-auth.ts through tsx).
+type SpawnImpl = (file: string, args: string[], options: Record<string, unknown>) => { status: number | null; stdout?: string; stderr?: string };
+let lastSpawnMock: jest.Mock;
+
+async function runInit(
+  answers: Record<string, unknown>,
+  outDir: string,
+  opts: Record<string, unknown> = {},
+  spawnImpl: SpawnImpl = () => ({ status: 0, stdout: "", stderr: "" }),
+) {
   jest.resetModules();
   lastGroupMock = jest.fn(() => Promise.resolve(answers));
   jest.doMock("@clack/prompts", () => ({
@@ -52,10 +67,14 @@ async function runInit(answers: Record<string, unknown>, outDir: string, opts: R
     intro: jest.fn(),
     outro: jest.fn(),
     cancel: jest.fn(),
+    log: { step: jest.fn(), success: jest.fn(), info: jest.fn(), warn: jest.fn() },
   }));
 
-  const { execSync } = require("child_process") as { execSync: jest.Mock };
+  const { execSync, spawnSync } = require("child_process") as { execSync: jest.Mock; spawnSync: jest.Mock };
   execSync.mockClear();
+  spawnSync.mockReset();
+  spawnSync.mockImplementation(spawnImpl);
+  lastSpawnMock = spawnSync;
 
   const originalCwd = process.cwd();
   process.chdir(outDir);
@@ -154,6 +173,7 @@ describe("prisma + docker", () => {
       PANEL: { config: { name: "Acaraje", api: "rest", docker: true, routes: { protected: [] } } },
       DATABASE: { config: { orm: "prisma", schemaPath: "/prisma" } },
       STORAGE: { enable: true, config: { provider: "minio" } },
+      AUTH: { config: { mode: "env" } },
     });
   });
 
@@ -315,6 +335,7 @@ describe("pure-sql + no docker", () => {
       PANEL: { config: { name: "My Cool Panel!", api: "rest", docker: false, routes: { protected: [] } } },
       DATABASE: { config: { orm: "pure-sql", provider: "sqlite", schemaPath: "/database" } },
       STORAGE: { enable: true, config: { provider: "gcs" } },
+      AUTH: { config: { mode: "env" } },
     });
   });
 
@@ -387,6 +408,7 @@ describe("design-driven installation (pure-sql + trpc from acaraje-design.json)"
       PANEL: { config: { name: "Backoffice", api: "trpc", docker: false, routes: { protected: [] } } },
       DATABASE: { config: { orm: "pure-sql", provider: "sqlite", schemaPath: "/database" } },
       STORAGE: { enable: true, config: { provider: "gcs" } },
+      AUTH: { config: { mode: "env" } },
     });
   });
 
@@ -465,6 +487,217 @@ describe("design-driven installation that cannot proceed", () => {
     } finally {
       fs.rmSync(outDir, { recursive: true, force: true });
     }
+  });
+
+  test("a Better Auth design that doesn't fit the schema lists every issue before asking or generating anything", async () => {
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-init-design-better-auth-"));
+    try {
+      // The sample schema has a User model, but none of Better Auth's other models or fields.
+      seedPrismaSchema(outDir, PRISMA_SCHEMA_FIXTURE);
+      writeDesign(outDir, {
+        DATABASE: { config: { orm: "prisma" } },
+        AUTH: { config: { mode: "better-auth", access: { field: "role", allowedValues: ["OWNER"] } } },
+      });
+      const design = fs.readFileSync(path.join(outDir, "acaraje-design.json"), "utf-8");
+
+      await expect(runInit(DESIGN_ANSWERS, outDir)).rejects.toThrow("process.exit(1)");
+
+      const message = cancelMessage();
+      expect(message).toContain("The Better Auth configuration in acaraje-design.json doesn't fit your schema");
+      expect(message).toContain('AUTH.config.models.session.model: model "Session" was not found in the schema');
+      expect(message).toContain('AUTH.config.models.user.fields.emailVerified: model "User" has no field "emailVerified"');
+      expect(message).toContain('AUTH.config.access.allowedValues: "OWNER" is not a value of "User.role"');
+      // Only the installation-mode question: the .env admin account doesn't apply to Better Auth.
+      expect(lastGroupMock).toHaveBeenCalledTimes(1);
+      expect(fs.readdirSync(outDir).sort()).toEqual(["acaraje-design.json", "prisma"]);
+      expect(fs.readFileSync(path.join(outDir, "acaraje-design.json"), "utf-8")).toBe(design);
+    } finally {
+      fs.rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  describe("a Better Auth design whose database isn't ready", () => {
+    // A schema that fits Better Auth, with the Prisma and tsx CLIs npm install would provide.
+    function betterAuthProject(): string {
+      const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-init-better-auth-db-"));
+      fs.mkdirSync(path.join(outDir, "prisma"));
+      fs.writeFileSync(path.join(outDir, "prisma", "schema.prisma"), PRISMA_STANDARD);
+      writeDesign(outDir, {
+        DATABASE: { config: { orm: "prisma" } },
+        AUTH: { config: { mode: "better-auth", access: { field: "role", allowedValues: ["ADMIN"] } } },
+      });
+      installFakePrismaCli(outDir);
+      fs.mkdirSync(path.join(outDir, "node_modules", "tsx", "dist"), { recursive: true });
+      fs.writeFileSync(path.join(outDir, "node_modules", "tsx", "package.json"), JSON.stringify({ bin: { tsx: "./dist/cli.mjs" } }));
+      fs.writeFileSync(path.join(outDir, "node_modules", "tsx", "dist", "cli.mjs"), "");
+      return outDir;
+    }
+
+    // The auth script's answers to `check` and `create-admin`; every other command succeeds.
+    const scriptAnswers =
+      (results: { check?: unknown; "create-admin"?: unknown }): SpawnImpl =>
+      (_file, args) => {
+        const command = (["check", "create-admin"] as const).find((name) => args.includes(name));
+        const result = command ? results[command] : undefined;
+        return result === undefined ? { status: 0, stdout: "" } : { status: 0, stdout: `${AUTH_SCRIPT_RESULT_MARKER}${JSON.stringify(result)}\n` };
+      };
+    const checkAnswers = (result: unknown) => scriptAnswers({ check: result });
+    const ADMIN_ANSWERS = { useDesignFile: true, email: "root@example.com", password: "correct-horse-battery", confirmation: "correct-horse-battery" };
+
+    // Every file init left in the project, outside node_modules.
+    function projectFiles(dir: string): string[] {
+      return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        if (entry.name === "node_modules") return [];
+        const full = path.join(dir, entry.name);
+        return entry.isDirectory() ? projectFiles(full) : [full];
+      });
+    }
+
+    test("creates the first administrator through the auth script, passing the password on stdin only", async () => {
+      const outDir = betterAuthProject();
+      try {
+        await runInit(ADMIN_ANSWERS, outDir, {}, scriptAnswers({ check: { ok: true }, "create-admin": { ok: true } }));
+
+        const create = lastSpawnMock.mock.calls.find(([, args]) => (args as string[]).includes("create-admin"));
+        expect(create).toBeDefined();
+        const [, args, options] = create!;
+        expect(JSON.parse((options as { input: string }).input)).toEqual({ email: "root@example.com", password: "correct-horse-battery", access: "ADMIN" });
+        expect((args as string[]).join(" ")).not.toContain("correct-horse-battery");
+        for (const file of projectFiles(outDir)) {
+          expect(fs.readFileSync(file, "utf-8")).not.toContain("correct-horse-battery");
+        }
+        const { log } = require("@clack/prompts") as { log: { success: jest.Mock } };
+        expect(log.success).toHaveBeenCalledWith("Created the first administrator: root@example.com");
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
+
+    test("then generates the panel with Better Auth sign-in, without pushing the schema to the database", async () => {
+      const outDir = betterAuthProject();
+      try {
+        await runInit(ADMIN_ANSWERS, outDir, {}, scriptAnswers({ check: { ok: true }, "create-admin": { ok: true } }));
+
+        expect(exists(outDir, "app", "acaraje", "dashboard", "page.tsx")).toBe(true);
+        expect(exists(outDir, "app", "api", "auth", "[...all]", "route.ts")).toBe(true);
+        expect(exists(outDir, "lib", "auth", "session-token.ts")).toBe(false);
+        expect(fs.readFileSync(path.join(outDir, "proxy.ts"), "utf-8")).toContain("getSessionFromHeaders");
+        expect(fs.readFileSync(path.join(outDir, ".env"), "utf-8")).not.toContain("ACARAJE_ADMIN");
+        expect(readJson(outDir, "acaraje-design.json").AUTH.config).toMatchObject({ mode: "better-auth", access: { field: "role" } });
+
+        const { execSync } = require("child_process") as { execSync: jest.Mock };
+        expect(execSync).not.toHaveBeenCalledWith("npx prisma db push", expect.anything());
+        const spawned = lastSpawnMock.mock.calls
+          .filter(([file]) => file === process.execPath)
+          .map(([, args]) => (args as string[]).slice(1).join(" "));
+        expect(spawned).toEqual([
+          "generate --schema prisma/schema.prisma",
+          "scripts/acaraje-auth.ts check",
+          "scripts/acaraje-auth.ts create-admin",
+          "generate --schema prisma/schema.prisma",
+        ]);
+        const { outro } = require("@clack/prompts") as { outro: jest.Mock };
+        expect(outro).toHaveBeenCalledWith(expect.stringContaining("sign in at /login as root@example.com"));
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
+
+    test("says the administrator already exists when the panel fails to generate afterwards", async () => {
+      const outDir = betterAuthProject();
+      jest.doMock("../src/steps/generate-front-end", () => ({
+        generateFrontEnd: () => {
+          throw new Error("disk full");
+        },
+      }));
+      try {
+        const answers = scriptAnswers({ check: { ok: true }, "create-admin": { ok: true } });
+        await expect(runInit(ADMIN_ANSWERS, outDir, {}, answers)).rejects.toThrow("process.exit(1)");
+
+        const message = cancelMessage();
+        expect(message).toContain("Generating the panel failed");
+        expect(message).toContain("disk full");
+        expect(message).toContain("The first administrator (root@example.com) was already created");
+      } finally {
+        jest.dontMock("../src/steps/generate-front-end");
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
+
+    test("stops before generating the panel when the email already belongs to an account", async () => {
+      const outDir = betterAuthProject();
+      try {
+        const answers = scriptAnswers({ check: { ok: true }, "create-admin": { ok: false, conflicts: ['email "root@example.com"'] } });
+        await expect(runInit(ADMIN_ANSWERS, outDir, {}, answers)).rejects.toThrow("process.exit(1)");
+
+        const message = cancelMessage();
+        expect(message).toContain('The email "root@example.com" already belongs to an account.');
+        expect(message).toContain("left untouched");
+        expect(exists(outDir, "app")).toBe(false);
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
+
+    test("stops before generating the panel when the administrator can't be created", async () => {
+      const outDir = betterAuthProject();
+      try {
+        const answers = scriptAnswers({ check: { ok: true }, "create-admin": { ok: false, error: "UNIQUE constraint failed: User.email" } });
+        await expect(runInit(ADMIN_ANSWERS, outDir, {}, answers)).rejects.toThrow("process.exit(1)");
+
+        const message = cancelMessage();
+        expect(message).toContain("Could not create the first administrator");
+        expect(message).toContain("UNIQUE constraint failed: User.email");
+        expect(exists(outDir, "app")).toBe(false);
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
+
+    test("lists the missing tables and columns, and stops before generating the panel", async () => {
+      const outDir = betterAuthProject();
+      try {
+        const missing = ['Table "Session" is missing.', 'Table "User" is missing column "role".'];
+        await expect(runInit(DESIGN_ANSWERS, outDir, {}, checkAnswers({ ok: false, problems: missing }))).rejects.toThrow("process.exit(1)");
+
+        const message = cancelMessage();
+        expect(message).toContain("The database isn't ready for Better Auth");
+        expect(message).toContain('  - Table "Session" is missing.');
+        expect(message).toContain('  - Table "User" is missing column "role".');
+        expect(message).toContain("nothing was changed in the database");
+
+        // The foundation was installed and the client generated for the design's schema...
+        const { execSync } = require("child_process") as { execSync: jest.Mock };
+        expect(execSync).toHaveBeenCalledWith("npm install", expect.anything());
+        expect(execSync).not.toHaveBeenCalledWith("npx prisma db push", expect.anything());
+        // Node runs both CLIs; other spawnSync calls come from libraries probing the system.
+        const spawned = lastSpawnMock.mock.calls
+          .filter(([file]) => file === process.execPath)
+          .map(([, args]) => (args as string[]).slice(1).join(" "));
+        expect(spawned).toEqual(["generate --schema prisma/schema.prisma", "scripts/acaraje-auth.ts check"]);
+        expect(exists(outDir, "lib", "auth", "better-auth.ts")).toBe(true);
+        // ...but no panel was generated.
+        expect(exists(outDir, "app")).toBe(false);
+        expect(exists(outDir, "components")).toBe(false);
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
+
+    test("explains how to fix an unreachable database", async () => {
+      const outDir = betterAuthProject();
+      try {
+        const answers = checkAnswers({ ok: false, error: "connect ECONNREFUSED 127.0.0.1:5433" });
+        await expect(runInit(DESIGN_ANSWERS, outDir, {}, answers)).rejects.toThrow("process.exit(1)");
+
+        const message = cancelMessage();
+        expect(message).toContain("Could not check the database for Better Auth");
+        expect(message).toContain("connect ECONNREFUSED 127.0.0.1:5433");
+        expect(exists(outDir, "app")).toBe(false);
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
   });
 
   test("a missing file says where it was expected, exits 1 and generates nothing", async () => {
