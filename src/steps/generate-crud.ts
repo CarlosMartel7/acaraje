@@ -22,6 +22,7 @@ import writeImportLedger from '../../templates/lib/import/ledger'
 import writeImportParse from '../../templates/lib/import/parse'
 import writeImportMapping from '../../templates/lib/import/mapping'
 import writeImportUpload from '../../templates/lib/import/upload'
+import writeImportValues from '../../templates/lib/import/values'
 import writeImportPreviewRoute from '../../templates/api/import/[model]/preview/route'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
 import writeCrudRouter from '../../templates/trpc/routers/crud/index'
@@ -102,10 +103,10 @@ export function generateCRUD(
 
 // Data Import's server code. Under lib/import/: the per-model import metadata (derived from
 // lib/parsed-schema.ts like lib/crud/filter-schema.ts), file parsing within the configured limits,
-// column mapping, the bounded upload reader, and the ledger that commits each confirmed import
-// exactly once for the client the project uses. Its routes are plain HTTP in both API layers (a
-// file upload isn't a tRPC call), one per action serving every model, so update-schema never adds
-// or removes them per model.
+// column mapping, the bounded upload reader, value reading, and the ledger that commits each
+// confirmed import exactly once for the client the project uses. Its routes are plain HTTP in both
+// API layers (a file upload isn't a tRPC call), one per action serving every model, so
+// update-schema never adds or removes them per model.
 function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir: string) {
   const importDir = path.join(baseDir, "lib", "import")
   fs.mkdirSync(importDir, { recursive: true })
@@ -114,10 +115,12 @@ function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir:
   fs.writeFileSync(path.join(importDir, "parse.ts"), writeImportParse().toString())
   fs.writeFileSync(path.join(importDir, "mapping.ts"), writeImportMapping().toString())
   fs.writeFileSync(path.join(importDir, "upload.ts"), writeImportUpload().toString())
+  fs.writeFileSync(path.join(importDir, "values.ts"), writeImportValues().toString())
   const provider = schema.datasource?.provider ?? "unknown"
+  const client = orm === "prisma" ? "prisma" : "pure-sql"
   fs.writeFileSync(
     path.join(importDir, "ledger.ts"),
-    writeImportLedger(orm === "prisma" ? "prisma" : "pure-sql", provider).toString(),
+    writeImportLedger(client, provider).toString(),
   )
 
   const routesDir = path.join(baseDir, "app", "api", "import", "[model]")
