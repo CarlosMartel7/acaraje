@@ -12,6 +12,7 @@ import writePrismaFilters from '../../templates/lib/crud/prisma-filters'
 import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
 import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
+import writeDuplication from '../../templates/lib/crud/duplication'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -44,6 +45,8 @@ export function generateCRUD(
   // Derived from lib/parsed-schema.ts, which generate-seeder writes alongside on init and update.
   fs.writeFileSync(path.join(libCrudDir, "filter-schema.ts"), writeFilterSchema().toString())
   fs.writeFileSync(path.join(libCrudDir, "build-form-schema.ts"), writeBuildFormSchema().toString())
+  // Record duplication policy, shared by the duplicate handlers and the table's duplicate controls.
+  fs.writeFileSync(path.join(libCrudDir, "duplication.ts"), writeDuplication().toString())
   // Also needed by the seed route ("@/lib/enum-values") — written here since generate-crud
   // always runs and always writes lib/ unconditionally, giving it one source of truth.
   fs.writeFileSync(path.join(libDir, "enum-values.ts"), writeEnumValues().toString())

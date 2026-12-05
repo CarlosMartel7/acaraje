@@ -1,0 +1,222 @@
+import { code } from "ts-poet";
+
+// Written to lib/crud/duplication.ts. Pure, no Node or ORM imports, so the duplicate handlers
+// (REST and tRPC, Prisma and Kysely) and the table's duplication controls share one policy.
+const writeDuplication = () => code`
+
+/**
+ * Record duplication rules: what a copy of a record carries over and what the normal create flow
+ * generates again for each copy. Everything here is derived from the parsed schema
+ * (lib/parsed-schema.ts on the server, /api/schemas in the browser), for Prisma and pure-SQL
+ * schemas alike.
+ */
+
+/** What a field needs to be read as for duplication — a subset of Schema.Field and PrismaSchema.PrismaField. */
+export interface DuplicationFieldLike {
+  name: string;
+  type: string;
+  isRequired: boolean;
+  isList: boolean;
+  isId: boolean;
+  isUnique: boolean;
+  hasDefault: boolean;
+  defaultValue?: string;
+  isRelation: boolean;
+  relationFields?: string[];
+  attributes: string[];
+  rawLine?: string;
+}
+
+export interface DuplicationModelLike {
+  name: string;
+  fields: DuplicationFieldLike[];
+  indexes: string[];
+}
+
+export interface DuplicationSchemaLike {
+  models: DuplicationModelLike[];
+  datasource?: { provider: string } | null;
+  relations?: { from: string; to: string; columnPairs?: { from: string; to: string }[] }[];
+}
+
+/**
+ * Why a column is left out of a copy:
+ * - "primary-key": the copy gets its own key from the create flow.
+ * - "generated": the database or Prisma generates it per record (timestamps, uuid/cuid, sequences).
+ * - "audit": who/when bookkeeping (createdBy, deletedAt, ...) that describes the source, not the copy.
+ * - "credential": passwords, hashes, tokens and secrets are never cloned silently.
+ * - "unique": an individually unique value can't repeat, so the create flow (or the user) supplies it.
+ */
+export type DuplicationOmitReason = "primary-key" | "generated" | "audit" | "credential" | "unique";
+
+/** One writable column of a copy, keyed like the create form (relation fields write through their FK column). */
+export interface DuplicationColumn {
+  key: string;
+  /** Copied from the source, or left for the create flow / the user to fill. */
+  copy: boolean;
+  omitReason?: DuplicationOmitReason;
+  /** A value is required and nothing (default, generator) supplies one when it is omitted. */
+  needsValue: boolean;
+  /** Set for a foreign-key column: the model it references (when known) and whether the link is
+   *  exclusive (a unique FK, i.e. one-to-one), in which case it stays with the source. */
+  reference?: { target?: string; exclusive: boolean };
+}
+
+export interface DuplicationPlan {
+  model: string;
+  columns: DuplicationColumn[];
+  /** Multi-column unique constraints (and composite primary keys), by column key. Their copied
+   *  values stay editable; a copy that repeats all of them conflicts with its source. */
+  compositeUniques: string[][];
+}
+
+const GENERATED_DEFAULT_PREFIXES = [
+  // Prisma (defaultValue is read up to the first ")", so "uuid()" arrives as "uuid(")
+  "uuid(", "cuid(", "nanoid(", "ulid(", "autoincrement(", "now(", "dbgenerated(",
+  // SQL
+  "current_timestamp", "current_date", "current_time", "localtimestamp", "gen_random_uuid(",
+  "uuid_generate", "(uuid(", "(datetime(", "datetime(", "(strftime(", "strftime(", "(date(",
+  "(time(", "(julianday(", "(random(", "random(", "(lower(hex(randomblob",
+];
+
+const SERIAL_TYPES = new Set(["SERIAL", "BIGSERIAL", "SMALLSERIAL"]);
+
+const TIMESTAMP_NAMES = new Set(["createdat", "updatedat", "created_at", "updated_at"]);
+
+const AUDIT_NAMES = new Set([
+  "createdby", "createdbyid", "updatedby", "updatedbyid", "deletedat", "deletedby", "deletedbyid",
+  "created_by", "created_by_id", "updated_by", "updated_by_id", "deleted_at", "deleted_by", "deleted_by_id",
+]);
+
+function baseType(type: string): string {
+  return type.replace(/\\(.*\\)/, "").trim().toUpperCase();
+}
+
+function isSqlForeignKey(field: DuplicationFieldLike): boolean {
+  return field.isRelation && (field.relationFields ?? []).includes(field.name);
+}
+
+/** A Prisma relation field, or a pure-SQL FK column: both write through their FK column(s). */
+function formKeyOf(field: DuplicationFieldLike): string {
+  return field.isRelation ? (field.relationFields?.[0] ?? field.name) : field.name;
+}
+
+/** Whether the database or Prisma generates the field's value on insert, per record. */
+export function isGeneratedField(field: DuplicationFieldLike, provider?: string, singleIntegerKey = false): boolean {
+  if (field.attributes.some((a) => a === "@updatedAt" || a === "@auto-increment")) return true;
+  if (SERIAL_TYPES.has(baseType(field.type))) return true;
+  if (field.rawLine && /\\bGENERATED\\s+(ALWAYS|BY\\s+DEFAULT)\\b/i.test(field.rawLine)) return true;
+  const def = (field.defaultValue ?? "").trim().toLowerCase();
+  if (def && GENERATED_DEFAULT_PREFIXES.some((p) => def.startsWith(p))) return true;
+  // SQLite: a lone INTEGER PRIMARY KEY is the rowid, assigned on insert.
+  if (provider === "sqlite" && field.isId && singleIntegerKey && baseType(field.type) === "INTEGER") return true;
+  return false;
+}
+
+export function isAuditField(field: { name: string }): boolean {
+  return AUDIT_NAMES.has(field.name.toLowerCase());
+}
+
+export function isCredentialField(field: { name: string }): boolean {
+  return /password|passwd|secret|token/i.test(field.name) || /hash$/i.test(field.name);
+}
+
+function cleanColumnList(raw: string): string[] {
+  return raw
+    .split(",")
+    // Prisma sort/length arguments ("name(sort: Desc)") and SQL quoting/ordering ("\\"name\\" DESC").
+    .map((c) => c.replace(/\\(.*$/, "").replace(/\\s+(ASC|DESC)$/i, "").trim().replace(/^[\`"[]|[\`"\\]]$/g, ""))
+    .filter(Boolean);
+}
+
+/**
+ * Unique column sets declared at model/table level: Prisma's @@unique and @@id, and SQL UNIQUE
+ * and PRIMARY KEY table constraints (also MySQL's UNIQUE KEY/INDEX). Column-level @unique/UNIQUE is
+ * already on the field (isUnique).
+ */
+export function uniqueColumnSets(model: DuplicationModelLike): { columns: string[]; primary: boolean }[] {
+  const sets: { columns: string[]; primary: boolean }[] = [];
+  for (const index of model.indexes) {
+    const prisma = index.match(/^@@(unique|id)\\(\\s*(?:fields:\\s*)?\\[([^\\]]*)\\]/);
+    if (prisma) {
+      sets.push({ columns: cleanColumnList(prisma[2]), primary: prisma[1] === "id" });
+      continue;
+    }
+    const sql = index
+      .replace(/^CONSTRAINT\\s+[\`"[]?\\w+[\`"\\]]?\\s+/i, "")
+      .match(/^(UNIQUE(?:\\s+(?:KEY|INDEX)(?:\\s+[\`"[]?\\w+[\`"\\]]?)?)?|PRIMARY\\s+KEY)\\s*\\(([^)]*)\\)/i);
+    if (sql) sets.push({ columns: cleanColumnList(sql[2]), primary: /^PRIMARY/i.test(sql[1]) });
+  }
+  return sets;
+}
+
+/**
+ * The duplication plan for one model: every column a copy can write, whether it is copied from
+ * the source or left to the create flow, and the composite unique constraints a copy can hit.
+ * Collections (list relations, many-to-many links) and relation fields without an FK column on
+ * this side are not columns of the record, so a copy never carries them.
+ */
+export function planDuplication(schema: DuplicationSchemaLike, modelName: string): DuplicationPlan | null {
+  const model = schema.models.find((m) => m.name === modelName);
+  if (!model) return null;
+  const provider = schema.datasource?.provider;
+
+  const sets = uniqueColumnSets(model);
+  const singleUnique = new Set(sets.filter((s) => s.columns.length === 1).map((s) => s.columns[0]));
+  const compositeUniques = sets.filter((s) => s.columns.length > 1).map((s) => s.columns);
+  // A composite primary key behaves like a composite unique constraint: its values are copied and
+  // must be changed, rather than omitted the way a single generated key is.
+  // A table-level SQL PRIMARY KEY is both an index entry and isId on its columns: keep it once.
+  const keyFields = model.fields.filter((f) => f.isId);
+  const keyColumns = keyFields.map((f) => f.name);
+  if (keyFields.length > 1 && !compositeUniques.some((set) => set.join(",") === keyColumns.join(","))) {
+    compositeUniques.push(keyColumns);
+  }
+  const compositeKeyColumns = new Set(keyFields.length > 1 ? keyColumns : []);
+  const singleIntegerKey = keyFields.length === 1;
+
+  // FK column -> referenced model, from Prisma relation fields and SQL column pairs.
+  const targets = new Map<string, string>();
+  for (const field of model.fields) {
+    if (field.isRelation && !field.isList && !isSqlForeignKey(field)) {
+      for (const column of field.relationFields ?? []) targets.set(column, field.type);
+    }
+  }
+  for (const rel of schema.relations ?? []) {
+    if (rel.from !== model.name) continue;
+    for (const pair of rel.columnPairs ?? []) targets.set(pair.from, rel.to);
+  }
+
+  const columns = new Map<string, DuplicationColumn>();
+  for (const field of model.fields) {
+    if (field.isList) continue;
+    // A Prisma relation field is the FK column seen through the relation; the column itself is
+    // also a field, and is what the plan describes.
+    if (field.isRelation && !isSqlForeignKey(field)) continue;
+    const key = formKeyOf(field);
+    if (columns.has(key)) continue;
+
+    const generated = isGeneratedField(field, provider, singleIntegerKey);
+    const unique = field.isUnique || singleUnique.has(field.name);
+    let omitReason: DuplicationOmitReason | undefined;
+    if (field.isId && !compositeKeyColumns.has(field.name)) omitReason = "primary-key";
+    else if (generated || TIMESTAMP_NAMES.has(field.name.toLowerCase())) omitReason = "generated";
+    else if (isAuditField(field)) omitReason = "audit";
+    else if (isCredentialField(field)) omitReason = "credential";
+    else if (unique) omitReason = "unique";
+
+    const target = targets.get(field.name);
+    columns.set(key, {
+      key,
+      copy: omitReason === undefined,
+      ...(omitReason ? { omitReason } : {}),
+      needsValue: field.isRequired && !field.hasDefault && !generated,
+      ...(target !== undefined || isSqlForeignKey(field) ? { reference: { ...(target ? { target } : {}), exclusive: unique } } : {}),
+    });
+  }
+
+  return { model: model.name, columns: [...columns.values()], compositeUniques };
+}
+`;
+
+export default writeDuplication;
