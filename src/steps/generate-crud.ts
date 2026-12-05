@@ -20,6 +20,7 @@ import writeImportMetadata from '../../templates/lib/import/metadata'
 import writeImportSchema from '../../templates/lib/import/import-schema'
 import writeImportLedger from '../../templates/lib/import/ledger'
 import writeImportParse from '../../templates/lib/import/parse'
+import writeImportMapping from '../../templates/lib/import/mapping'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
 import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
@@ -99,13 +100,15 @@ export function generateCRUD(
 
 // Data Import's server code, under lib/import/: the per-model import metadata (derived from
 // lib/parsed-schema.ts like lib/crud/filter-schema.ts), file parsing within the configured limits,
-// and the ledger that commits each confirmed import exactly once, for the client the project uses.
+// column mapping, and the ledger that commits each confirmed import exactly once, for the client
+// the project uses.
 function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir: string) {
   const importDir = path.join(baseDir, "lib", "import")
   fs.mkdirSync(importDir, { recursive: true })
   fs.writeFileSync(path.join(importDir, "metadata.ts"), writeImportMetadata().toString())
   fs.writeFileSync(path.join(importDir, "import-schema.ts"), writeImportSchema().toString())
   fs.writeFileSync(path.join(importDir, "parse.ts"), writeImportParse().toString())
+  fs.writeFileSync(path.join(importDir, "mapping.ts"), writeImportMapping().toString())
   const provider = schema.datasource?.provider ?? "unknown"
   fs.writeFileSync(
     path.join(importDir, "ledger.ts"),
