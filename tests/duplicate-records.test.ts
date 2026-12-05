@@ -13,6 +13,7 @@ import { prismaParser } from "../src/steps/prisma-parser";
 import { sqlParser } from "../src/steps/sql-parser";
 import { cleanupProjects, generatedProject, sampleSchema } from "./helpers/generated-project";
 import { loadGeneratedModule, nextServerStub, trpcInitStub, TRPCErrorStub } from "./helpers/generated-module";
+import { fakePrisma } from "./helpers/fake-prisma";
 import { createSqliteKysely } from "./helpers/sqlite-kysely";
 import { typeCheckPanel } from "./helpers/type-check";
 
@@ -319,55 +320,6 @@ describe("pure SQL on SQLite (REST and tRPC)", () => {
   });
 });
 
-/**
- * Just enough of a PrismaClient for the duplication workflow: delegates over in-memory tables with
- * uuid() keys, @unique enforcement (P2002), and interactive transactions that roll back on error.
- */
-function fakePrisma(uniques: Record<string, string[]> = {}) {
-  const tables: Record<string, any[]> = { product: [], user: [], category: [], acarajeDuplication: [] };
-  let nextId = 1;
-  const hooks: { beforeCreate?: (delegate: string, data: any) => void } = {};
-  const transactions: any[] = [];
-
-  const matches = (row: any, where: any) => Object.entries(where).every(([k, v]) => row[k] === v);
-  const delegate = (name: string, db: () => Record<string, any[]>) => ({
-    findUnique: async ({ where }: any) => db()[name].find((r) => matches(r, where)) ?? null,
-    findFirst: async ({ where }: any) => db()[name].find((r) => matches(r, where)) ?? null,
-    create: async ({ data }: any) => {
-      hooks.beforeCreate?.(name, data);
-      const record = name === "acarajeDuplication" ? { createdAt: new Date(), ...data } : { id: `id-${nextId++}`, createdAt: new Date(), ...data };
-      for (const key of [...(uniques[name] ?? []), ...(name === "acarajeDuplication" ? ["confirmation"] : [])]) {
-        // Like a unique index, this sees the transaction's own rows and rows other requests committed.
-        if ([...db()[name], ...tables[name]].some((r) => r[key] === record[key])) {
-          throw Object.assign(new Error("Unique constraint failed"), { code: "P2002", meta: { target: [key] } });
-        }
-      }
-      db()[name].push(record);
-      return record;
-    },
-  });
-
-  const client: any = {
-    tables: () => tables,
-    hooks,
-    transactions,
-    $transaction: async (work: (tx: any) => Promise<any>, options: any) => {
-      transactions.push(options);
-      // Writes go to a working copy that only replaces the committed tables if the work succeeds.
-      const working = JSON.parse(JSON.stringify(tables));
-      const tx: any = {};
-      for (const name of Object.keys(tables)) tx[name] = delegate(name, () => working);
-      const result = await work(tx);
-      for (const name of Object.keys(tables)) {
-        tables[name] = [...tables[name], ...working[name].filter((r: any) => !tables[name].some((c: any) => JSON.stringify(c) === JSON.stringify(r)))];
-      }
-      return result;
-    },
-  };
-  for (const name of Object.keys(tables)) client[name] = delegate(name, () => tables);
-  return client;
-}
-
 describe("Prisma (REST and tRPC)", () => {
   const schema = parsePrisma(sampleSchema("prisma") + PRISMA_LEDGER);
   const restDir = tmpDir("prisma-rest");
@@ -377,7 +329,7 @@ describe("Prisma (REST and tRPC)", () => {
   const { recordVersion } = loadGeneratedModule(restDir, "lib/crud/duplication.ts");
 
   function setup() {
-    const prisma = fakePrisma({ user: ["email"] });
+    const prisma = fakePrisma(["product", "user", "category", "acarajeDuplication"], { user: ["email"] });
     prisma.tables().user.push({ id: "u1", email: "ana@x.io", name: "Ana", role: "SELLER" });
     prisma.tables().category.push({ id: "c1", name: "Lighting" });
     const source = { id: "p1", name: "Lamp", price: "19.90", stock: 4, status: "PUBLISHED", sellerId: "u1", categoryId: "c1", createdAt: "2026-01-01T00:00:00.000Z" };
