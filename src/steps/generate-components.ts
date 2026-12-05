@@ -69,6 +69,7 @@ import writeSkeletonComponent from '../../templates/components/ui/skeleton'
 import writeSonnerComponent from '../../templates/components/ui/sonner'
 import writeTableComponent from '../../templates/components/ui/table'
 import writeTabsComponent from '../../templates/components/ui/tabs'
+import writeTooltipComponent from '../../templates/components/ui/tooltip'
 
 // Relative output path (under components/) -> the write function producing that file's content.
 // Mirrors templates/components/ 1:1, dropping the "templates/" prefix.
@@ -134,6 +135,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'ui/sonner.tsx': writeSonnerComponent,
   'ui/table.tsx': writeTableComponent,
   'ui/tabs.tsx': writeTabsComponent,
+  'ui/tooltip.tsx': writeTooltipComponent,
 }
 
 // Same output path and export name (QueryProvider) in both flavors, so app/layout.tsx is shared.

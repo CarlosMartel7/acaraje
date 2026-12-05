@@ -48,6 +48,7 @@ const COMPONENT_PATHS = [
   "ui/sonner.tsx",
   "ui/table.tsx",
   "ui/tabs.tsx",
+  "ui/tooltip.tsx",
 ];
 
 function componentPath(outDir: string, relative: string) {
@@ -161,6 +162,8 @@ test("ui components import their real dependencies (radix, cva, cn)", () => {
   expect(files["ui/button.tsx"]).toMatch(/from "@radix-ui\/react-slot"/);
   expect(files["ui/button.tsx"]).toMatch(/from "class-variance-authority"/);
   expect(files["ui/tabs.tsx"]).toMatch(/from "@radix-ui\/react-tabs"/);
+  expect(files["ui/tooltip.tsx"]).toMatch(/from "@radix-ui\/react-tooltip"/);
+  expect(files["ui/tooltip.tsx"]).toMatch(/^"use client";\nimport /);
 });
 
 test("query-provider.tsx wires up TanStack Query's client provider", () => {
