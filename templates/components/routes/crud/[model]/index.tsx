@@ -2,6 +2,7 @@ import { code, imp } from "ts-poet";
 
 const useEffect = imp("useEffect@react")
 const useMemo = imp("useMemo@react")
+const useState = imp("useState@react")
 const useRouter = imp("useRouter@next/navigation")
 const Link = imp("Link=next/link")
 const Plus = imp("Plus@lucide-react")
@@ -14,6 +15,7 @@ const AlertCircle = imp("AlertCircle@lucide-react")
 const Loader2 = imp("Loader2@lucide-react")
 const RefreshCw = imp("RefreshCw@lucide-react")
 const Copy = imp("Copy@lucide-react")
+const Download = imp("Download@lucide-react")
 const toast = imp("toast@sonner")
 const ColumnDef = imp("t:ColumnDef@@tanstack/react-table")
 const RowSelectionState = imp("t:RowSelectionState@@tanstack/react-table")
@@ -38,6 +40,7 @@ const CrudListBodySkeleton = imp("CrudListBodySkeleton@@/components/routes/skele
 const DeleteModal = imp("DeleteModal=./delete-modal")
 const CRUD_DELETE_ALL_SENTINEL = imp("CRUD_DELETE_ALL_SENTINEL@./delete-modal")
 const FilterBar = imp("FilterBar@./filter-bar")
+const ExportDialog = imp("ExportDialog=./export-dialog")
 const AcarajeCalls_crud = imp("AcarajeCalls_crud=./[[api-calls]]")
 
 export const writeCrudListContent = () => code`
@@ -107,6 +110,7 @@ export default function CrudListContent() {
   } = ${AcarajeCalls_crud}();
 
   const router = ${useRouter}();
+  const [exportOpen, setExportOpen] = ${useState}(false);
 
   ${useEffect}(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 300);
@@ -226,6 +230,14 @@ export default function CrudListContent() {
 
   return (
     <div className="p-8 space-y-6 animate-in">
+      {exportOpen && (
+        <${ExportDialog}
+          model={model}
+          list={{ filters, search: debouncedSearch, sortField, sortOrder }}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
+
       {deleteIds.length > 0 && (
         <${DeleteModal}
           ids={deleteIds}
@@ -270,6 +282,10 @@ export default function CrudListContent() {
             </${Button}>
             <${Button} variant="outline" size="icon" onClick={fetchData}>
               <${RefreshCw} className="w-4 h-4" />
+            </${Button}>
+            <${Button} variant="outline" onClick={() => setExportOpen(true)}>
+              <${Download} className="w-3.5 h-3.5" />
+              Export
             </${Button}>
             <${Button} variant="outline" asChild>
               <${Link} href={${acarajePath}(\`/crud/\${model}/new\`)} className="flex items-center gap-2">
