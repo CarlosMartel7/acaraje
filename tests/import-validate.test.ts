@@ -231,7 +231,7 @@ const prismaClient = {
 scenarios("Prisma", () => ({
   appDir: prismaApp,
   schema: prismaSchema,
-  stubs: { "@/lib/prisma": { prisma: prismaClient } },
+  stubs: { "@/lib/prisma": { prisma: prismaClient }, "@prisma/client": { Prisma: { DbNull: Symbol("DbNull") } } },
   ids: { ada: U_ADA, books: C_BOOKS, product: P_LAMP, missingCategory: "99999999-9999-4999-8999-999999999999" },
 }));
 
@@ -239,7 +239,7 @@ test("Prisma: a String foreign key to a uuid() key refuses an abbreviated UUID b
   const validate = validator({
     appDir: prismaApp,
     schema: prismaSchema,
-    stubs: { "@/lib/prisma": { prisma: prismaClient } },
+    stubs: { "@/lib/prisma": { prisma: prismaClient }, "@prisma/client": { Prisma: { DbNull: Symbol("DbNull") } } },
     ids: {} as any,
   });
   const result = await validate("Product", "p.csv", "name,price,sellerId,categoryId\nLamp,1,1111,3333\n");

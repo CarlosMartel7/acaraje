@@ -14,6 +14,7 @@ const checkMappings = imp("checkMappings@@/lib/import/mapping");
 const ImportSuggestion = imp("t:ImportSuggestion@@/lib/import/mapping");
 const validateImport = imp("validateImport@@/lib/import/validate");
 const importReader = imp("importReader@@/lib/import/store");
+const validationSummary = imp("validationSummary@@/lib/import/commit");
 
 /**
  * app/api/import/[model]/preview/route.ts: reads an uploaded file and shows what importing it
@@ -74,12 +75,7 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
       skipped: config.skipped,
       limits,
       // The rows' values stay on the server: confirming re-reads and re-validates the file.
-      validation: {
-        validCount: validation.valid.length,
-        rejectedCount: validation.rejected.length,
-        rejected: validation.rejected,
-        missingRequired: validation.missingRequired,
-      },
+      validation: ${validationSummary}(validation),
     });
   } catch (err: any) {
     const known = ${importErrorStatus}(err);

@@ -86,6 +86,11 @@ export function importLedgerReady(): boolean {
   return typeof ledgerOf(${prisma})?.findUnique === "function";
 }
 
+/** The model to add to schema.prisma before the first import, or null once Prisma Client has it. */
+export function importLedgerSetup(): string | null {
+  return importLedgerReady() ? null : IMPORT_LEDGER_SETUP;
+}
+
 /** A committed import, by request id. */
 export async function findImportBatch<T>(requestId: string): Promise<{ model: string; outcome: T } | null> {
   if (!importLedgerReady()) throw new ImportLedgerMissingError();
@@ -135,6 +140,11 @@ const LEDGER_TABLE = ${JSON.stringify(IMPORT_LEDGER_TABLE)};
 
 /** The client a batch writes through: the Kysely transaction of the import. */
 export type ImportTransaction = ${Transaction}<any>;
+
+/** Pure-SQL panels need no setup: the ledger table is created on first use. */
+export function importLedgerSetup(): string | null {
+  return null;
+}
 
 let ledgerReady: Promise<void> | null = null;
 

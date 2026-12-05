@@ -4,8 +4,13 @@ import { DbProvider } from "../../config/docker-compose.yml";
 const prisma = imp("prisma@@/lib/prisma");
 const db = imp("db@@/lib/db");
 const ImportValueKind = imp("t:ImportValueKind@@/lib/import/metadata");
+const ImportField = imp("t:ImportField@@/lib/import/metadata");
+const ValidRow = imp("t:ValidRow@@/lib/import/validate");
+const ImportTransaction = imp("t:ImportTransaction@@/lib/import/ledger");
+const PrismaNamespace = imp("Prisma@@prisma/client");
 
-// What both flavors share: the reader interface validation runs against.
+// What both flavors share: the reader interface validation runs against, and the error a failed
+// write is reported with.
 const shared = code`
 /** A column an import matches records on, with the kind its values are read as. */
 export interface MatchColumn {
@@ -30,12 +35,36 @@ function chunks<T>(items: T[]): T[][] {
   for (let i = 0; i < items.length; i += CHUNK) out.push(items.slice(i, i + CHUNK));
   return out;
 }
+
+/** A row the database refused while the batch was being written; the whole batch rolls back. */
+export class ImportWriteError extends Error {
+  constructor(
+    public row: number,
+    public reason: string,
+  ) {
+    super(reason);
+    this.name = "ImportWriteError";
+  }
+}
+
+/** The useful part of a driver or Prisma error: its last non-empty line, without Prisma's preamble. */
+function conciseReason(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err);
+  const lines = text.split("\\n").map((l) => l.trim()).filter(Boolean);
+  return lines[lines.length - 1] ?? "the database refused the record";
+}
+
+/** The kind of each writable column, by name. */
+function kindsOf(fields: ${ImportField}[]): Map<string, ${ImportValueKind}> {
+  return new Map(fields.map((f) => [f.name, f.kind]));
+}
 `;
 
 /**
  * "@/lib/import/store": Data Import's access to the project's records, for the client the project
  * uses — like lib/model-store.ts, addressed by schema model name. Validation reads through
- * \`importReader\` and never writes.
+ * \`importReader\` and never writes; a confirmed import writes through \`createImportRecords\`,
+ * inside the transaction lib/import/ledger.ts opens.
  */
 export const writeImportStore = (orm: "prisma" | "pure-sql", dbProvider: DbProvider | string) => {
   if (orm === "prisma") {
@@ -49,9 +78,33 @@ function delegateFor(client: unknown, model: string): any {
   return delegate;
 }
 
-/** Prisma takes BigInt columns as bigint; every other imported value as validation leaves it. */
+/**
+ * Prisma takes BigInt columns as bigint, and a null Json column as Prisma.DbNull (a plain null is
+ * refused there); every other imported value as validation leaves it (dates as ISO text, Decimals
+ * as text).
+ */
 function toPrismaValue(kind: ${ImportValueKind}, value: unknown): unknown {
-  return kind === "bigint" && value !== null ? BigInt(value as string) : value;
+  if (kind === "bigint" && value !== null) return BigInt(value as string);
+  if (kind === "json" && value === null) return ${PrismaNamespace}.DbNull;
+  return value;
+}
+
+/**
+ * Creates each valid row with the model delegate's create(), the same call the panel's create
+ * route makes, so Prisma fills defaults and generated keys as it always does.
+ */
+export async function createImportRecords(tx: ${ImportTransaction}, model: string, fields: ${ImportField}[], rows: ${ValidRow}[]): Promise<number> {
+  const delegate = delegateFor(tx, model);
+  const kinds = kindsOf(fields);
+  for (const row of rows) {
+    const data = Object.fromEntries(Object.entries(row.data).map(([name, value]) => [name, toPrismaValue(kinds.get(name)!, value)]));
+    try {
+      await delegate.create({ data });
+    } catch (err) {
+      throw new ImportWriteError(row.number, conciseReason(err));
+    }
+  }
+  return rows.length;
 }
 
 export const importReader: ImportReader = {
@@ -72,17 +125,21 @@ export const importReader: ImportReader = {
 `;
   }
 
-  // better-sqlite3 can only bind numbers, strings, bigints, buffers and null, and SQLite stores
-  // booleans as 1/0 (see lib/model-store.ts). pg and mysql2 bind booleans natively.
-  const toDriverValue =
+  // Every driver gets JSON values as JSON text (pg would send an array as a Postgres array, and
+  // neither better-sqlite3 nor mysql2 binds objects). better-sqlite3 can only bind numbers,
+  // strings, bigints, buffers and null, so SQLite gets booleans as 1/0 (see lib/model-store.ts);
+  // MySQL's DATETIME wants "YYYY-MM-DD HH:MM:SS", in UTC like every imported date.
+  const providerRule =
     dbProvider === "sqlite"
-      ? code`
+      ? code`if (kind === "boolean" && typeof value === "boolean") return value ? 1 : 0;`
+      : dbProvider === "mysql"
+        ? code`if (kind === "datetime" && typeof value === "string") return value.replace("T", " ").replace(/Z$/, "");`
+        : code``;
+  const toDriverValue = code`
 function toDriverValue(kind: ${ImportValueKind}, value: unknown): unknown {
-  if (kind === "boolean" && typeof value === "boolean") return value ? 1 : 0;
-  return value;
-}`
-      : code`
-function toDriverValue(_kind: ${ImportValueKind}, value: unknown): unknown {
+  if (value === null) return null;
+  if (kind === "json") return JSON.stringify(value);
+  ${providerRule}
   return value;
 }`;
 
@@ -110,6 +167,23 @@ export const importReader: ImportReader = {
     return found;
   },
 };
+
+/**
+ * Inserts each valid row into the model's table, like the panel's create route (a plain insert, so
+ * the database fills defaults and generated keys; no RETURNING, which MySQL lacks).
+ */
+export async function createImportRecords(trx: ${ImportTransaction}, model: string, fields: ${ImportField}[], rows: ${ValidRow}[]): Promise<number> {
+  const kinds = kindsOf(fields);
+  for (const row of rows) {
+    const values = Object.fromEntries(Object.entries(row.data).map(([name, value]) => [name, toDriverValue(kinds.get(name)!, value)]));
+    try {
+      await trx.insertInto(model).values(values).execute();
+    } catch (err) {
+      throw new ImportWriteError(row.number, conciseReason(err));
+    }
+  }
+  return rows.length;
+}
 `;
 };
 

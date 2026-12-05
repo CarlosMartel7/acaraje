@@ -31,6 +31,7 @@ function loadRoute(authenticated = true) {
     "@/lib/parsed-schema": { parsedSchema: schema },
     // No existing records: every delegate's lookup comes back empty.
     "@/lib/prisma": { prisma: new Proxy({}, { get: () => ({ findMany: async () => [] }) }) },
+    "@prisma/client": { Prisma: { DbNull: Symbol("DbNull") } },
     "@/lib/auth/require-auth": {
       requireAuthResponse: async () => (authenticated ? { session: { username: "admin" } } : { error: unauthorized }),
     },

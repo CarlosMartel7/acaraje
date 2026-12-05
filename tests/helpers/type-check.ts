@@ -35,6 +35,8 @@ export declare class NextResponse extends Response {
   // generated Prisma client. Prisma's delegates are reached by model name, hence the index type.
   fs.writeFileSync(path.join(stubs, "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
   fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: Record<string, any>;\n`);
+  // The generated Prisma Client's namespace, for the sentinels Data Import writes (Prisma.DbNull).
+  fs.writeFileSync(path.join(stubs, "prisma-client.d.ts"), `export declare const Prisma: { DbNull: unknown; JsonNull: unknown };\n`);
   fs.writeFileSync(
     path.join(stubs, "trpc-server.d.ts"),
     `export declare class TRPCError extends Error {
@@ -94,6 +96,7 @@ export declare function internalError(err: unknown, fallback: string): never;
           "@/lib/db": ["./db.d.ts"],
           "@/lib/prisma": ["./prisma.d.ts"],
           "@/lib/auth/require-auth": ["./require-auth.d.ts"],
+          "@prisma/client": ["./prisma-client.d.ts"],
           "@/server/trpc/init": ["./trpc-init.d.ts"],
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
