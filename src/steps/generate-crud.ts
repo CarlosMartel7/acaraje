@@ -20,6 +20,7 @@ import writeKyselyExportRows from '../../templates/lib/export/kysely-rows'
 import writeExportValues from '../../templates/lib/export/values'
 import writeExportCsv from '../../templates/lib/export/csv'
 import writeExportJson from '../../templates/lib/export/json'
+import writeExportXlsx from '../../templates/lib/export/xlsx'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -62,6 +63,7 @@ export function generateCRUD(
   fs.writeFileSync(path.join(libExportDir, "values.ts"), writeExportValues().toString())
   fs.writeFileSync(path.join(libExportDir, "csv.ts"), writeExportCsv().toString())
   fs.writeFileSync(path.join(libExportDir, "json.ts"), writeExportJson().toString())
+  fs.writeFileSync(path.join(libExportDir, "xlsx.ts"), writeExportXlsx().toString())
   // Also needed by the seed route ("@/lib/enum-values") — written here since generate-crud
   // always runs and always writes lib/ unconditionally, giving it one source of truth.
   fs.writeFileSync(path.join(libDir, "enum-values.ts"), writeEnumValues().toString())
