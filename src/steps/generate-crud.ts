@@ -12,6 +12,8 @@ import writePrismaFilters from '../../templates/lib/crud/prisma-filters'
 import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
 import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
+import writeExportColumns from '../../templates/lib/export/columns'
+import writeExportSchema from '../../templates/lib/export/export-schema'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -44,6 +46,12 @@ export function generateCRUD(
   // Derived from lib/parsed-schema.ts, which generate-seeder writes alongside on init and update.
   fs.writeFileSync(path.join(libCrudDir, "filter-schema.ts"), writeFilterSchema().toString())
   fs.writeFileSync(path.join(libCrudDir, "build-form-schema.ts"), writeBuildFormSchema().toString())
+  // Data export: which columns each model exports, derived from lib/parsed-schema.ts like the
+  // filter schema, so `acaraje update schema` keeps them in step with the schema.
+  const libExportDir = path.join(libDir, "export")
+  fs.mkdirSync(libExportDir, { recursive: true })
+  fs.writeFileSync(path.join(libExportDir, "columns.ts"), writeExportColumns().toString())
+  fs.writeFileSync(path.join(libExportDir, "export-schema.ts"), writeExportSchema().toString())
   // Also needed by the seed route ("@/lib/enum-values") — written here since generate-crud
   // always runs and always writes lib/ unconditionally, giving it one source of truth.
   fs.writeFileSync(path.join(libDir, "enum-values.ts"), writeEnumValues().toString())
