@@ -1,0 +1,73 @@
+import { code, imp } from "ts-poet";
+
+const Kysely = imp("t:Kysely@kysely");
+const buildKyselyWhere = imp("buildKyselyWhere@@/lib/crud/kysely-filters");
+const applyKyselyOrder = imp("applyKyselyOrder@@/lib/crud/kysely-filters");
+const SqlDialect = imp("t:SqlDialect@@/lib/crud/kysely-filters");
+const FieldKindMap = imp("t:FieldKindMap@@/lib/crud/resolve-filters");
+const ResolvedExport = imp("t:ResolvedExport@@/lib/export/request");
+const ExportSelection = imp("t:ExportSelection@@/lib/export/request");
+const rowLimitError = imp("rowLimitError@@/lib/export/request");
+
+// Written to lib/export/kysely-rows.ts for orm "pure-sql": counts and selects an export's rows
+// through the shared Kysely filter adapter, so they are exactly the rows the list endpoint pages
+// through. In pure-SQL panels a model's name is its table's name.
+const writeKyselyExportRows = () => code`
+export interface KyselyExportTarget {
+  db: ${Kysely}<any>;
+  dialect: ${SqlDialect};
+  /** The model's filterable fields, which the order needs to compare values by kind. */
+  fieldKinds: ${FieldKindMap};
+}
+
+function whereOf(request: ${ResolvedExport}, dialect: ${SqlDialect}) {
+  return (eb: any) =>
+    ${buildKyselyWhere}(eb, {
+      table: request.model,
+      filter: request.filter,
+      search: request.search,
+      searchFields: request.searchFields,
+      dialect,
+    });
+}
+
+/** How many rows match the export's filters and search. */
+export async function countKyselyExportRows(target: KyselyExportTarget, request: ${ResolvedExport}): Promise<number> {
+  const result = await target.db
+    .selectFrom(request.model)
+    .select((eb) => eb.fn.countAll<number | string | bigint>().as("count"))
+    .where(whereOf(request, target.dialect))
+    .executeTakeFirst();
+  return Number(result?.count ?? 0);
+}
+
+/**
+ * Every matching row, in the list's order, holding only the requested columns. Refused when more
+ * than 'limit' rows match: counted first so nothing is read, and checked again on the rows read
+ * (one past the limit) in case rows were added in between. Never truncates.
+ */
+export async function selectKyselyExportRows(
+  target: KyselyExportTarget,
+  request: ${ResolvedExport},
+  options: { limit: number },
+): Promise<${ExportSelection}> {
+  const matching = await countKyselyExportRows(target, request);
+  if (matching > options.limit) throw ${rowLimitError}(matching, options.limit);
+
+  const query = ${applyKyselyOrder}(
+    target.db
+      .selectFrom(request.model)
+      .select(request.columns.map((column) => column.key))
+      .where(whereOf(request, target.dialect)),
+    request.orderBy,
+    target.fieldKinds,
+    target.dialect,
+  ).limit(options.limit + 1);
+  const rows = (await query.execute()) as Record<string, unknown>[];
+  if (rows.length > options.limit) throw ${rowLimitError}(rows.length, options.limit);
+
+  return { columns: request.columns, rows };
+}
+`;
+
+export default writeKyselyExportRows;

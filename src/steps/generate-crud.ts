@@ -14,6 +14,9 @@ import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
+import writeExportRequest from '../../templates/lib/export/request'
+import writePrismaExportRows from '../../templates/lib/export/prisma-rows'
+import writeKyselyExportRows from '../../templates/lib/export/kysely-rows'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -52,6 +55,7 @@ export function generateCRUD(
   fs.mkdirSync(libExportDir, { recursive: true })
   fs.writeFileSync(path.join(libExportDir, "columns.ts"), writeExportColumns().toString())
   fs.writeFileSync(path.join(libExportDir, "export-schema.ts"), writeExportSchema().toString())
+  fs.writeFileSync(path.join(libExportDir, "request.ts"), writeExportRequest().toString())
   // Also needed by the seed route ("@/lib/enum-values") — written here since generate-crud
   // always runs and always writes lib/ unconditionally, giving it one source of truth.
   fs.writeFileSync(path.join(libDir, "enum-values.ts"), writeEnumValues().toString())
@@ -64,6 +68,7 @@ export function generateCRUD(
   if (orm === "prisma") {
     fs.writeFileSync(path.join(libDir, "prisma.ts"), writePrisma().toString())
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
+    fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
     // sql-parser.ts only ever sets datasource.provider to one of postgresql/mysql/sqlite
@@ -71,6 +76,7 @@ export function generateCRUD(
     const dbProvider = schema.datasource!.provider as "postgresql" | "mysql" | "sqlite"
     fs.writeFileSync(path.join(libDir, "db.ts"), writeDbClient(dbProvider).toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
+    fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
 
