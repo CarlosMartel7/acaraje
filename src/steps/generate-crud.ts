@@ -16,6 +16,8 @@ import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
 import writeEnumValues from '../../templates/lib/enum-values'
+import writeImportMetadata from '../../templates/lib/import/metadata'
+import writeImportSchema from '../../templates/lib/import/import-schema'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
 import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
@@ -66,6 +68,8 @@ export function generateCRUD(
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
 
+  generateImportLib(libDir)
+
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)
     return
@@ -89,6 +93,15 @@ export function generateCRUD(
     fs.writeFileSync(path.join(idDir, "route.ts"), idCode.toString())
     fs.writeFileSync(path.join(optionsDir, "route.ts"), optionsCode.toString())
   }
+}
+
+// Data Import's server code, under lib/import/: the per-model import metadata, derived from
+// lib/parsed-schema.ts like lib/crud/filter-schema.ts.
+function generateImportLib(libDir: string) {
+  const importDir = path.join(libDir, "import")
+  fs.mkdirSync(importDir, { recursive: true })
+  fs.writeFileSync(path.join(importDir, "metadata.ts"), writeImportMetadata().toString())
+  fs.writeFileSync(path.join(importDir, "import-schema.ts"), writeImportSchema().toString())
 }
 
 // One crud router (server/trpc/routers/crud/index.ts) dispatching on input.model to per-model
