@@ -21,6 +21,7 @@ import writeExportValues from '../../templates/lib/export/values'
 import writeExportCsv from '../../templates/lib/export/csv'
 import writeExportJson from '../../templates/lib/export/json'
 import writeExportXlsx from '../../templates/lib/export/xlsx'
+import writeExportRoute from '../../templates/api/export/[model]/route'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -87,6 +88,15 @@ export function generateCRUD(
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
+
+  // The export download is a plain HTTP route in both API layers (a file isn't a tRPC response).
+  // One route serves every model, so update-schema never adds or removes it per model.
+  const exportRouteDir = path.join(baseDir, "app", "api", "export", "[model]")
+  fs.mkdirSync(exportRouteDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(exportRouteDir, "route.ts"),
+    writeExportRoute(orm, schema.datasource?.provider ?? "postgresql").toString(),
+  )
 
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)
