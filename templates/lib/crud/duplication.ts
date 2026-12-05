@@ -59,9 +59,9 @@ export interface DuplicationColumn {
   needsValue: boolean;
   /** No two records may share a value: a single primary key or an individually unique column. */
   unique: boolean;
-  /** Set for a foreign-key column: the model it references (when known) and whether the link is
-   *  exclusive (a unique FK, i.e. one-to-one), in which case it stays with the source. */
-  reference?: { target?: string; exclusive: boolean };
+  /** Set for a foreign-key column: the model and column it references (when known) and whether
+   *  the link is exclusive (a unique FK, i.e. one-to-one), in which case it stays with the source. */
+  reference?: { target?: string; targetColumn?: string; exclusive: boolean };
 }
 
 export interface DuplicationPlan {
@@ -177,16 +177,21 @@ export function planDuplication(schema: DuplicationSchemaLike, modelName: string
   const compositeKeyColumns = new Set(keyFields.length > 1 ? keyColumns : []);
   const singleIntegerKey = keyFields.length === 1;
 
-  // FK column -> referenced model, from Prisma relation fields and SQL column pairs.
-  const targets = new Map<string, string>();
+  // FK column -> referenced model and column, from Prisma relation fields and SQL column pairs.
+  const targets = new Map<string, { target: string; targetColumn?: string }>();
   for (const field of model.fields) {
     if (field.isRelation && !field.isList && !isSqlForeignKey(field)) {
-      for (const column of field.relationFields ?? []) targets.set(column, field.type);
+      const relation = field.attributes.find((a) => a.startsWith("@relation(")) ?? "";
+      const references = relation.match(/references:\\s*\\[([^\\]]*)\\]/);
+      const referenced = references ? cleanColumnList(references[1]) : [];
+      (field.relationFields ?? []).forEach((column, i) => {
+        targets.set(column, { target: field.type, ...(referenced[i] ? { targetColumn: referenced[i] } : {}) });
+      });
     }
   }
   for (const rel of schema.relations ?? []) {
     if (rel.from !== model.name) continue;
-    for (const pair of rel.columnPairs ?? []) targets.set(pair.from, rel.to);
+    for (const pair of rel.columnPairs ?? []) targets.set(pair.from, { target: rel.to, targetColumn: pair.to });
   }
 
   const columns = new Map<string, DuplicationColumn>();
@@ -214,7 +219,7 @@ export function planDuplication(schema: DuplicationSchemaLike, modelName: string
       ...(omitReason ? { omitReason } : {}),
       needsValue: field.isRequired && !field.hasDefault && !generated,
       unique: unique || (field.isId && !compositeKeyColumns.has(field.name)),
-      ...(target !== undefined || isSqlForeignKey(field) ? { reference: { ...(target ? { target } : {}), exclusive: unique } } : {}),
+      ...(target !== undefined || isSqlForeignKey(field) ? { reference: { ...(target ?? {}), exclusive: unique } } : {}),
     });
   }
 

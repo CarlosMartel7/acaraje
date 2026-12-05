@@ -292,6 +292,93 @@ npm run dev
 
 Visit `http://localhost:3000/login` and log in with the username/password you chose.
 
+## Record duplication
+
+A record can be duplicated into a batch of 1 to 100 copies, through `POST /api/crud/<Model>/<id>`
+(REST) or the `crud.duplicate` procedure (tRPC). The copies either start from the source's values
+or, with Edit before, from one set of values applied to every copy. A batch is created in one
+transaction, so it's all or nothing, and the source record is never changed.
+
+What a copy carries over:
+
+- Ordinary values and references to other records are copied. That includes file URLs and storage
+  keys, which stay shared: record changes never delete stored files. References are checked
+  before anything is written.
+- Primary keys, generated values (timestamps, `uuid()`/`cuid()`, sequences), audit fields
+  (`createdBy`, `deletedAt`, ...), credentials (passwords, hashes, tokens, secrets) and
+  individually unique values are left to the normal create flow, which generates them per copy.
+- Collections, many-to-many links and exclusive one-to-one links stay with the source.
+- A copy can't repeat the source on every column of a multi-column unique constraint, and more
+  than one copy can't share a value entered for a unique column.
+
+If the source record changed since the duplication started, it stops and asks to start again
+from the updated row.
+
+### The duplication table
+
+Each confirmed batch is recorded under its confirmation id in an `AcarajeDuplications` table, in
+the same transaction as the copies. If the response is lost and the confirmation is sent again,
+the panel returns the original outcome instead of creating the batch twice. Add the table to
+your schema and apply the migration. Then run `npx acaraje update-schema`, or generate the panel
+after the table exists. Until then, duplication explains how to set it up and creates nothing.
+Its columns must keep these names.
+
+Prisma (on MySQL, write `outcome String @db.Text`):
+
+```prisma
+model AcarajeDuplication {
+  confirmation String   @id
+  model        String
+  sourceId     String
+  outcome      String
+  createdAt    DateTime @default(now())
+
+  @@map("AcarajeDuplications")
+}
+```
+
+PostgreSQL:
+
+```sql
+CREATE TABLE "AcarajeDuplications" (
+  "confirmation" TEXT PRIMARY KEY,
+  "model" TEXT NOT NULL,
+  "sourceId" TEXT NOT NULL,
+  "outcome" TEXT NOT NULL,
+  "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+MySQL:
+
+```sql
+CREATE TABLE `AcarajeDuplications` (
+  `confirmation` VARCHAR(100) NOT NULL PRIMARY KEY,
+  `model` VARCHAR(255) NOT NULL,
+  `sourceId` VARCHAR(255) NOT NULL,
+  `outcome` TEXT NOT NULL,
+  `createdAt` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+) ENGINE=InnoDB;
+```
+
+SQLite:
+
+```sql
+CREATE TABLE "AcarajeDuplications" (
+  "confirmation" TEXT PRIMARY KEY,
+  "model" TEXT NOT NULL,
+  "sourceId" TEXT NOT NULL,
+  "outcome" TEXT NOT NULL,
+  "createdAt" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+A row only matters while a retry of that confirmation can still arrive. You own retention, so
+rows older than a day can be deleted at any time. The table shows up in the panel like any other,
+but it can't be duplicated. A route protected in `acaraje-design.json` keeps its code, so a model
+whose `[id]` route (REST) or handlers (tRPC) are protected doesn't get duplication until you
+adopt the regenerated code.
+
 ## Dashboard Technologies
 
 The generated admin panel is a standalone app — none of this is a dependency of the CLI itself:

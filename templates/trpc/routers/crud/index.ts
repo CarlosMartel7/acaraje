@@ -106,6 +106,29 @@ export const crudRouter = ${router}({
   deleteAll: ${protectedProcedure}
     .input(modelInput)
     .mutation(({ input }) => handlersFor(input.model).deleteAll()),
+
+  /** One confirmed batch of copies of a record (see lib/crud/duplicate-records.ts). */
+  duplicate: ${protectedProcedure}
+    .input(
+      modelInput.extend({
+        id: ${z}.string(),
+        confirmation: ${z}.string(),
+        copies: ${z}.number(),
+        sourceVersion: ${z}.string(),
+        values: ${z}.record(${z}.string(), ${z}.unknown()).optional(),
+      }),
+    )
+    .mutation(({ input }) => {
+      const { model, id, ...request } = input;
+      const handlers = handlersFor(model);
+      if (!handlers.duplicate) {
+        throw new ${TRPCError}({
+          code: "PRECONDITION_FAILED",
+          message: \`Duplication isn't available for \${model}: its protected handlers predate duplication\`,
+        });
+      }
+      return handlers.duplicate(id, request);
+    }),
 });
 `
 }

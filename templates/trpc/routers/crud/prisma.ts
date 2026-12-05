@@ -8,6 +8,8 @@ const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
 const resolveListQuery = imp("resolveListQuery@@/lib/crud/resolve-filters");
 const buildPrismaListArgs = imp("buildPrismaListArgs@@/lib/crud/prisma-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
+const duplicatePrismaRecord = imp("duplicatePrismaRecord@@/lib/crud/prisma-duplication");
+const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -19,6 +21,7 @@ export function writePrismaCrudHandlers(
   schema: PrismaSchema.ParsedSchema,
   model: PrismaSchema.PrismaModel,
   caseInsensitive: boolean,
+  ledger: { model: string; delegate: string } | null = null,
 ) {
   const modelVar = model.name.charAt(0).toLowerCase() + model.name.slice(1);
   const delegate = code`${prismaClient}.${modelVar}`;
@@ -117,6 +120,21 @@ export const handlers: ${CrudHandlers} = {
       return { success: true, deleted: result.count };
     } catch (err) {
       ${internalError}(err, "Failed to delete records");
+    }
+  },
+
+  async duplicate(id, request) {
+    try {
+      return await ${duplicatePrismaRecord}(${prismaClient}, {
+        model: MODEL,
+        delegate: ${JSON.stringify(modelVar)},
+        sourceId: id,
+        request,
+        ledger: ${JSON.stringify(ledger)},
+      });
+    } catch (err) {
+      if (err instanceof ${DuplicationError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });
+      ${internalError}(err, "Failed to duplicate record");
     }
   },
 

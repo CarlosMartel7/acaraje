@@ -10,6 +10,8 @@ const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
 const buildKyselyWhere = imp("buildKyselyWhere@@/lib/crud/kysely-filters");
 const applyKyselyOrder = imp("applyKyselyOrder@@/lib/crud/kysely-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
+const duplicateKyselyRecord = imp("duplicateKyselyRecord@@/lib/crud/kysely-duplication");
+const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -20,6 +22,7 @@ export function writeKyselyCrudHandlers(
   model: PrismaSchema.PrismaModel,
   table: string,
   dialect: SqlDialect,
+  ledger: { model: string; table: string } | null = null,
 ) {
   // Raw SQL's `ilike` is only understood by PostgreSQL — MySQL and SQLite fall back to `like`.
   const likeOp = JSON.stringify(dialect === "postgresql" ? "ilike" : "like");
@@ -139,6 +142,21 @@ export const handlers: ${CrudHandlers} = {
       return { success: true, deleted: Number(result.numDeletedRows ?? 0) };
     } catch (err) {
       ${internalError}(err, "Failed to delete records");
+    }
+  },
+
+  async duplicate(id, request) {
+    try {
+      return await ${duplicateKyselyRecord}(${db}, {
+        model: ${tableName},
+        sourceId: id,
+        request,
+        ledger: ${JSON.stringify(ledger)},
+        dialect: ${JSON.stringify(dialect)},
+      });
+    } catch (err) {
+      if (err instanceof ${DuplicationError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });
+      ${internalError}(err, "Failed to duplicate record");
     }
   },
 

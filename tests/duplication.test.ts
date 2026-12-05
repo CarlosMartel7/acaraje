@@ -66,8 +66,8 @@ describe("planDuplication on the sample schemas", () => {
   test("Prisma: list relations are never columns, and FK columns know what they reference", () => {
     const plan = duplication.planDuplication(prismaSample, "Review");
     expect(plan.columns.map((c: any) => c.key)).toEqual(["id", "productId", "authorId", "rating", "comment", "createdAt"]);
-    expect(plan.columns.find((c: any) => c.key === "productId").reference).toEqual({ target: "Product", exclusive: false });
-    expect(plan.columns.find((c: any) => c.key === "authorId").reference).toEqual({ target: "User", exclusive: false });
+    expect(plan.columns.find((c: any) => c.key === "productId").reference).toEqual({ target: "Product", targetColumn: "id", exclusive: false });
+    expect(plan.columns.find((c: any) => c.key === "authorId").reference).toEqual({ target: "User", targetColumn: "id", exclusive: false });
     expect(plan.compositeUniques).toEqual([["productId", "authorId"]]);
   });
 
@@ -85,7 +85,7 @@ describe("planDuplication on the sample schemas", () => {
     });
     const plan = duplication.planDuplication(schema, review);
     expect(plan.compositeUniques).toEqual([["productId", "authorId"]]);
-    expect(plan.columns.find((c: any) => c.key === "productId").reference).toEqual({ target: "Product", exclusive: false });
+    expect(plan.columns.find((c: any) => c.key === "productId").reference).toEqual({ target: "Product", targetColumn: "id", exclusive: false });
   });
 
   test("MySQL: snake_case timestamps and table-level foreign keys", () => {
@@ -103,7 +103,7 @@ describe("planDuplication on the sample schemas", () => {
       copy: true,
       needsValue: true,
       unique: false,
-      reference: { target: "user", exclusive: false },
+      reference: { target: "user", targetColumn: "id", exclusive: false },
     });
   });
 
@@ -168,7 +168,7 @@ model Membership {
     });
     // A key without a default must be supplied, and a unique FK is a one-to-one link.
     expect(summary(schema, "Profile")).toEqual({ id: "primary-key!", accountId: "unique!", bio: "copy" });
-    expect(duplication.planDuplication(schema, "Profile").columns[1].reference).toEqual({ target: "Account", exclusive: true });
+    expect(duplication.planDuplication(schema, "Profile").columns[1].reference).toEqual({ target: "Account", targetColumn: "id", exclusive: true });
     // A composite key is copied and has to be changed, like a composite unique.
     expect(summary(schema, "Membership")).toEqual({ teamId: "copy!", userId: "copy!", role: "copy!" });
     expect(duplication.planDuplication(schema, "Membership").compositeUniques).toEqual([["teamId", "userId"]]);
@@ -214,7 +214,7 @@ CREATE TABLE "Tag" (
     expect(summary(schema, "Tag")).toEqual({ ticketId: "copy!", label: "copy!" });
     const tag = duplication.planDuplication(schema, "Tag");
     expect(tag.compositeUniques).toEqual([["ticketId", "label"]]);
-    expect(tag.columns[0].reference).toEqual({ target: "Ticket", exclusive: false });
+    expect(tag.columns[0].reference).toEqual({ target: "Ticket", targetColumn: "id", exclusive: false });
   });
 
   test("SQLite and MySQL: rowid keys, local-time defaults and UNIQUE KEY constraints", () => {
