@@ -12,11 +12,14 @@ const importErrorStatus = imp("importErrorStatus@@/lib/import/upload");
 const suggestMappings = imp("suggestMappings@@/lib/import/mapping");
 const checkMappings = imp("checkMappings@@/lib/import/mapping");
 const ImportSuggestion = imp("t:ImportSuggestion@@/lib/import/mapping");
+const validateImport = imp("validateImport@@/lib/import/validate");
+const importReader = imp("importReader@@/lib/import/store");
 
 /**
  * app/api/import/[model]/preview/route.ts: reads an uploaded file and shows what importing it
  * would do, writing nothing. Without mappings it suggests them; with the dialog's edited mappings
- * (form field "mappings", JSON) it checks and uses those. A plain HTTP route in both API layers,
+ * (form field "mappings", JSON) it checks and uses those. Every row is then validated with those
+ * mappings (types, required values, relations, unique values), reading existing records only. A plain HTTP route in both API layers,
  * since a file upload isn't a tRPC call, and one route serves every model.
  */
 export const writeImportPreviewRoute = () => code`
@@ -56,6 +59,8 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
       mappings = checked.mappings;
     }
 
+    const validation = await ${validateImport}({ file, mappings, model: name, schema: ${importSchema}, reader: ${importReader} });
+
     return ${NextResponse}.json({
       model: name,
       fileName: upload.fileName,
@@ -68,6 +73,13 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
       fields: config.fields,
       skipped: config.skipped,
       limits,
+      // The rows' values stay on the server: confirming re-reads and re-validates the file.
+      validation: {
+        validCount: validation.valid.length,
+        rejectedCount: validation.rejected.length,
+        rejected: validation.rejected,
+        missingRequired: validation.missingRequired,
+      },
     });
   } catch (err: any) {
     const known = ${importErrorStatus}(err);

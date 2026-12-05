@@ -29,6 +29,8 @@ function loadRoute(authenticated = true) {
   return loadGeneratedModule(appDir, "app/api/import/[model]/preview/route.ts", {
     "next/server": nextServerStub,
     "@/lib/parsed-schema": { parsedSchema: schema },
+    // No existing records: every delegate's lookup comes back empty.
+    "@/lib/prisma": { prisma: new Proxy({}, { get: () => ({ findMany: async () => [] }) }) },
     "@/lib/auth/require-auth": {
       requireAuthResponse: async () => (authenticated ? { session: { username: "admin" } } : { error: unauthorized }),
     },
