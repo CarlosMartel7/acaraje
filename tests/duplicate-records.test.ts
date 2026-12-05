@@ -89,6 +89,22 @@ describe("the duplication ledger", () => {
     expect(findDuplicationLedger(parseSql(sampleSchema("pure-sql") + SQL_LEDGER.replace('"outcome"', '"result"')))).toBeNull();
     expect(findDuplicationLedger(parseSql(sampleSchema("pure-sql") + SQL_LEDGER.replace(" PRIMARY KEY", "")))).toBeNull();
   });
+
+  test("the panel's own check agrees with the generator's, so Duplicate is enabled exactly when it works", () => {
+    const dir = tmpDir("ledger-parity");
+    generateCRUD(parseSql(SQL_SCHEMA), "pure-sql", "rest", dir);
+    const { duplicationLedgerModel } = loadGeneratedModule(dir, "lib/crud/duplication.ts");
+    const schemas = [
+      parsePrisma(sampleSchema("prisma") + PRISMA_LEDGER),
+      parsePrisma(sampleSchema("prisma")),
+      parseSql(sampleSchema("pure-sql") + SQL_LEDGER),
+      parseSql(sampleSchema("pure-sql") + SQL_LEDGER.replace('"outcome"', '"result"')),
+      parseSql(sampleSchema("pure-sql") + SQL_LEDGER.replace(" PRIMARY KEY", "")),
+    ];
+    for (const schema of schemas) {
+      expect(duplicationLedgerModel(schema)).toBe(findDuplicationLedger(schema)?.name ?? null);
+    }
+  });
 });
 
 describe("pure SQL on SQLite (REST and tRPC)", () => {

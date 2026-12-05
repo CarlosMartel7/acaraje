@@ -314,6 +314,16 @@ What a copy carries over:
 If the source record changed since the duplication started, it stops and asks to start again
 from the updated row.
 
+In the panel, each row's actions include Duplicate. It turns the row's actions into an inline
+confirmation: `Duplicate?`, a Copies input, ✓ to create the copies from the source's values, ×
+to cancel, and Edit before. ✓ is disabled while the copies couldn't be created as they are (a
+required unique value, a multi-column unique constraint, or more than one copy); hovering it lists
+the reasons. Edit before opens the create form, prefilled with what a copy would carry over, and
+highlights what has to change; its values apply to every copy. After the batch is created, the
+list refreshes with its filters and sorting unchanged. Confirming twice, or retrying after a lost
+response, never creates the batch twice. Duplicate is disabled, with an explanation, until the
+duplication table below exists.
+
 ### The duplication table
 
 Each confirmed batch is recorded under its confirmation id in an `AcarajeDuplications` table, in

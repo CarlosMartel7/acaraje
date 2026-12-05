@@ -24,6 +24,13 @@ export const writeDynamicForm = () => code`
 /** Radix Select requires non-empty string values; map empty selection to this sentinel. */
 const SELECT_EMPTY = "__acaraje_empty__";
 
+/** A problem with the values as a whole (not one field), shown above the actions and blocking submit. */
+export interface FormIssue {
+  message: string;
+  /** Form keys to highlight. */
+  columns: string[];
+}
+
 interface DynamicFormProps {
   modelName: string;
   fields: Schema.Field[];
@@ -32,6 +39,12 @@ interface DynamicFormProps {
   onSubmit: (data: Record<string, any>) => Promise<void>;
   onCancel: () => void;
   isLoading?: boolean;
+  /** Overrides the submit button's label ("Save Changes" / "Create Record"). */
+  submitLabel?: string;
+  /** Rendered between the fields and the actions, e.g. extra inputs owned by the caller. */
+  extra?: React.ReactNode;
+  /** Re-evaluated on every change, from the values as they would be submitted. */
+  validateValues?: (data: Record<string, any>) => FormIssue[];
 }
 
 function Label({ children, required }: { children: React.ReactNode; required?: boolean }) {
@@ -180,7 +193,18 @@ function RelationField({ field, form }: { field: Schema.Field; form: any }) {
   );
 }
 
-export function DynamicForm({ modelName, fields, enums, initialData, onSubmit, onCancel, isLoading }: DynamicFormProps) {
+export function DynamicForm({
+  modelName,
+  fields,
+  enums,
+  initialData,
+  onSubmit,
+  onCancel,
+  isLoading,
+  submitLabel,
+  extra,
+  validateValues,
+}: DynamicFormProps) {
   const fieldList = ${useMemo}(() => ${editableFields}(fields), [fields]);
   const schema = ${useMemo}(() => ${buildFormSchema}(fields, enums), [fields, enums]);
   const defaultValues = ${useMemo}(() => buildDefaultValues(fields, initialData), [fields, initialData]);
@@ -372,25 +396,53 @@ export function DynamicForm({ modelName, fields, enums, initialData, onSubmit, o
       }}
       className="space-y-4"
     >
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{fieldList.map(renderField)}</div>
-      <div className="flex items-center gap-3 pt-4 border-t border-border/50">
-        <form.Subscribe selector={(state: any) => state.isSubmitting}>
-          {(isSubmitting: boolean) => (
-            <${Button}
-              type="submit"
-              variant="outline"
-              disabled={isLoading || isSubmitting}
-              className="bg-primary/10 border-primary/40 text-primary hover:bg-primary/20"
-            >
-              {(isLoading || isSubmitting) && <${Loader2} className="w-3.5 h-3.5 animate-spin" />}
-              {initialData ? "Save Changes" : "Create Record"}
-            </${Button}>
-          )}
-        </form.Subscribe>
-        <${Button} type="button" variant="ghost" onClick={onCancel}>
-          Cancel
-        </${Button}>
-      </div>
+      <form.Subscribe selector={(state: any) => state.values}>
+        {(values: Record<string, any>) => {
+          const issues = validateValues ? validateValues(${coerceFormValues}(fields, values)) : [];
+          const flagged = new Set(issues.flatMap((issue) => issue.columns));
+          return (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {fieldList.map((field) => (
+                  <div
+                    key={field.name}
+                    data-flagged={flagged.has(${formKey}(field)) || undefined}
+                    className={${cn}(flagged.has(${formKey}(field)) && "rounded-md ring-1 ring-amber-400/70 ring-offset-4 ring-offset-background")}
+                  >
+                    {renderField(field)}
+                  </div>
+                ))}
+              </div>
+              {extra}
+              {issues.length > 0 && (
+                <ul className="space-y-1 rounded border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-xs text-amber-300">
+                  {issues.map((issue) => (
+                    <li key={issue.message}>{issue.message}</li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex items-center gap-3 pt-4 border-t border-border/50">
+                <form.Subscribe selector={(state: any) => state.isSubmitting}>
+                  {(isSubmitting: boolean) => (
+                    <${Button}
+                      type="submit"
+                      variant="outline"
+                      disabled={isLoading || isSubmitting || issues.length > 0}
+                      className="bg-primary/10 border-primary/40 text-primary hover:bg-primary/20"
+                    >
+                      {(isLoading || isSubmitting) && <${Loader2} className="w-3.5 h-3.5 animate-spin" />}
+                      {submitLabel ?? (initialData ? "Save Changes" : "Create Record")}
+                    </${Button}>
+                  )}
+                </form.Subscribe>
+                <${Button} type="button" variant="ghost" onClick={onCancel}>
+                  Cancel
+                </${Button}>
+              </div>
+            </>
+          );
+        }}
+      </form.Subscribe>
     </form>
   );
 }

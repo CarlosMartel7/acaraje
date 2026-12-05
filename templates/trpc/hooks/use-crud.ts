@@ -7,6 +7,7 @@ const useQueryClient = imp("useQueryClient@@tanstack/react-query")
 const useTRPC = imp("useTRPC@@/lib/trpc/client")
 const useTRPCClient = imp("useTRPCClient@@/lib/trpc/client")
 const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters")
+const DuplicateOutcome = imp("t:DuplicateOutcome@@/lib/crud/duplicate-records")
 const CRUD_DELETE_ALL_SENTINEL = imp("CRUD_DELETE_ALL_SENTINEL@@/components/routes/crud/[model]/delete-modal")
 
 // tRPC flavor of templates/query/hooks/use-crud.ts — same exports, same return shapes.
@@ -101,6 +102,28 @@ export function useCrudUpdate(model: string, id: string) {
     onSuccess: (updated) => {
       queryClient.invalidateQueries(modelFilter);
       queryClient.setQueryData(trpc.crud.get.queryKey({ model, id }), updated);
+    },
+  });
+}
+
+/** One confirmed duplication: see lib/crud/duplicate-records.ts. */
+export interface CrudDuplicateInput {
+  id: string;
+  confirmation: string;
+  copies: number;
+  sourceVersion: string;
+  values?: Record<string, unknown>;
+}
+
+export function useCrudDuplicate(model: string) {
+  const trpcClient = ${useTRPCClient}();
+  const queryClient = ${useQueryClient}();
+  const modelFilter = useCrudModelFilter(model);
+  return ${useMutation}({
+    mutationFn: async (input: CrudDuplicateInput) =>
+      (await trpcClient.crud.duplicate.mutate({ model, ...input })) as ${DuplicateOutcome},
+    onSuccess: () => {
+      queryClient.invalidateQueries(modelFilter);
     },
   });
 }
