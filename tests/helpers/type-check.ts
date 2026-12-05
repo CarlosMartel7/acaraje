@@ -68,7 +68,7 @@ export declare function internalError(err: unknown, fallback: string): never;
   fs.writeFileSync(
     path.join(stubs, "require-auth.d.ts"),
     `export declare function requireAuthResponse(): Promise<
-  { session: { username: string }; error?: undefined } | { session?: undefined; error: Response }
+  { session: { username: string; exp: number }; error?: undefined } | { session?: undefined; error: Response }
 >;
 `,
   );

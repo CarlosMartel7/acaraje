@@ -10,9 +10,19 @@ const importLedgerSetup = imp("importLedgerSetup@@/lib/import/ledger");
 /**
  * app/api/import/[model]/route.ts: what the table's Import action needs before a file is chosen —
  * whether the model takes imports (and why not), its writable and skipped columns, the upload
- * limits, and, for Prisma panels, the ledger model still to be added.
+ * limits, for Prisma panels the ledger model still to be added, and a key for the signed-in session.
  */
 export const writeImportInfoRoute = () => code`
+/**
+ * Identifies the signed-in session without revealing it: a token is issued once per sign-in, so
+ * its username and expiry name that session. The dialog scopes its "already imported" warnings
+ * to it.
+ */
+async function sessionKey(session: { username: string; exp: number }): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(\`\${session.username}\\n\${session.exp}\`));
+  return Array.from(new Uint8Array(digest).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export async function GET(_req: Request, { params }: { params: Promise<{ model: string }> }) {
   const auth = await ${requireAuthResponse}();
   if (auth.error) return auth.error;
@@ -30,6 +40,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ model: 
       skipped: config.skipped,
       limits: ${readImportLimits}(),
       ledgerSetup: config.importable ? ${importLedgerSetup}() : null,
+      sessionKey: await sessionKey(auth.session),
     });
   } catch (err: any) {
     return ${NextResponse}.json({ error: err?.message || "Failed to read the import settings" }, { status: 500 });

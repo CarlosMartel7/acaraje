@@ -260,6 +260,9 @@ test("the CRUD table offers Import, enabled only for a model that takes imports,
   expect(dialog).toMatch(/current\.validation\.validRows,\s+requestId\.current/);
   expect(dialog).toMatch(/disabled=\{!action\.enabled \|\| busy\}/);
   expect(dialog).toMatch(/aria-label="Rejected rows"/);
+  // A file name is remembered only once its import succeeded, and the warning never disables confirm.
+  expect(dialog.indexOf("rememberImportedFile(storage")).toBeGreaterThan(dialog.indexOf("if (res.ok) {"));
+  expect(dialog).toMatch(/recentImportWarning\(storage, info\.sessionKey, chosen\.name\)/);
   // It must compile as TSX (React isn't installed here, so it isn't type-checked; see production-build).
   const { transformSync } = require("@swc/core");
   expect(() => transformSync(dialog, { filename: "import-dialog.tsx", jsc: { parser: { syntax: "typescript", tsx: true } } })).not.toThrow();

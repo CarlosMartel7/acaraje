@@ -36,6 +36,9 @@ const rejectedRowViews = imp("rejectedRowViews@@/lib/import/client");
 const outcomeSummary = imp("outcomeSummary@@/lib/import/client");
 const commitFailureView = imp("commitFailureView@@/lib/import/client");
 const displayValue = imp("displayValue@@/lib/import/client");
+const browserStorage = imp("browserStorage@@/lib/import/client");
+const recentImportWarning = imp("recentImportWarning@@/lib/import/client");
+const rememberImportedFile = imp("rememberImportedFile@@/lib/import/client");
 
 /**
  * components/routes/crud/[model]/import-dialog.tsx: the table's Import dialog. Choose a file, review
@@ -111,6 +114,8 @@ export default function ImportDialog({
   ${useEffect}(() => setMounted(true), []);
   const [step, setStep] = ${useState}<Step>({ name: "choose" });
   const [file, setFile] = ${useState}<File | null>(null);
+  // Advisory only: this file name was imported in this session within 24 hours.
+  const [repeatWarning, setRepeatWarning] = ${useState}<string | null>(null);
   // One id per confirmation of one preview: retries resend it, a new preview gets a new one.
   const requestId = ${useRef}<string | null>(null);
   const model = info.model;
@@ -131,6 +136,8 @@ export default function ImportDialog({
   async function choose(chosen: File | undefined) {
     if (!chosen) return;
     setFile(chosen);
+    const storage = ${browserStorage}();
+    setRepeatWarning(storage ? ${recentImportWarning}(storage, info.sessionKey, chosen.name) : null);
     setStep({ name: "choose" });
     await preview(chosen);
   }
@@ -141,6 +148,8 @@ export default function ImportDialog({
     setStep({ name: "committing", preview: current });
     const res = await ${requestImportCommit}(model, file, current.mappings, current.validation.validRows, requestId.current);
     if (res.ok) {
+      const storage = ${browserStorage}();
+      if (storage) ${rememberImportedFile}(storage, info.sessionKey, file.name, model);
       setStep({ name: "done", outcome: res.body.outcome, replayed: res.body.status === "replayed" });
       onImported();
     } else {
@@ -216,6 +225,12 @@ export default function ImportDialog({
     const validation = current.validation;
     body = (
       <div className="space-y-4">
+        {repeatWarning && (
+          <p role="status" className="flex items-start gap-2 rounded border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-400">
+            <${AlertCircle} className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            {repeatWarning}
+          </p>
+        )}
         <p className="text-xs text-muted-foreground font-mono">
           {current.fileName} · {current.rowCount.toLocaleString("en-US")} {current.rowLabel.toLowerCase()}
           {current.rowCount === 1 ? "" : "s"}

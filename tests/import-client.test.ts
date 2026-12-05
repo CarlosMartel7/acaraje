@@ -245,3 +245,73 @@ test("data that changed since the preview sends the user back to review it", () 
   expect(client.commitFailureView({ ok: false, status: 409, code: "LEDGER_SETUP", error: "setup", body: { setup: "model X {}" } }).setup).toBe("model X {}");
   close();
 });
+
+describe("warning when a file name is imported again", () => {
+  const HOUR = 60 * 60 * 1000;
+  const T0 = Date.UTC(2026, 0, 10, 9, 0, 0);
+  function memoryStorage() {
+    const items = new Map<string, string>();
+    return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v), items };
+  }
+  const { client, close } = panel();
+  afterAll(() => close());
+
+  test("warns in the same session within 24 hours, then stops", () => {
+    const storage = memoryStorage();
+    client.rememberImportedFile(storage, "session-a", "users.csv", "User", T0);
+
+    expect(client.recentImportWarning(storage, "session-a", "users.csv", T0 + 2 * HOUR)).toBe(
+      "A file named users.csv was imported into User 2 hours ago. Importing it again may create duplicate records; continue only if that's intended.",
+    );
+    expect(client.recentImportWarning(storage, "session-a", "users.csv", T0 + 5 * 60 * 1000)).toMatch(/into User 5 minutes ago/);
+    expect(client.recentImportWarning(storage, "session-a", "users.csv", T0 + 24 * HOUR - 1)).not.toBeNull();
+    expect(client.recentImportWarning(storage, "session-a", "users.csv", T0 + 24 * HOUR)).toBeNull();
+  });
+
+  test("doesn't warn for another file name or another session", () => {
+    const storage = memoryStorage();
+    client.rememberImportedFile(storage, "session-a", "users.csv", "User", T0);
+
+    expect(client.recentImportWarning(storage, "session-a", "users-2.csv", T0 + HOUR)).toBeNull();
+    expect(client.recentImportWarning(storage, "session-b", "users.csv", T0 + HOUR)).toBeNull();
+  });
+
+  test("a new import of the same name restarts its 24 hours, and stale entries are dropped", () => {
+    const storage = memoryStorage();
+    client.rememberImportedFile(storage, "session-a", "old.csv", "User", T0);
+    client.rememberImportedFile(storage, "session-a", "users.csv", "User", T0);
+    client.rememberImportedFile(storage, "session-a", "users.csv", "Category", T0 + 23 * HOUR);
+
+    expect(client.recentImportWarning(storage, "session-a", "users.csv", T0 + 30 * HOUR)).toMatch(/into Category 7 hours ago/);
+    expect(JSON.parse(storage.items.get("acaraje:recent-imports")!)).toEqual([
+      { session: "session-a", fileName: "old.csv", model: "User", importedAt: T0 },
+      { session: "session-a", fileName: "users.csv", model: "Category", importedAt: T0 + 23 * HOUR },
+    ]);
+    client.rememberImportedFile(storage, "session-b", "x.csv", "User", T0 + 30 * HOUR);
+    expect(JSON.parse(storage.items.get("acaraje:recent-imports")!).map((e: any) => e.fileName)).toEqual(["x.csv"]);
+  });
+
+  test("unreadable or unwritable storage never breaks an import", () => {
+    const broken = { getItem: () => "{not json", setItem: () => { throw new Error("QuotaExceededError"); } };
+    expect(client.recentImportWarning(broken, "session-a", "users.csv", T0)).toBeNull();
+    expect(() => client.rememberImportedFile(broken, "session-a", "users.csv", "User", T0)).not.toThrow();
+  });
+});
+
+test("the session key is stable within a sign-in and differs across sign-ins, without exposing the user", async () => {
+  const keyFor = async (session: { username: string; exp: number }) => {
+    const info = loadGeneratedModule(appDir, "app/api/import/[model]/route.ts", {
+      "next/server": nextServerStub,
+      "@/lib/parsed-schema": { parsedSchema: schema },
+      "@/lib/db": { db: {} },
+      "@/lib/auth/require-auth": { requireAuthResponse: async () => ({ session }) },
+    });
+    return (await info.GET(new Request("http://localhost/api/import/User"), { params: Promise.resolve({ model: "User" }) })).body.sessionKey;
+  };
+  const first = await keyFor({ username: "admin", exp: 1_800_000_000 });
+
+  expect(first).toMatch(/^[0-9a-f]{32}$/);
+  expect(await keyFor({ username: "admin", exp: 1_800_000_000 })).toBe(first);
+  expect(await keyFor({ username: "admin", exp: 1_800_000_500 })).not.toBe(first);
+  expect(first).not.toContain("admin");
+});

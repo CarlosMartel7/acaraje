@@ -27,6 +27,8 @@ export interface ImportInfo {
   limits: ${ImportLimits};
   /** For Prisma panels whose schema doesn't declare the ledger model yet: the model to add. */
   ledgerSetup: string | null;
+  /** Identifies the signed-in session (see recentImport). */
+  sessionKey: string;
 }
 
 /** POST /api/import/<Model>/preview: what importing the file would do. */
@@ -262,6 +264,73 @@ export function commitFailureView(res: Extract<ImportResponse<unknown>, { ok: fa
       return view("Data Import needs one-time setup", { setup: typeof res.body.setup === "string" ? res.body.setup : null });
     default:
       return view("The import didn't go through", { canReview: true });
+  }
+}
+
+/** How long a successful import's file name keeps warning about a repeat upload. */
+export const RECENT_IMPORT_MS = 24 * 60 * 60 * 1000;
+const RECENT_IMPORTS_KEY = "acaraje:recent-imports";
+
+interface RecentImportEntry {
+  session: string;
+  fileName: string;
+  model: string;
+  importedAt: number;
+}
+
+/** The part of the Web Storage API the warning uses (localStorage in the panel). */
+export type RecentImportStorage = Pick<Storage, "getItem" | "setItem">;
+
+/**
+ * The entries still in force for \`session\`: entries of other sessions and expired ones are
+ * dropped. Unreadable storage (disabled, full, or edited by hand) holds none.
+ */
+function liveEntries(storage: RecentImportStorage, session: string, now: number): RecentImportEntry[] {
+  try {
+    const parsed: unknown = JSON.parse(storage.getItem(RECENT_IMPORTS_KEY) ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (e): e is RecentImportEntry =>
+        e && e.session === session && typeof e.fileName === "string" && typeof e.model === "string" &&
+        typeof e.importedAt === "number" && now - e.importedAt < RECENT_IMPORT_MS && e.importedAt <= now,
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Remembers that \`fileName\` was imported into \`model\` in this session. Call it only after a
+ * confirmation succeeded: previews and failed imports don't count.
+ */
+export function rememberImportedFile(storage: RecentImportStorage, session: string, fileName: string, model: string, now = Date.now()): void {
+  const entries = liveEntries(storage, session, now).filter((e) => e.fileName !== fileName);
+  entries.push({ session, fileName, model, importedAt: now });
+  try {
+    storage.setItem(RECENT_IMPORTS_KEY, JSON.stringify(entries));
+  } catch {
+    // Storage unavailable: the warning is advisory, so the import itself is unaffected.
+  }
+}
+
+/**
+ * An advisory warning when \`fileName\` was successfully imported in this session within the last
+ * 24 hours, or null. It never blocks: the user may import the file again.
+ */
+export function recentImportWarning(storage: RecentImportStorage, session: string, fileName: string, now = Date.now()): string | null {
+  const entry = liveEntries(storage, session, now).find((e) => e.fileName === fileName);
+  if (!entry) return null;
+  const minutes = Math.max(1, Math.round((now - entry.importedAt) / 60000));
+  const ago = minutes < 60 ? \`\${minutes} minute\${minutes === 1 ? "" : "s"}\` : \`\${Math.round(minutes / 60)} hour\${Math.round(minutes / 60) === 1 ? "" : "s"}\`;
+  return \`A file named \${fileName} was imported into \${entry.model} \${ago} ago. Importing it again may create duplicate records; continue only if that's intended.\`;
+}
+
+/** The browser's localStorage, or null where it can't be used (private modes can throw on access). */
+export function browserStorage(): RecentImportStorage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
   }
 }
 
