@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { isImportLedger } from "../shared/import-ledger";
 
 /** Built-in Prisma scalar types (field type is not another model/enum). */
 const PRISMA_SCALAR_TYPES = new Set([
@@ -188,7 +189,8 @@ export function prismaParser(schemaPath?: string): PrismaSchema.ParsedSchema {
 
   const rawContent = fs.readFileSync(filePath, "utf-8");
 
-  const modelBlocks = extractPrismaBlock(rawContent, "model");
+  // The Data Import ledger model is the panel's own bookkeeping, never a table it manages.
+  const modelBlocks = extractPrismaBlock(rawContent, "model").filter((b) => !isImportLedger(b.name));
   const enumBlocks = extractPrismaBlock(rawContent, "enum");
 
   const modelNames = new Set(modelBlocks.map((b) => b.name));

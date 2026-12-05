@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { isImportLedger } from "../shared/import-ledger";
 
 export type SqlDatabaseType = "Sqlite" | "Mysql" | "PostgreSql";
 
@@ -322,7 +323,8 @@ export function sqlParser(schemaPath: string, dbType: SqlDatabaseType): PrismaSc
   // SQLite `@enum` convention and needs to survive until `parseColumnField` reads it.
   const content = rawContent.replace(/\/\*[\s\S]*?\*\//g, "");
 
-  const tableBlocks = extractTableBlocks(content);
+  // The Data Import ledger table is the panel's own bookkeeping, never a table it manages.
+  const tableBlocks = extractTableBlocks(content).filter((b) => !isImportLedger(b.name));
   const fksByTable = new Map<string, ForeignKeyRef[]>();
 
   const models: PrismaSchema.PrismaModel[] = tableBlocks.map(({ name, lines }) => {

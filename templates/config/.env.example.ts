@@ -25,6 +25,11 @@ ACARAJE_ADMIN_PASSWORD=change-me
 # Generate with: openssl rand -base64 32
 ACARAJE_AUTH_SECRET=
 
+# Data Import limits per uploaded file (defaults: 2 MB and 10,000 rows). Raise them only as far as
+# the server's memory and request timeout allow.
+# ACARAJE_IMPORT_MAX_BYTES=2097152
+# ACARAJE_IMPORT_MAX_ROWS=10000
+
 # MinIO — matches docker-compose defaults
 MINIO_ENDPOINT=localhost
 MINIO_PORT=9000
