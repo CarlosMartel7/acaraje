@@ -270,9 +270,10 @@ test("previewing through the route validates every row and writes nothing", asyn
   const res = await route.POST(new Request("http://localhost/x", { method: "POST", body: form }), { params: Promise.resolve({ model: "User" }) });
 
   expect(res.status).toBe(200);
-  // Only the counts and the rejected rows: the valid rows' values stay on the server.
+  // Counts, the valid rows' numbers and the rejected rows: the valid rows' values stay on the server.
   expect(res.body.validation).toEqual({
     validCount: 1,
+    validRows: [2],
     rejectedCount: 2,
     rejected: [
       { number: 3, issues: [{ field: "email", message: 'Email "ada@example.com" already exists' }] },

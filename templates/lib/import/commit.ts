@@ -27,6 +27,16 @@ export interface ImportOutcome {
   skipped: ${RejectedRow}[];
 }
 
+/** A validation as the dialog sees it. */
+export interface ImportValidationSummary {
+  validCount: number;
+  /** The row numbers that would be created: what the dialog confirms. */
+  validRows: number[];
+  rejectedCount: number;
+  rejected: ${RejectedRow}[];
+  missingRequired: string[];
+}
+
 export type CommitResult =
   | { status: "committed" | "replayed"; outcome: ImportOutcome }
   /** No row passes validation: nothing was written. */
@@ -79,9 +89,10 @@ export async function commitImport(input: {
 }
 
 /** What the panel is shown of a validation: counts and rejected rows, never the valid rows' values. */
-export function validationSummary(validation: ${ImportValidation}) {
+export function validationSummary(validation: ${ImportValidation}): ImportValidationSummary {
   return {
     validCount: validation.valid.length,
+    validRows: validation.valid.map((row) => row.number),
     rejectedCount: validation.rejected.length,
     rejected: validation.rejected,
     missingRequired: validation.missingRequired,
