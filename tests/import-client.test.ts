@@ -11,6 +11,7 @@ import path from "path";
 import { generateCRUD } from "../src/steps/generate-crud";
 import { sqlParser } from "../src/steps/sql-parser";
 import { loadGeneratedModule, nextServerStub } from "./helpers/generated-module";
+import { importPanel, memoryStorage } from "./helpers/import-panel";
 import { createSqliteKysely } from "./helpers/sqlite-kysely";
 
 const SAMPLE_SQL = fs.readFileSync(path.join(__dirname, "sampleDBs", "schema.sqlite.sql"), "utf-8");
@@ -25,15 +26,12 @@ const appDir = path.join(tmp, "app");
 fs.mkdirSync(appDir);
 generateCRUD(schema, "pure-sql", "rest", appDir);
 
-const realFetch = global.fetch;
-afterEach(() => {
-  global.fetch = realFetch;
-});
+let restoreFetch = () => {};
+afterEach(() => restoreFetch());
 
 /**
  * A panel: the generated routes over a fresh database, reached through fetch like the browser
- * reaches them. `dropNextCommitResponse` lets the next confirmation commit and then fails the
- * request as if the connection dropped.
+ * reaches them (see tests/helpers/import-panel.ts).
  */
 function panel() {
   const database = createSqliteKysely(
@@ -41,39 +39,8 @@ function panel() {
       `INSERT INTO "User" ("email", "name") VALUES ('ada@example.com', 'Ada');
 INSERT INTO "Category" ("name") VALUES ('Books');`,
   );
-  const state = { signedIn: true, dropNextCommitResponse: false, commitIds: [] as string[] };
-  const stubs = {
-    "next/server": nextServerStub,
-    "@/lib/parsed-schema": { parsedSchema: schema },
-    "@/lib/db": { db: database.db },
-    "@/lib/auth/require-auth": {
-      requireAuthResponse: async () =>
-        state.signedIn ? { session: { username: "admin" } } : { error: { status: 401, body: { error: "Unauthorized" } } },
-    },
-  };
-  const info = loadGeneratedModule(appDir, "app/api/import/[model]/route.ts", stubs);
-  const preview = loadGeneratedModule(appDir, "app/api/import/[model]/preview/route.ts", stubs);
-  const commit = loadGeneratedModule(appDir, "app/api/import/[model]/commit/route.ts", stubs);
-  const client = loadGeneratedModule(appDir, "lib/import/client.ts", stubs);
-
-  global.fetch = (async (url: string, init: RequestInit = {}) => {
-    const [, model, action] = url.match(/^\/api\/import\/([^/]+)(?:\/(\w+))?$/)!;
-    const req = new Request(`http://localhost${url}`, init);
-    const ctx = { params: Promise.resolve({ model: decodeURIComponent(model) }) };
-    let res: { status: number; body: unknown };
-    if (!action) res = await info.GET(req, ctx);
-    else if (action === "preview") res = await preview.POST(req, ctx);
-    else {
-      state.commitIds.push(req.headers.get("idempotency-key")!);
-      res = await commit.POST(req, ctx);
-      if (state.dropNextCommitResponse) {
-        state.dropNextCommitResponse = false;
-        throw new TypeError("Failed to fetch");
-      }
-    }
-    return new Response(JSON.stringify(res.body), { status: res.status, headers: { "content-type": "application/json" } });
-  }) as typeof fetch;
-
+  const { client, state, restore } = importPanel(appDir, { "@/lib/parsed-schema": { parsedSchema: schema }, "@/lib/db": { db: database.db } });
+  restoreFetch = restore;
   const count = async (table: string) => {
     const row: any = await database.db.selectFrom(table).select((eb: any) => eb.fn.countAll().as("n")).executeTakeFirst();
     return Number(row.n);
@@ -249,10 +216,6 @@ test("data that changed since the preview sends the user back to review it", () 
 describe("warning when a file name is imported again", () => {
   const HOUR = 60 * 60 * 1000;
   const T0 = Date.UTC(2026, 0, 10, 9, 0, 0);
-  function memoryStorage() {
-    const items = new Map<string, string>();
-    return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v), items };
-  }
   const { client, close } = panel();
   afterAll(() => close());
 
