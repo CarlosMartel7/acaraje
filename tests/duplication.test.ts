@@ -102,6 +102,7 @@ describe("planDuplication on the sample schemas", () => {
       key: "seller_id",
       copy: true,
       needsValue: true,
+      unique: false,
       reference: { target: "user", exclusive: false },
     });
   });
@@ -251,5 +252,134 @@ CREATE TABLE "Tag" (
   test("works on the /api/schemas shape too (no relations or raw lines)", () => {
     const { relations: _relations, ...withoutRelations } = prismaSample;
     expect(duplication.planDuplication(withoutRelations, "Review").compositeUniques).toEqual([["productId", "authorId"]]);
+  });
+});
+
+describe("copies", () => {
+  test.each([1, 2, 100, "1", " 7 "])("accepts %p", (raw) => {
+    expect(duplication.parseCopies(raw)).toEqual({ ok: true, value: Number(raw) });
+  });
+
+  test.each([0, 101, -1, 1.5, "", "abc", "2.5", null, undefined, NaN])("rejects %p", (raw) => {
+    expect(duplication.parseCopies(raw)).toEqual({ ok: false, error: "Copies must be a whole number from 1 to 100" });
+  });
+});
+
+describe("prefill", () => {
+  const product = duplication.planDuplication(prismaSample, "Product");
+  const source = {
+    id: "p1",
+    name: "Lamp",
+    price: "19.90",
+    stock: 4,
+    status: "PUBLISHED",
+    sellerId: "u1",
+    categoryId: "c1",
+    createdAt: "2026-01-02T03:04:05.000Z",
+  };
+
+  test("copies ordinary values and shareable references, never keys or generated values", () => {
+    expect(duplication.buildDuplicatePrefill(product, source)).toEqual({
+      name: "Lamp",
+      price: "19.90",
+      stock: 4,
+      status: "PUBLISHED",
+      sellerId: "u1",
+      categoryId: "c1",
+    });
+  });
+
+  test("leaves empty source values to the create flow", () => {
+    const review = duplication.planDuplication(prismaSample, "Review");
+    expect(duplication.buildDuplicatePrefill(review, { id: "r1", productId: "p1", authorId: "u1", rating: 5, comment: null })).toEqual({
+      productId: "p1",
+      authorId: "u1",
+      rating: 5,
+    });
+  });
+
+  test("a request can only write the plan's columns", () => {
+    expect(duplication.pickDuplicateColumns(product, { name: "Desk", createdAt: "x", bogus: 1, stock: "" })).toEqual({
+      name: "Desk",
+      createdAt: "x",
+    });
+    // createdAt is a column (generated), so an edited value is applied like in the create form.
+  });
+});
+
+describe("issues", () => {
+  const user = duplication.planDuplication(prismaSample, "User");
+  const review = duplication.planDuplication(prismaSample, "Review");
+  const reviewSource = { id: "r1", productId: "p1", authorId: "u1", rating: 5, comment: "ok" };
+
+  test("a required unique value blocks direct duplication, explained", () => {
+    expect(duplication.directDuplicationIssues(user, { id: "u1", email: "a@b.c", name: "Ana", role: "BUYER" }, 1)).toEqual([
+      { kind: "missing", columns: ["email"], message: "email is required (unique values aren't copied)" },
+    ]);
+  });
+
+  test("an edited batch with the value filled in has no issue", () => {
+    expect(duplication.duplicationIssues(user, { email: "new@b.c", name: "Ana" }, 1)).toEqual([]);
+  });
+
+  test("a composite unique constraint that repeats the source conflicts until one value changes", () => {
+    expect(duplication.directDuplicationIssues(review, reviewSource, 1)).toEqual([
+      { kind: "composite", columns: ["productId", "authorId"], message: "productId + authorId must be unique together: change one of them" },
+    ]);
+    expect(duplication.duplicationIssues(review, { productId: "p1", authorId: "u2", rating: 5 }, 1, reviewSource)).toEqual([]);
+    // Form values are strings; a numeric SQL id still counts as the same value.
+    expect(
+      duplication.duplicationIssues(review, { productId: "7", authorId: "9", rating: "5" }, 1, { id: 1, productId: 7, authorId: 9, rating: 5 }),
+    ).toHaveLength(1);
+  });
+
+  test("an empty composite value never collides", () => {
+    expect(duplication.duplicationIssues(review, { productId: "p1", rating: 5 }, 1, reviewSource)).toEqual([
+      { kind: "missing", columns: ["authorId"], message: "authorId is required" },
+    ]);
+  });
+
+  test("several copies can't share a manually assigned unique value", () => {
+    expect(duplication.duplicationIssues(user, { email: "new@b.c", name: "Ana" }, 3)).toEqual([
+      { kind: "repeat", columns: ["email"], message: "email is unique, so 3 copies can't share one value: reduce Copies to 1" },
+    ]);
+    expect(duplication.duplicationIssues(review, { productId: "p1", authorId: "u2", rating: 5 }, 2, reviewSource)).toEqual([
+      {
+        kind: "repeat",
+        columns: ["productId", "authorId"],
+        message: "productId + authorId must be unique together, so 2 copies can't share them: reduce Copies to 1",
+      },
+    ]);
+  });
+
+  test("unique values the create flow generates allow any number of copies", () => {
+    const product = duplication.planDuplication(prismaSample, "Product");
+    const source = { id: "p1", name: "Lamp", price: "1", stock: 1, status: "DRAFT", sellerId: "u", categoryId: "c" };
+    expect(duplication.directDuplicationIssues(product, source, 100)).toEqual([]);
+  });
+
+  test("a manually entered primary key is unique too", () => {
+    const schema = prismaParser(tmpFile("schema.prisma", `model Code {\n  id    String @id\n  label String\n}\n`));
+    const plan = duplication.planDuplication(schema, "Code");
+    expect(duplication.directDuplicationIssues(plan, { id: "A", label: "x" }, 1)).toEqual([
+      { kind: "missing", columns: ["id"], message: "id is required (the primary key isn't copied)" },
+    ]);
+    expect(duplication.duplicationIssues(plan, { id: "B", label: "x" }, 2).map((i: any) => i.kind)).toEqual(["repeat"]);
+  });
+});
+
+describe("recordVersion", () => {
+  test("the server's row and the browser's JSON copy of it agree", () => {
+    const serverRow = { id: 1n, when: new Date("2026-03-04T05:06:07.000Z"), price: { toJSON: () => "9.50" }, name: "a", data: { b: 1, a: [2] } };
+    const browserRow = JSON.parse(JSON.stringify({ name: "a", data: { a: [2], b: 1 }, price: "9.50", when: "2026-03-04T05:06:07.000Z", id: "1" }));
+    expect(duplication.recordVersion(serverRow)).toBe(duplication.recordVersion(browserRow));
+  });
+
+  test("any changed value changes the version", () => {
+    const base = { id: "p1", name: "Lamp", stock: 4 };
+    const v = duplication.recordVersion(base);
+    expect(duplication.recordVersion({ ...base, stock: 5 })).not.toBe(v);
+    expect(duplication.recordVersion({ ...base, name: "Lamp " })).not.toBe(v);
+    expect(duplication.recordVersion({ ...base, extra: null })).not.toBe(v);
   });
 });

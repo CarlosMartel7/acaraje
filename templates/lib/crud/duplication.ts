@@ -57,6 +57,8 @@ export interface DuplicationColumn {
   omitReason?: DuplicationOmitReason;
   /** A value is required and nothing (default, generator) supplies one when it is omitted. */
   needsValue: boolean;
+  /** No two records may share a value: a single primary key or an individually unique column. */
+  unique: boolean;
   /** Set for a foreign-key column: the model it references (when known) and whether the link is
    *  exclusive (a unique FK, i.e. one-to-one), in which case it stays with the source. */
   reference?: { target?: string; exclusive: boolean };
@@ -211,11 +213,172 @@ export function planDuplication(schema: DuplicationSchemaLike, modelName: string
       copy: omitReason === undefined,
       ...(omitReason ? { omitReason } : {}),
       needsValue: field.isRequired && !field.hasDefault && !generated,
+      unique: unique || (field.isId && !compositeKeyColumns.has(field.name)),
       ...(target !== undefined || isSqlForeignKey(field) ? { reference: { ...(target ? { target } : {}), exclusive: unique } } : {}),
     });
   }
 
   return { model: model.name, columns: [...columns.values()], compositeUniques };
+}
+
+/** How many copies one confirmation may create. */
+export const MIN_COPIES = 1;
+export const MAX_COPIES = 100;
+
+/** Parses the Copies input: a whole number from MIN_COPIES to MAX_COPIES. */
+export function parseCopies(raw: unknown): { ok: true; value: number } | { ok: false; error: string } {
+  const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() !== "" ? Number(raw) : NaN;
+  if (!Number.isInteger(value) || value < MIN_COPIES || value > MAX_COPIES) {
+    return { ok: false, error: "Copies must be a whole number from " + MIN_COPIES + " to " + MAX_COPIES };
+  }
+  return { ok: true, value };
+}
+
+function isEmpty(value: unknown): boolean {
+  return value === undefined || value === null || value === "";
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (isEmpty(a) || isEmpty(b)) return false;
+  const text = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
+  return text(a) === text(b);
+}
+
+/**
+ * The values a copy starts from, keyed like the create form: the source's value for every copied
+ * column it has a value for. Direct duplication sends exactly this; Edit before opens the create
+ * form with it. Omitted columns are left to the create flow (defaults, generators) or the user.
+ */
+export function buildDuplicatePrefill(plan: DuplicationPlan, source: Record<string, unknown>): Record<string, unknown> {
+  const values: Record<string, unknown> = {};
+  for (const column of plan.columns) {
+    if (column.copy && !isEmpty(source[column.key])) values[column.key] = source[column.key];
+  }
+  return values;
+}
+
+/** Keeps only the columns a copy can write, so a request can't reach anything else. */
+export function pickDuplicateColumns(plan: DuplicationPlan, values: Record<string, unknown>): Record<string, unknown> {
+  const picked: Record<string, unknown> = {};
+  for (const column of plan.columns) {
+    if (Object.prototype.hasOwnProperty.call(values, column.key) && !isEmpty(values[column.key])) {
+      picked[column.key] = values[column.key];
+    }
+  }
+  return picked;
+}
+
+/**
+ * Something that stops a batch from being created as it stands:
+ * - "missing": a required column has no value, and nothing generates one.
+ * - "composite": every column of a multi-column unique constraint repeats the source's values.
+ * - "repeat": several copies would share a manually assigned unique value.
+ */
+export interface DuplicationIssue {
+  kind: "missing" | "composite" | "repeat";
+  columns: string[];
+  message: string;
+}
+
+const OMIT_EXPLANATIONS: Record<DuplicationOmitReason, string> = {
+  "primary-key": "the primary key isn't copied",
+  generated: "generated values aren't copied",
+  audit: "audit fields aren't copied",
+  credential: "credentials aren't copied",
+  unique: "unique values aren't copied",
+};
+
+/**
+ * Validates the values every copy of a batch will be created with. The same rules apply to direct
+ * duplication (values = the prefill) and Edit before (values = the submitted form): required
+ * values must be present, a multi-column unique constraint can't repeat the source, and more than
+ * one copy can't share a manually assigned unique value. Values the create flow generates differ
+ * per copy, so leaving a unique column empty never blocks a batch.
+ */
+export function duplicationIssues(
+  plan: DuplicationPlan,
+  values: Record<string, unknown>,
+  copies: number,
+  source?: Record<string, unknown>,
+): DuplicationIssue[] {
+  const issues: DuplicationIssue[] = [];
+
+  for (const column of plan.columns) {
+    if (!column.needsValue || !isEmpty(values[column.key])) continue;
+    issues.push({
+      kind: "missing",
+      columns: [column.key],
+      message: column.key + " is required" + (column.omitReason ? " (" + OMIT_EXPLANATIONS[column.omitReason] + ")" : ""),
+    });
+  }
+
+  for (const group of plan.compositeUniques) {
+    // NULLs never collide in a unique constraint, so a group with an empty value is safe.
+    if (!source || !group.every((key) => sameValue(values[key], source[key]))) continue;
+    issues.push({
+      kind: "composite",
+      columns: group,
+      message: group.join(" + ") + " must be unique together: change one of them",
+    });
+  }
+
+  if (copies > 1) {
+    for (const column of plan.columns) {
+      if (!column.unique || isEmpty(values[column.key])) continue;
+      issues.push({
+        kind: "repeat",
+        columns: [column.key],
+        message: column.key + " is unique, so " + copies + " copies can't share one value: reduce Copies to 1",
+      });
+    }
+    for (const group of plan.compositeUniques) {
+      if (group.some((key) => isEmpty(values[key]))) continue;
+      issues.push({
+        kind: "repeat",
+        columns: group,
+        message: group.join(" + ") + " must be unique together, so " + copies + " copies can't share them: reduce Copies to 1",
+      });
+    }
+  }
+
+  return issues;
+}
+
+/** The issues that stop direct duplication of 'source' (the ✓ action); Edit before can fix them. */
+export function directDuplicationIssues(plan: DuplicationPlan, source: Record<string, unknown>, copies: number): DuplicationIssue[] {
+  return duplicationIssues(plan, buildDuplicatePrefill(plan, source), copies, source);
+}
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort()) out[key] = canonical((value as Record<string, unknown>)[key]);
+    return out;
+  }
+  return value;
+}
+
+/**
+ * A short fingerprint of a record's values, to tell whether the source changed between opening
+ * duplication and confirming it. Computed from the record's JSON form (dates as ISO strings,
+ * decimals as strings, bigints as strings), so the row the browser received and the row the
+ * server reads again give the same fingerprint when nothing changed.
+ */
+export function recordVersion(row: Record<string, unknown>): string {
+  const json = JSON.stringify(row, (_key, value) => (typeof value === "bigint" ? value.toString() : value));
+  const text = JSON.stringify(canonical(JSON.parse(json)));
+  // cyrb53: a fast 53-bit string hash; collisions are irrelevant at this scale.
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 `;
 
