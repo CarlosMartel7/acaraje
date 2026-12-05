@@ -156,13 +156,13 @@ export default function CrudListContent() {
     };
 
     const dataColumns: ${ColumnDef}<typeof tableFeatureSet, Crud.RecordRow, any>[] = columns.map((col) => ({
-      id: col,
-      accessorFn: (row) => row[col],
-      header: col,
+      id: col.key,
+      accessorFn: (row) => row[col.key],
+      header: col.label,
       cell: ({ row }) => (
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className={${cn}("min-w-0 truncate whitespace-nowrap", col === "id" ? "text-muted-foreground/60" : "text-foreground")}>
-            {formatCell(row.original[col])}
+          <span className={${cn}("min-w-0 truncate whitespace-nowrap", col.key === "id" ? "text-muted-foreground/60" : "text-foreground")}>
+            {formatCell(row.original[col.key])}
           </span>
           <${Button}
             type="button"
@@ -173,7 +173,7 @@ export default function CrudListContent() {
             title="Copy to clipboard"
             onClick={(e) => {
               e.stopPropagation();
-              const text = serializeForClipboard(row.original[col]);
+              const text = serializeForClipboard(row.original[col.key]);
               void navigator.clipboard
                 .writeText(text)
                 .then(() => ${toast}.success("Copied"))

@@ -8,6 +8,11 @@ const useCrudDelete = imp("useCrudDelete@@/query/hooks/use-crud")
 const useCrudList = imp("useCrudList@@/query/hooks/use-crud")
 const emptyFilterGroup = imp("emptyFilterGroup@@/lib/crud/resolve-filters")
 const toFilterGroup = imp("toFilterGroup@@/lib/crud/resolve-filters")
+const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
+const buildExportSchema = imp("buildExportSchema@@/lib/export/columns")
+const findExportSource = imp("findExportSource@@/lib/export/columns")
+const selectExportColumns = imp("selectExportColumns@@/lib/export/columns")
+const ExportColumn = imp("t:ExportColumn@@/lib/export/columns")
 
 export const writeCrudListApiCalls = () => code`
 export default function AcarajeCalls_crud() {
@@ -41,12 +46,14 @@ export default function AcarajeCalls_crud() {
   } = ${useCrudList}(model, { page, pageSize: 20, search: debouncedSearch, filters, sortField, sortOrder });
   const deleteMutation = ${useCrudDelete}(model);
 
-  const columns = ${useMemo}(() => {
-    if (!data?.records?.length) return [];
-    return Object.keys(data.records[0])
-      .filter((k) => k !== "passwordHash")
-      .slice(0, 8);
-  }, [data]);
+  // The table's columns are the model's visible export columns (lib/export/columns.ts), so the
+  // columns an export calls "visible" are exactly the ones shown here.
+  const { data: schemaData } = ${useSchemas}();
+  const columns: ${ExportColumn}[] = ${useMemo}(() => {
+    if (!schemaData) return [];
+    const source = ${findExportSource}(${buildExportSchema}(schemaData), model);
+    return source ? ${selectExportColumns}(source, "visible") : [];
+  }, [schemaData, model]);
 
   const handleDelete = async () => {
     if (deleteIds.length === 0) return;
