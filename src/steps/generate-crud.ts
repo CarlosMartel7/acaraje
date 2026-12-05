@@ -18,6 +18,7 @@ import writeModelStore from '../../templates/lib/model-store'
 import writeEnumValues from '../../templates/lib/enum-values'
 import writeImportMetadata from '../../templates/lib/import/metadata'
 import writeImportSchema from '../../templates/lib/import/import-schema'
+import writeImportLedger from '../../templates/lib/import/ledger'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
 import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
@@ -68,7 +69,7 @@ export function generateCRUD(
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
 
-  generateImportLib(libDir)
+  generateImportLib(schema, orm, libDir)
 
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)
@@ -95,13 +96,19 @@ export function generateCRUD(
   }
 }
 
-// Data Import's server code, under lib/import/: the per-model import metadata, derived from
-// lib/parsed-schema.ts like lib/crud/filter-schema.ts.
-function generateImportLib(libDir: string) {
+// Data Import's server code, under lib/import/: the per-model import metadata (derived from
+// lib/parsed-schema.ts like lib/crud/filter-schema.ts) and the ledger that commits each confirmed
+// import exactly once, for the client the project uses.
+function generateImportLib(schema: PrismaSchema.ParsedSchema, orm: string, libDir: string) {
   const importDir = path.join(libDir, "import")
   fs.mkdirSync(importDir, { recursive: true })
   fs.writeFileSync(path.join(importDir, "metadata.ts"), writeImportMetadata().toString())
   fs.writeFileSync(path.join(importDir, "import-schema.ts"), writeImportSchema().toString())
+  const provider = schema.datasource?.provider ?? "unknown"
+  fs.writeFileSync(
+    path.join(importDir, "ledger.ts"),
+    writeImportLedger(orm === "prisma" ? "prisma" : "pure-sql", provider).toString(),
+  )
 }
 
 // One crud router (server/trpc/routers/crud/index.ts) dispatching on input.model to per-model

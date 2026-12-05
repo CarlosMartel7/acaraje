@@ -12,6 +12,7 @@ import path from "path";
 import { generateCRUD } from "../src/steps/generate-crud";
 import { prismaParser } from "../src/steps/prisma-parser";
 import { sqlParser } from "../src/steps/sql-parser";
+import { IMPORT_LEDGER_TABLE, prismaLedgerModel } from "../src/shared/import-ledger";
 import { loadGeneratedModule } from "./helpers/generated-module";
 
 const SAMPLE_DBS = path.join(__dirname, "sampleDBs");
@@ -250,5 +251,27 @@ model Locked {
     expect(doc.importable).toBe(true);
     expect(schema.models.Locked.importable).toBe(false);
     expect(schema.models.Locked.reason).toMatch(/required column data can't be imported/);
+  });
+});
+
+describe("the import ledger is never a panel table", () => {
+  test("the Prisma parser leaves the ledger model out", () => {
+    const text = fs.readFileSync(path.join(SAMPLE_DBS, "schema.prisma"), "utf-8") + "\n" + prismaLedgerModel("postgresql") + "\n";
+    const parsed = parseText(text);
+    expect(parsed.models.map((m) => m.name)).toEqual(sampleSchema.models.map((m) => m.name));
+  });
+
+  test("the SQL parser leaves the ledger table out", () => {
+    const text =
+      fs.readFileSync(path.join(SAMPLE_DBS, "schema.sqlite.sql"), "utf-8") +
+      `\nCREATE TABLE IF NOT EXISTS "${IMPORT_LEDGER_TABLE}" (\n  "id" VARCHAR(64) PRIMARY KEY,\n  "outcome" TEXT NOT NULL\n);\n`;
+    const parsed = parseText(text, "Sqlite");
+    expect(parsed.models.map((m) => m.name)).not.toContain(IMPORT_LEDGER_TABLE);
+    expect(parsed.models).toHaveLength(6);
+  });
+
+  test("the ledger model stores MySQL outcomes as MEDIUMTEXT", () => {
+    expect(prismaLedgerModel("mysql")).toContain("outcome   String   @db.MediumText");
+    expect(prismaLedgerModel("postgresql")).toContain('@@map("acaraje_import_batches")');
   });
 });
