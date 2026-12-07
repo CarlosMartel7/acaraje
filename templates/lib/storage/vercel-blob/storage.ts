@@ -197,6 +197,13 @@ export class VercelBlobStorage implements Storage.ObjectStorage {
         "The local Vercel Blob emulator can't replace a file safely: rename the upload, or delete the existing file first. Hosted Blob stores support replacing.",
       );
     }
+    // A taken path is answered without attempting the write. The emulator refuses that write with
+    // "unknown_error", which the SDK retries with backoff for minutes. This check only saves the
+    // attempt: allowOverwrite: false is what guarantees nothing is overwritten.
+    if (options.ifVersion === null) {
+      const current = await this.statFile(key);
+      if (current) throw new StorageConflictError(current);
+    }
     try {
       const result = await blobRequest(
         (abortSignal) =>

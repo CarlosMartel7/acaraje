@@ -9,7 +9,7 @@ export type FakeBlobStore = ReturnType<typeof fakeVercelBlob>;
  * storage code makes, with the SDK's real error classes. Listing is paged `pageSize` objects at a
  * time, so cursor handling is exercised. `fail` makes chosen calls throw.
  */
-export function fakeVercelBlob(options: { pageSize?: number; enforceIfMatch?: boolean } = {}) {
+export function fakeVercelBlob(options: { pageSize?: number; enforceIfMatch?: boolean; takenPathError?: "unknown" | "exists" } = {}) {
   const pageSize = options.pageSize ?? 1000;
   // The local emulator ignores ifMatch; hosted Blob enforces it.
   const enforceIfMatch = options.enforceIfMatch ?? true;
@@ -30,7 +30,11 @@ export function fakeVercelBlob(options: { pageSize?: number; enforceIfMatch?: bo
     async put(pathname: string, body: Buffer, opts: { allowOverwrite?: boolean; ifMatch?: string; contentType?: string }) {
       check("put", pathname);
       const existing = objects.get(pathname);
-      if (existing && !opts.allowOverwrite) throw new realBlob.BlobError("This blob already exists");
+      // The emulator answers a taken path with "unknown_error", which the real SDK retries for
+      // minutes (VERCEL_BLOB_RETRIES, default 10) before throwing BlobUnknownError.
+      if (existing && !opts.allowOverwrite) {
+        throw options.takenPathError === "unknown" ? new realBlob.BlobUnknownError() : new realBlob.BlobError("This blob already exists");
+      }
       if (enforceIfMatch && opts.ifMatch !== undefined && existing?.etag !== opts.ifMatch) throw new realBlob.BlobPreconditionFailedError();
       const etag = `"v${++version}"`;
       objects.set(pathname, { body: Buffer.from(body), contentType: opts.contentType ?? "application/octet-stream", etag, uploadedAt: new Date(version * 1000) });
