@@ -25,8 +25,8 @@ type Column = { key: string; label: string; type: string; visible: boolean };
 const col = (key: string, type: string, label = key): Column => ({ key, label, type, visible: true });
 
 const BOM = "﻿";
-const SUFFIX = { uuidSuffix: true };
-const FULL = { uuidSuffix: false };
+const SUFFIX = { uuidSuffix: true, maxBytes: Infinity };
+const FULL = { uuidSuffix: false, maxBytes: Infinity };
 
 /** CSV lines without the BOM and the trailing line break. */
 function csvLines(columns: Column[], rows: Record<string, unknown>[], options = SUFFIX): string[] {

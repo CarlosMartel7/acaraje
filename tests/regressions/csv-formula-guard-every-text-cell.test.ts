@@ -24,7 +24,7 @@ const col = (key: string, type: string) => ({ key, label: key, type, visible: tr
 
 /** The CSV's data rows, without the BOM, header and trailing line break. */
 function dataRows(columns: ReturnType<typeof col>[], rows: Record<string, unknown>[]): string[] {
-  const csv: string = serializeCsv({ columns, rows }, { uuidSuffix: false });
+  const csv: string = serializeCsv({ columns, rows }, { uuidSuffix: false, maxBytes: Infinity });
   return csv.slice(1, -2).split("\r\n").slice(1);
 }
 

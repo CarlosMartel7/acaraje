@@ -23,7 +23,7 @@ const { serializeXlsx } = loadGeneratedModule(appDir, "lib/export/xlsx.ts", { "@
 /** The A2 cell of a one-column workbook holding 'value' in a column of 'type'. */
 function cell(type: string, value: unknown): string | undefined {
   const columns = [{ key: "v", label: "v", type, visible: true }];
-  const files = unzipSync(serializeXlsx({ columns, rows: [{ v: value }] }, { uuidSuffix: false, sheetName: "S" }));
+  const files = unzipSync(serializeXlsx({ columns, rows: [{ v: value }] }, { uuidSuffix: false, sheetName: "S", maxBytes: Infinity }));
   return strFromU8(files["xl/worksheets/sheet1.xml"]).match(/<c r="A2"[^>]*>.*?<\/c>/)?.[0];
 }
 

@@ -28,6 +28,7 @@ export const DEFAULT_EXPORT_ROW_LIMIT = 10_000;
 export type ExportErrorCode =
   | "invalid-request"
   | "row-limit"
+  | "byte-limit"
   | "cell-too-large"
   | "format-row-limit"
   | "misconfigured";

@@ -22,7 +22,7 @@ const { serializeXlsx, XLSX_MAX_CELL_LENGTH } = loadGeneratedModule(appDir, "lib
 
 type Column = { key: string; label: string; type: string; visible: boolean };
 const col = (key: string, type: string, label = key): Column => ({ key, label, type, visible: true });
-const OPTIONS = { uuidSuffix: true, sheetName: "Product" };
+const OPTIONS = { uuidSuffix: true, sheetName: "Product", maxBytes: Infinity };
 
 function workbook(columns: Column[], rows: Record<string, unknown>[], options = OPTIONS) {
   const files = unzipSync(serializeXlsx({ columns, rows }, options));
@@ -165,6 +165,6 @@ test("refuses a value larger than an Excel cell, naming its column, before produ
 });
 
 test("sheet names drop characters Excel forbids and fit 31 characters", () => {
-  const wb = workbook([col("a", "string")], [], { uuidSuffix: true, sheetName: "A/very:long*name?[with]brackets\\and more" });
+  const wb = workbook([col("a", "string")], [], { ...OPTIONS, sheetName: "A/very:long*name?[with]brackets\\and more" });
   expect(wb.text("xl/workbook.xml")).toContain('<sheet name="A very long name  with brackets"');
 });

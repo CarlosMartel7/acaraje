@@ -40,7 +40,7 @@ const { selectKyselyExportRows } = load("lib/export/kysely-rows.ts");
 const { exportSchema } = load("lib/export/export-schema.ts");
 const { filterSchema } = load("lib/crud/filter-schema.ts");
 
-const OPTIONS = { uuidSuffix: false };
+const OPTIONS = { uuidSuffix: false, maxBytes: Infinity };
 const VALUE = { key: "value", label: "value", type: "json", visible: true };
 
 test("JSON a driver already decoded is exported as it is", () => {

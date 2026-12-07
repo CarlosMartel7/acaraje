@@ -7,6 +7,8 @@ const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
 const exportSchema = imp("exportSchema@@/lib/export/export-schema");
 const resolveExportRequest = imp("resolveExportRequest@@/lib/export/request");
 const readExportRowLimit = imp("readExportRowLimit@@/lib/export/request");
+const readExportByteLimit = imp("readExportByteLimit@@/lib/export/budget");
+const checkReadBytes = imp("checkReadBytes@@/lib/export/budget");
 const ExportError = imp("ExportError@@/lib/export/request");
 const ExportErrorCode = imp("t:ExportErrorCode@@/lib/export/request");
 const ResolvedExport = imp("t:ResolvedExport@@/lib/export/request");
@@ -74,6 +76,7 @@ ${dataAccess(orm, provider)}
 const STATUS: Record<${ExportErrorCode}, number> = {
   "invalid-request": 400,
   "row-limit": 422,
+  "byte-limit": 422,
   "cell-too-large": 422,
   "format-row-limit": 422,
   misconfigured: 500,
@@ -109,6 +112,7 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
 
   try {
     const limit = ${readExportRowLimit}(process.env.ACARAJE_EXPORT_MAX_ROWS);
+    const maxBytes = ${readExportByteLimit}(process.env.ACARAJE_EXPORT_MAX_BYTES);
     const resolution = ${resolveExportRequest}(body, ${filterSchema}, ${exportSchema}, model);
     if (!resolution.ok) return ${NextResponse}.json({ error: resolution.error, code: "invalid-request" }, { status: 400 });
     const request = resolution.value;
@@ -118,7 +122,9 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
     }
 
     const selection = await selectRows(request, limit);
-    const options = { uuidSuffix: request.uuidSuffix };
+    // The row limit doesn't bound size: the values read, then the file generated, must fit the byte budget.
+    ${checkReadBytes}(selection, maxBytes);
+    const options = { uuidSuffix: request.uuidSuffix, maxBytes };
     const file =
       request.format === "csv"
         ? ${serializeCsv}(selection, options)

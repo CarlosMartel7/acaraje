@@ -4,6 +4,7 @@ const zipSync = imp("zipSync@fflate");
 const strToU8 = imp("strToU8@fflate");
 const ExportSelection = imp("t:ExportSelection@@/lib/export/request");
 const ExportError = imp("ExportError@@/lib/export/request");
+const ExportByteBudget = imp("ExportByteBudget@@/lib/export/budget");
 const ExportColumn = imp("t:ExportColumn@@/lib/export/columns");
 const ExportValue = imp("t:ExportValue@@/lib/export/values");
 const ExportValueOptions = imp("t:ExportValueOptions@@/lib/export/values");
@@ -209,10 +210,16 @@ function workbookXml(name: string): string {
  * The selection as an XLSX workbook: a bold, frozen header row of labels, then one row per record.
  * Numbers, booleans and dates are native cells when Excel holds them exactly; UUIDs, text with
  * leading zeros, numbers past 15 digits, arrays and objects (compact JSON) are text. Nulls are
- * empty. A value Excel can't hold is refused, naming its column, before any file exists.
+ * empty. A value Excel can't hold is refused, naming its column, before any file exists, and so is a
+ * worksheet whose XML would pass 'maxBytes' (byte-limit).
  */
-export function serializeXlsx(selection: ${ExportSelection}, options: ${ExportValueOptions} & { sheetName: string }): Uint8Array {
+export function serializeXlsx(
+  selection: ${ExportSelection},
+  options: ${ExportValueOptions} & { sheetName: string; maxBytes: number },
+): Uint8Array {
   const { columns, rows } = selection;
+  // The worksheet XML is what the export holds in memory before it is compressed, so it is what counts.
+  const budget = new ${ExportByteBudget}(options.maxBytes);
   if (rows.length + 1 > XLSX_MAX_ROWS || columns.length > XLSX_MAX_COLUMNS) {
     throw new ${ExportError}(
       "format-row-limit",
@@ -230,6 +237,7 @@ export function serializeXlsx(selection: ${ExportSelection}, options: ${ExportVa
     return cellXml(letters[i] + "1", { kind: "text", text: column.label, style: STYLE_HEADER });
   });
   sheetRows.push('<row r="1">' + header.join("") + "</row>");
+  budget.spendText(sheetRows[0]);
 
   rows.forEach((row, r) => {
     const rowNumber = r + 2;
@@ -240,7 +248,9 @@ export function serializeXlsx(selection: ${ExportSelection}, options: ${ExportVa
       if (cell.kind === "text" && cell.text.length > XLSX_MAX_CELL_LENGTH) throw cellTooLarge(column, rowNumber, cell.text.length);
       cells.push(cellXml(letters[i] + rowNumber, cell));
     });
-    sheetRows.push('<row r="' + rowNumber + '">' + cells.join("") + "</row>");
+    const rowXml = '<row r="' + rowNumber + '">' + cells.join("") + "</row>";
+    budget.spendText(rowXml);
+    sheetRows.push(rowXml);
   });
 
   const sheet =
