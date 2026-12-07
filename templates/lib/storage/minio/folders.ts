@@ -62,10 +62,10 @@ export async function deleteMinioFolderRecursive(folderId: string): Promise<void
   for (let i = 0; i < objects.length; i += batchSize) {
     const batch = objects.slice(i, i + batchSize);
     try {
-      const results = await client.removeObjects(bucket, batch);
-      for (const result of results ?? []) {
-        if (result?.Error) remaining.push(result.Error.Key ?? "");
-      }
+      const failures = (await client.removeObjects(bucket, batch)) ?? [];
+      const keys = failures.map(failedKey).filter((key): key is string | null => key !== undefined);
+      // A failure that doesn't name its object could be any of the batch's.
+      remaining.push(...(keys.includes(null) ? batch : (keys as string[])));
     } catch (err) {
       remaining.push(...batch);
       firstError ??= err;
@@ -73,7 +73,19 @@ export async function deleteMinioFolderRecursive(folderId: string): Promise<void
   }
   if (remaining.length === 0) return;
   if (remaining.length === objects.length && firstError !== undefined) throw firstError;
-  throw new PartialDeletionError(remaining.filter((key) => key !== ""));
+  throw new PartialDeletionError([...new Set(remaining)]);
+}
+
+/**
+ * The object a removeObjects() result entry failed to delete: its key, null when the entry reports
+ * a failure without one, or undefined when it reports none. minio 8 returns each S3 <Error> element
+ * itself ({ Code, Message, Key }), although its published type wraps it in { Error }; both are read.
+ */
+function failedKey(entry: unknown): string | null | undefined {
+  if (!entry || typeof entry !== "object") return undefined;
+  const failure = ("Error" in entry ? (entry as { Error?: unknown }).Error : entry) as { Code?: unknown; Key?: unknown } | undefined;
+  if (!failure || typeof failure !== "object" || (failure.Code === undefined && failure.Key === undefined)) return undefined;
+  return typeof failure.Key === "string" && failure.Key !== "" ? failure.Key : null;
 }
 `;
 

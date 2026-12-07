@@ -1,4 +1,12 @@
+import path from "path";
 import { Readable } from "stream";
+
+// The installed SDK's own DeleteResult parser. Its package exports don't expose it, so it is loaded
+// by path.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { removeObjectsParser } = require(path.join(path.dirname(require.resolve("minio")), "internal", "xml-parser.js")) as {
+  removeObjectsParser(xml: string): unknown[];
+};
 
 /**
  * An in-memory stand-in for the "minio" package's Client, covering the calls the generated MinIO
@@ -29,17 +37,14 @@ export function fakeMinio(
       }
       return Readable.from(entries);
     }
-    // Like minio 8: per-object failures come back in the result instead of being thrown.
+    // Per-object failures come back the way minio 8 builds them: from the S3 DeleteResult
+    // response, through the SDK's own parser (whose output differs from its published type).
     async removeObjects(_bucket: string, names: string[]) {
-      const results: { Error?: { Code: string; Message: string; Key: string } }[] = [];
-      for (const name of names) {
-        if (options.failToRemove?.has(name)) {
-          results.push({ Error: { Code: "AccessDenied", Message: "Access Denied.", Key: name } });
-        } else {
-          objects.delete(name);
-        }
-      }
-      return results;
+      const errors = names
+        .filter((name) => options.failToRemove?.has(name))
+        .map((name) => `<Error><Code>AccessDenied</Code><Message>Access Denied.</Message><Key>${name}</Key></Error>`);
+      for (const name of names) if (!options.failToRemove?.has(name)) objects.delete(name);
+      return removeObjectsParser(`<?xml version="1.0" encoding="UTF-8"?><DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${errors.join("")}</DeleteResult>`);
     }
     async removeObject(_bucket: string, name: string) {
       objects.delete(name);
