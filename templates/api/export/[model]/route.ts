@@ -96,7 +96,8 @@ function errorResponse(err: ${ExportError}) {
  * Exports a model's records as CSV, JSON or XLSX (see lib/export/request.ts for the body). With
  * "preview": true it only answers { matching, limit }, which the export dialog uses to warn about
  * empty and over-limit results before generating anything. A file is sent only once it is
- * complete; every refusal is a JSON { error, code, details } with a 4xx/5xx status.
+ * complete; every refusal is a JSON { error, code, details } with a 4xx/5xx status. An unexpected
+ * failure is logged on the server and answers a generic message.
  */
 export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ model: string }> }) {
   const auth = await ${requireAuthResponse}();
@@ -143,9 +144,11 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
         "X-Export-Row-Count": String(selection.rows.length),
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     if (err instanceof ${ExportError}) return errorResponse(err);
-    return ${NextResponse}.json({ error: err?.message || "Failed to export records", code: "failed" }, { status: 500 });
+    // Driver errors can carry connection strings, hosts or SQL: logged here, never sent to the browser.
+    console.error("Export failed:", err);
+    return ${NextResponse}.json({ error: "Export failed. Try again, or check the server logs.", code: "failed" }, { status: 500 });
   }
 }
 `;
