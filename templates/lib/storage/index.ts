@@ -49,7 +49,14 @@ export {
 export { deletableFolderPrefix, normalizeFolderPrefix, sanitizeObjectName, sanitizeFolderSegment } from "./paths";
 export { deleteStorageSelection, type StorageDeletion } from "./delete";
 export { STORAGE_INFO, getStorageInfo, getUploadLimitBytes, isPrivateStorage } from "./info";
-export { uploadDriveFile, type DriveUpload, type DriveUploadResult } from "./upload";
+export {
+  readBoundedUploadBody,
+  readUploadForm,
+  uploadDriveFile,
+  UPLOAD_FRAMING_ALLOWANCE_BYTES,
+  type DriveUpload,
+  type DriveUploadResult,
+} from "./upload";
 export { assertFileKey, resolveFileUrl, serveDriveFile } from "./delivery";
 export { driveFileUrl } from "./file-url";
 export {

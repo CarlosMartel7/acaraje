@@ -3,6 +3,7 @@ import { code, imp } from "ts-poet";
 const NextRequest = imp("NextRequest@next/server")
 const NextResponse = imp("NextResponse@next/server")
 const uploadDriveFile = imp("uploadDriveFile@@/lib/storage")
+const readUploadForm = imp("readUploadForm@@/lib/storage")
 const storageErrorStatus = imp("storageErrorStatus@@/lib/storage")
 
 // Uploads go through lib/storage/upload.ts, which never overwrites a file by accident: a taken path
@@ -11,7 +12,8 @@ const storageErrorStatus = imp("storageErrorStatus@@/lib/storage")
 const writeDriveUpload = () => code`
 export async function POST(request: ${NextRequest}) {
   try {
-    const formData = await request.formData();
+    // Bounded by the upload limit while it is read, before the form is parsed.
+    const formData = await ${readUploadForm}(request);
     const file = formData.get("file");
     const folderId = formData.get("folderId");
     const replaceVersion = formData.get("replaceVersion");

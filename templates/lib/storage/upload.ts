@@ -23,6 +23,62 @@ export interface DriveUpload {
 
 export type DriveUploadResult = Storage.UploadResult;
 
+/** What a multipart request may add around the file: boundaries, part headers, the other fields. */
+export const UPLOAD_FRAMING_ALLOWANCE_BYTES = 64 * 1024;
+
+/**
+ * An upload request's body, read only up to the upload limit plus the multipart framing allowance:
+ * a declared Content-Length over it is refused without reading anything, and a body that grows
+ * past it is refused as soon as it does, before any parsing. With no limit, the body is read whole.
+ */
+export async function readBoundedUploadBody(request: Request): Promise<ArrayBuffer> {
+  const limit = getUploadLimitBytes();
+  if (limit === null) return request.arrayBuffer();
+  const max = limit + UPLOAD_FRAMING_ALLOWANCE_BYTES;
+  const tooLarge = () =>
+    new FileTooLargeError(
+      \`The upload is larger than the \${formatBytes(limit)} upload limit. Upload a smaller file, or raise ACARAJE_UPLOAD_MAX_BYTES if the panel's server accepts larger requests.\`,
+    );
+
+  const declared = Number(request.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > max) {
+    await request.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
+  if (!request.body) return new ArrayBuffer(0);
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body.buffer;
+}
+
+/** An upload request's form, parsed from its bounded body (see readBoundedUploadBody). */
+export async function readUploadForm(request: Request): Promise<FormData> {
+  const body = await readBoundedUploadBody(request);
+  try {
+    return await new Response(body, { headers: { "content-type": request.headers.get("content-type") ?? "" } }).formData();
+  } catch {
+    throw new StorageRequestError("The upload couldn't be read as a form");
+  }
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return \`\${Math.ceil(bytes / 1024)} KB\`;
   return \`\${(bytes / (1024 * 1024)).toFixed(1).replace(/\\.0$/, "")} MB\`;
