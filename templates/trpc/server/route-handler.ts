@@ -50,7 +50,9 @@ async function handler(req: Request): Promise<Response> {
     } catch (err) {
       return uploadRefused(err);
     }
-    return handle(new Request(req, { body }));
+    // A new request from its parts: Next.js's request isn't undici's own Request object, so
+    // new Request(req, ...) can't copy it.
+    return handle(new Request(req.url, { method: req.method, headers: req.headers, body, signal: req.signal }));
   }
   return handle(req);
 }
