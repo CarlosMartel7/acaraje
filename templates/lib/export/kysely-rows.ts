@@ -8,6 +8,7 @@ const FieldKindMap = imp("t:FieldKindMap@@/lib/crud/resolve-filters");
 const ResolvedExport = imp("t:ResolvedExport@@/lib/export/request");
 const ExportSelection = imp("t:ExportSelection@@/lib/export/request");
 const rowLimitError = imp("rowLimitError@@/lib/export/request");
+const ExportColumn = imp("t:ExportColumn@@/lib/export/columns");
 
 // Written to lib/export/kysely-rows.ts for orm "pure-sql": counts and selects an export's rows
 // through the shared Kysely filter adapter, so they are exactly the rows the list endpoint pages
@@ -29,6 +30,27 @@ function whereOf(request: ${ResolvedExport}, dialect: ${SqlDialect}) {
       searchFields: request.searchFields,
       dialect,
     });
+}
+
+/**
+ * SQLite keeps JSON as text and returns it undecoded, unlike pg and mysql2: decodes the text of
+ * JSON-typed columns once, here, so the serializers get decoded JSON from every client. Text that
+ * isn't valid JSON is kept as it is.
+ */
+function decodeSqliteJson(rows: Record<string, unknown>[], columns: ${ExportColumn}[]): void {
+  const jsonKeys = columns.filter((column) => column.type === "json").map((column) => column.key);
+  if (jsonKeys.length === 0) return;
+  for (const row of rows) {
+    for (const key of jsonKeys) {
+      const value = row[key];
+      if (typeof value !== "string") continue;
+      try {
+        row[key] = JSON.parse(value);
+      } catch {
+        // Not JSON after all: export the stored text.
+      }
+    }
+  }
 }
 
 /** How many rows match the export's filters and search. */
@@ -65,6 +87,7 @@ export async function selectKyselyExportRows(
   ).limit(options.limit + 1);
   const rows = (await query.execute()) as Record<string, unknown>[];
   if (rows.length > options.limit) throw ${rowLimitError}(rows.length, options.limit);
+  if (target.dialect === "sqlite") decodeSqliteJson(rows, request.columns);
 
   return { columns: request.columns, rows };
 }

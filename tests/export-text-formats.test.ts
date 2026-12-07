@@ -123,8 +123,8 @@ describe("CSV", () => {
         loggedAt: "2026-03-10 14:30:00",
         missing: null,
         tags: ["a", "b,c"],
-        // SQLite stores JSON as text.
-        meta: '{"k": [1, 2]}',
+        // JSON arrives decoded from every client (the SQLite adapter decodes SQLite's text).
+        meta: { k: [1, 2] },
         big: BigInt("9007199254740993"),
         price: "12.50",
         // Prisma's Decimal (decimal.js): exact text, never exponent notation.

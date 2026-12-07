@@ -14,7 +14,7 @@ export const UUID_SUFFIX_LENGTH = 8;
 
 /**
  * A value ready for any format: null, text, a JavaScript number that holds it exactly, a boolean,
- * or (JSON columns) the parsed JSON. Dates are ISO 8601 text; big integers and decimals are text
+ * or (JSON columns) the decoded JSON. Dates are ISO 8601 text; big integers and decimals are text
  * so no digit is lost.
  */
 export type ExportValue = null | string | number | boolean | { json: unknown };
@@ -87,15 +87,12 @@ function asBoolean(value: unknown): boolean | string {
   return asText(value);
 }
 
+/**
+ * A JSON column's value as the client decoded it. Prisma, pg and mysql2 decode JSON columns, and
+ * the SQLite adapter decodes SQLite's raw JSON text (lib/export/kysely-rows.ts), so a string here
+ * is a stored JSON string and stays a string.
+ */
 function asJson(value: unknown): { json: unknown } {
-  // SQLite keeps JSON as text; other drivers parse it already.
-  if (typeof value === "string") {
-    try {
-      return { json: JSON.parse(value) };
-    } catch {
-      return { json: value };
-    }
-  }
   if (typeof value === "bigint") return { json: value.toString() };
   return { json: value };
 }
