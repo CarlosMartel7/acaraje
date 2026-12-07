@@ -126,7 +126,7 @@ describe.each([
   async function importFile(model: string, file: File, requestId = panel.client.newImportRequestId()) {
     const shown = await panel.client.requestImportPreview(model, file);
     expect(shown.ok).toBe(true);
-    const done = await panel.client.requestImportCommit(model, file, shown.body.mappings, shown.body.validation.validRows, requestId);
+    const done = await panel.client.requestImportCommit(model, file, shown.body, requestId);
     return { shown: shown.body, done };
   }
 
@@ -185,7 +185,7 @@ describe.each([
       const results = [
         await panel.client.fetchImportInfo("Category"),
         await panel.client.requestImportPreview("Category", file),
-        await panel.client.requestImportCommit("Category", file, [{ column: "name", target: { field: "name" } }], [2], panel.client.newImportRequestId()),
+        await panel.client.requestImportCommit("Category", file, { mappings: [{ column: "name", target: { field: "name" } }], previewToken: "0".repeat(64) }, panel.client.newImportRequestId()),
       ];
       panel.state.signedIn = true;
 
@@ -226,7 +226,7 @@ describe.each([
       panel.state.dropNextCommitResponse = true;
 
       const dropped = await importFile("Category", file, requestId);
-      const retry = await panel.client.requestImportCommit("Category", file, dropped.shown.mappings, dropped.shown.validation.validRows, requestId);
+      const retry = await panel.client.requestImportCommit("Category", file, dropped.shown, requestId);
 
       expect(panel.client.commitFailureView(dropped.done).canRetry).toBe(true);
       expect(retry).toMatchObject({ ok: true, status: 200, body: { status: "replayed", outcome: { created: 2 } } });
@@ -296,7 +296,7 @@ describe.each([
       const requestId = panel.client.newImportRequestId();
 
       const first = await importFile("Manufacturer", file, requestId);
-      const retry = await panel.client.requestImportCommit("Manufacturer", file, first.shown.mappings, first.shown.validation.validRows, requestId);
+      const retry = await panel.client.requestImportCommit("Manufacturer", file, first.shown, requestId);
 
       expect(first.done).toMatchObject({ ok: true, status: 201, body: { outcome: { created: 2 } } });
       expect(retry).toMatchObject({ ok: true, body: { status: "replayed", outcome: first.done.body.outcome } });

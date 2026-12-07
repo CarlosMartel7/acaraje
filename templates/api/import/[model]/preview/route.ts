@@ -15,6 +15,7 @@ const ImportSuggestion = imp("t:ImportSuggestion@@/lib/import/mapping");
 const validateImport = imp("validateImport@@/lib/import/validate");
 const importReader = imp("importReader@@/lib/import/store");
 const validationSummary = imp("validationSummary@@/lib/import/commit");
+const importPreviewToken = imp("importPreviewToken@@/lib/import/commit");
 
 /**
  * app/api/import/[model]/preview/route.ts: reads an uploaded file and shows what importing it
@@ -74,8 +75,10 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
       fields: config.fields,
       skipped: config.skipped,
       limits,
-      // The rows' values stay on the server: confirming re-reads and re-validates the file.
+      // The rows' values stay on the server: confirming re-reads and re-validates the file, and
+      // writes only if the result is still this preview.
       validation: ${validationSummary}(validation),
+      previewToken: await ${importPreviewToken}({ model: name, fileName: upload.fileName, fileBytes: upload.bytes, mappings, validation }),
     });
   } catch (err: any) {
     const known = ${importErrorStatus}(err);

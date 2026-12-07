@@ -30,7 +30,7 @@ export interface ImportOutcome {
 /** A validation as the dialog sees it. */
 export interface ImportValidationSummary {
   validCount: number;
-  /** The row numbers that would be created: what the dialog confirms. */
+  /** The row numbers that would be created. */
   validRows: number[];
   rejectedCount: number;
   rejected: ${RejectedRow}[];
@@ -41,7 +41,10 @@ export type CommitResult =
   | { status: "committed" | "replayed"; outcome: ImportOutcome }
   /** No row passes validation: nothing was written. */
   | { status: "nothing-to-import"; validation: ${ImportValidation} }
-  /** Revalidation accepts different rows than the user confirmed (data changed since the preview). */
+  /**
+   * The confirmation doesn't match the reviewed preview: another file or other mappings were sent,
+   * or revalidation now accepts different rows or values (the data changed since the preview).
+   */
   | { status: "changed"; validation: ${ImportValidation} };
 
 export interface CommitDependencies {
@@ -52,27 +55,72 @@ export interface CommitDependencies {
 }
 
 /**
+ * Identifies exactly what a preview showed: the file (its name and bytes), the mappings, and every
+ * row that would be created with the values it would be created with. The preview returns it, and
+ * a confirmation must send it back: confirming recomputes it from its own upload and revalidation,
+ * so another file, other mappings, or data that changed in between (even with the same valid row
+ * numbers) never pass as the preview the user reviewed.
+ */
+export async function importPreviewToken(input: {
+  model: string;
+  fileName: string;
+  fileBytes: Uint8Array;
+  mappings: ${ImportMapping}[];
+  validation: ${ImportValidation};
+}): Promise<string> {
+  const { model, fileName, fileBytes, mappings, validation } = input;
+  const reviewed = {
+    model,
+    fileName,
+    file: await sha256(fileBytes),
+    mappings: mappings.map(({ column, target }) => ({
+      column,
+      target: target ? { field: target.field, via: target.via ?? null } : null,
+    })),
+    valid: validation.valid.map((row) => [row.number, canonical(row.data)]),
+  };
+  return sha256(new TextEncoder().encode(JSON.stringify(reviewed)));
+}
+
+async function sha256(bytes: Uint8Array): Promise<string> {
+  // Web Crypto types want an ArrayBuffer-backed view; uploads and encoded text always are.
+  const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** A value with its object keys sorted, so equal values serialize identically. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object" && !(value instanceof Date)) {
+    const object = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(object).sort().map((key) => [key, canonical(object[key])]));
+  }
+  return value;
+}
+
+/**
  * Confirms an import: revalidates the file against the database as it is now, and writes the
- * accepted rows only if they are exactly the rows the user confirmed in the preview (\`accepted\`,
- * by row number). The records and the outcome commit in one transaction, once per request id; a
- * write failure rolls back the whole batch and is thrown as ImportWriteError.
+ * accepted rows only if the confirmation is exactly the preview the user reviewed (\`previewToken\`,
+ * see importPreviewToken). The records and the outcome commit in one transaction, once per request
+ * id; a write failure rolls back the whole batch and is thrown as ImportWriteError.
  */
 export async function commitImport(input: {
   requestId: string;
   model: string;
   fileName: string;
+  fileBytes: Uint8Array;
   file: ${ParsedImport};
   mappings: ${ImportMapping}[];
-  accepted: number[];
+  previewToken: string;
   schema: ${ImportSchema};
   deps: CommitDependencies;
 }): Promise<CommitResult> {
-  const { requestId, model, fileName, file, mappings, accepted, schema, deps } = input;
+  const { requestId, model, fileName, fileBytes, file, mappings, previewToken, schema, deps } = input;
   const validation = await ${validateImport}({ file, mappings, model, schema, reader: deps.reader });
-  const confirmed = new Set(accepted);
-  const sameRows = confirmed.size === validation.valid.length && validation.valid.every((row) => confirmed.has(row.number));
+  const reviewed =
+    validation.valid.length > 0 && (await importPreviewToken({ model, fileName, fileBytes, mappings, validation })) === previewToken;
 
-  if (validation.valid.length === 0 || !sameRows) {
+  if (!reviewed) {
     // A concurrent confirmation of this same request may have committed after the caller checked
     // the ledger: its records now fail revalidation as existing. Its outcome is the answer.
     const committed = await deps.findImportBatch<ImportOutcome>(requestId);
@@ -100,17 +148,11 @@ export function validationSummary(validation: ${ImportValidation}): ImportValida
 }
 
 /**
- * The row numbers a client confirmed, from its "accepted" form field (a JSON array of numbers),
- * or null when the field is missing or malformed.
+ * The preview a client confirmed, from its "preview" form field (the previewToken the preview
+ * returned, as plain text), or null when the field is missing or malformed.
  */
-export function parseAcceptedRows(raw: string | undefined): number[] | null {
-  if (raw === undefined) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.every((n) => Number.isSafeInteger(n) && n > 0) ? (parsed as number[]) : null;
-  } catch {
-    return null;
-  }
+export function parsePreviewToken(raw: string | undefined): string | null {
+  return raw !== undefined && /^[0-9a-f]{64}$/.test(raw) ? raw : null;
 }
 `;
 

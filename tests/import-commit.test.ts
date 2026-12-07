@@ -77,11 +77,14 @@ function routes(appDir: string, schema: PrismaSchema.ParsedSchema, stubs: Record
       return {
         shown,
         accepted,
-        result: await this.commit(model, requestId, fileName, text, { mappings: shown.body.mappings, accepted }),
+        result: await this.commit(model, requestId, fileName, text, { mappings: shown.body.mappings, preview: shown.body.previewToken }),
       };
     },
   };
 }
+
+/** A well-formed previewToken that no preview returned. */
+const UNSEEN_PREVIEW = "0".repeat(64);
 
 /** The row numbers a preview accepted: every row it didn't reject. */
 function acceptedRows(previewBody: any): number[] {
@@ -147,11 +150,11 @@ INSERT INTO "Category" ("name") VALUES ('Books');`,
   test("a retry after a dropped response returns the original outcome without importing again", async () => {
     const db = database();
     const api = routes(appDir, schema, { "@/lib/db": { db: db.db } });
-    const { accepted, result } = await api.previewAndCommit("User", "request-0002", "users.csv", usersCsv);
+    const { result } = await api.previewAndCommit("User", "request-0002", "users.csv", usersCsv);
 
     // The retry resends the same confirmation. Revalidating now would reject every row (they
     // exist), but the committed request is answered from the ledger first.
-    const retry = await api.commit("User", "request-0002", "users.csv", usersCsv, { mappings: [], accepted });
+    const retry = await api.commit("User", "request-0002", "users.csv", usersCsv, { mappings: [], preview: UNSEEN_PREVIEW });
 
     expect(retry).toEqual({ status: 200, body: { status: "replayed", outcome: result.body.outcome } });
     expect(await db.count("User")).toBe(3);
@@ -162,7 +165,7 @@ INSERT INTO "Category" ("name") VALUES ('Books');`,
     const db = database();
     const api = routes(appDir, schema, { "@/lib/db": { db: db.db } });
     const shown = await api.preview("User", "users.csv", usersCsv);
-    const fields = { mappings: shown.body.mappings, accepted: acceptedRows(shown.body) };
+    const fields = { mappings: shown.body.mappings, preview: shown.body.previewToken };
 
     const results = await Promise.all([
       api.commit("User", "request-0003", "users.csv", usersCsv, fields),
@@ -183,11 +186,11 @@ INSERT INTO "Category" ("name") VALUES ('Books');`,
     // Someone creates Alan between the preview and the confirmation.
     await db.db.insertInto("User").values({ email: "alan@example.com", name: "Alan" }).execute();
 
-    const res = await api.commit("User", "request-0004", "users.csv", usersCsv, { mappings: shown.body.mappings, accepted: acceptedRows(shown.body) });
+    const res = await api.commit("User", "request-0004", "users.csv", usersCsv, { mappings: shown.body.mappings, preview: shown.body.previewToken });
 
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("PREVIEW_CHANGED");
-    expect(res.body.error).toMatch(/changed since the preview \(1 now\)\. Nothing was written/);
+    expect(res.body.error).toMatch(/^This isn't the preview you reviewed: .* \(1 can be imported now\)\. Nothing was written/);
     expect(res.body.validation.rejected.map((r: any) => r.number)).toEqual([3, 4]);
     expect((await db.users()).map((u) => u.email)).toEqual(["ada@example.com", "alan@example.com"]);
     expect(await db.ledgerRows()).toEqual([]);
@@ -201,7 +204,7 @@ INSERT INTO "Category" ("name") VALUES ('Books');`,
     const shown = await api.preview("User", "users.csv", usersCsv);
     auth.ok = false;
 
-    const res = await api.commit("User", "request-0005", "users.csv", usersCsv, { mappings: shown.body.mappings, accepted: acceptedRows(shown.body) });
+    const res = await api.commit("User", "request-0005", "users.csv", usersCsv, { mappings: shown.body.mappings, preview: shown.body.previewToken });
 
     expect(res).toEqual({ status: 401, body: { error: "Unauthorized" } });
     expect(await db.count("User")).toBe(1);
@@ -233,7 +236,7 @@ INSERT INTO "Category" ("name") VALUES ('Books');`,
         { column: "email", target: { field: "email" } },
         { column: "name", target: { field: "name" } },
       ],
-      accepted: [2],
+      preview: UNSEEN_PREVIEW,
     });
 
     expect(res.status).toBe(422);
@@ -242,15 +245,15 @@ INSERT INTO "Category" ("name") VALUES ('Books');`,
     db.close();
   });
 
-  test("refuses a confirmation without a request id, mappings or accepted rows", async () => {
+  test("refuses a confirmation without a request id, mappings or the confirmed preview", async () => {
     const db = database();
     const api = routes(appDir, schema, { "@/lib/db": { db: db.db } });
     const mappings = [{ column: "email", target: { field: "email" } }];
 
-    expect((await api.commit("User", null, "u.csv", usersCsv, { mappings, accepted: [2] })).body.error).toMatch(/Idempotency-Key/);
-    expect((await api.commit("User", "request-0008", "u.csv", usersCsv, { accepted: [2] })).body.error).toMatch(/form field "mappings"/);
-    expect((await api.commit("User", "request-0008", "u.csv", usersCsv, { mappings })).body.error).toMatch(/form field "accepted"/);
-    expect((await api.commit("User", "request-0008", "u.csv", usersCsv, { mappings, accepted: "[0]" })).status).toBe(400);
+    expect((await api.commit("User", null, "u.csv", usersCsv, { mappings, preview: UNSEEN_PREVIEW })).body.error).toMatch(/Idempotency-Key/);
+    expect((await api.commit("User", "request-0008", "u.csv", usersCsv, { preview: UNSEEN_PREVIEW })).body.error).toMatch(/form field "mappings"/);
+    expect((await api.commit("User", "request-0008", "u.csv", usersCsv, { mappings })).body.error).toMatch(/form field "preview"/);
+    expect((await api.commit("User", "request-0008", "u.csv", usersCsv, { mappings, preview: "[2]" })).status).toBe(400);
     expect(await db.count("User")).toBe(1);
     db.close();
   });
@@ -260,7 +263,7 @@ INSERT INTO "Category" ("name") VALUES ('Books');`,
     const api = routes(appDir, schema, { "@/lib/db": { db: db.db } });
     await api.previewAndCommit("User", "request-0009", "users.csv", usersCsv);
 
-    const res = await api.commit("Category", "request-0009", "c.csv", "name\nGames\n", { mappings: [{ column: "name", target: { field: "name" } }], accepted: [2] });
+    const res = await api.commit("Category", "request-0009", "c.csv", "name\nGames\n", { mappings: [{ column: "name", target: { field: "name" } }], preview: UNSEEN_PREVIEW });
 
     expect(res).toEqual({ status: 409, body: { error: "Import request request-0009 was already used for User", code: "REQUEST_CONFLICT" } });
     expect(await db.count("Category")).toBe(1);
@@ -283,7 +286,7 @@ describe("Prisma", () => {
     const fake = fakePrisma(seed(), { withLedger: false });
     const api = routes(appDir, schema, { "@/lib/prisma": { prisma: fake.prisma }, "@prisma/client": { Prisma: { DbNull } } });
 
-    const res = await api.commit("Category", "request-0101", "c.csv", "name\nGames\n", { mappings: [{ column: "name", target: { field: "name" } }], accepted: [2] });
+    const res = await api.commit("Category", "request-0101", "c.csv", "name\nGames\n", { mappings: [{ column: "name", target: { field: "name" } }], preview: UNSEEN_PREVIEW });
 
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("LEDGER_SETUP");
@@ -297,8 +300,8 @@ describe("Prisma", () => {
     const api = routes(appDir, schema, { "@/lib/prisma": { prisma: fake.prisma }, "@prisma/client": { Prisma: { DbNull } } });
     const products = "name,price,seller email,category name\nLamp,10.50,ada@example.com,Books\nDesk,99,nobody@example.com,Books\n";
 
-    const { accepted, result } = await api.previewAndCommit("Product", "request-0102", "products.csv", products);
-    const retry = await api.commit("Product", "request-0102", "products.csv", products, { mappings: [], accepted });
+    const { result } = await api.previewAndCommit("Product", "request-0102", "products.csv", products);
+    const retry = await api.commit("Product", "request-0102", "products.csv", products, { mappings: [], preview: UNSEEN_PREVIEW });
 
     expect(result.status).toBe(201);
     expect(result.body.outcome).toMatchObject({ created: 1, skipped: [{ number: 3 }] });

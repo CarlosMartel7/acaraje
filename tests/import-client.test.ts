@@ -71,7 +71,7 @@ test("mixed file: the preview lists every rejected row, and confirming creates o
   const shown = await client.requestImportPreview("User", file);
   const action = client.confirmAction(shown.body);
   const rejected = client.rejectedRowViews(shown.body.validation.rejected, shown.body.fields, shown.body.rowLabel);
-  const done = await client.requestImportCommit("User", file, shown.body.mappings, shown.body.validation.validRows, client.newImportRequestId());
+  const done = await client.requestImportCommit("User", file, shown.body, client.newImportRequestId());
 
   expect(shown.body.sampleRows).toHaveLength(3);
   expect(action).toEqual({
@@ -94,7 +94,7 @@ test("valid file: every row is created", async () => {
   const file = csv("users.csv", "email,name\ngrace@example.com,Grace\n");
 
   const shown = await client.requestImportPreview("User", file);
-  const done = await client.requestImportCommit("User", file, shown.body.mappings, shown.body.validation.validRows, client.newImportRequestId());
+  const done = await client.requestImportCommit("User", file, shown.body, client.newImportRequestId());
 
   expect(client.confirmAction(shown.body)).toMatchObject({ enabled: true, label: "Import 1 row", note: "Every row will be created in User." });
   expect(client.outcomeSummary(done.body.outcome).detail).toBe("Every row of users.csv was imported.");
@@ -147,7 +147,7 @@ test("a session that ended before confirming writes nothing and says so", async 
   const shown = await client.requestImportPreview("User", file);
   state.signedIn = false;
 
-  const res = await client.requestImportCommit("User", file, shown.body.mappings, shown.body.validation.validRows, client.newImportRequestId());
+  const res = await client.requestImportCommit("User", file, shown.body, client.newImportRequestId());
 
   expect(res).toMatchObject({ ok: false, status: 401 });
   expect(client.commitFailureView(res)).toEqual({
@@ -166,7 +166,7 @@ test("a rolled-back batch is reported with its row and nothing is created", asyn
   const file = csv("products.csv", "name,price,stock,seller email,category name\nLamp,10,5,ada@example.com,Books\nDesk,99,-1,ada@example.com,Books\n");
   const shown = await client.requestImportPreview("Product", file);
 
-  const res = await client.requestImportCommit("Product", file, shown.body.mappings, shown.body.validation.validRows, client.newImportRequestId());
+  const res = await client.requestImportCommit("Product", file, shown.body, client.newImportRequestId());
   const view = client.commitFailureView(res);
 
   expect(view).toMatchObject({ title: "Import rolled back", canRetry: false, canReview: true });
@@ -182,14 +182,45 @@ test("after a dropped response, Try again resends the same request id and shows 
   const requestId = client.newImportRequestId();
   state.dropNextCommitResponse = true;
 
-  const dropped = await client.requestImportCommit("User", file, shown.body.mappings, shown.body.validation.validRows, requestId);
-  const retried = await client.requestImportCommit("User", file, shown.body.mappings, shown.body.validation.validRows, requestId);
+  const dropped = await client.requestImportCommit("User", file, shown.body, requestId);
+  const retried = await client.requestImportCommit("User", file, shown.body, requestId);
 
   expect(client.commitFailureView(dropped)).toMatchObject({ title: "The import may not have finished", canRetry: true });
   expect(retried).toMatchObject({ ok: true, status: 200, body: { status: "replayed" } });
   expect(retried.body.outcome.created).toBe(2);
   expect(state.commitIds).toEqual([requestId, requestId]);
   expect(await count("User")).toBe(3);
+  close();
+});
+
+test("a preview answering after a newer one was requested is dropped, in whatever order they arrive", async () => {
+  const { client, close } = panel();
+  const previews = client.latestRequest();
+  const shownFiles: string[] = [];
+  // As the dialog does: each preview checks, once answered, that it is still the newest request.
+  const preview = async (file: File, delay: number) => {
+    const isLatest = previews.next();
+    const res = await client.requestImportPreview("User", file);
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    if (isLatest()) shownFiles.push(res.body.fileName);
+  };
+
+  // A is chosen first but answers last.
+  await Promise.all([preview(csv("a.csv", "email,name\na@example.com,A\n"), 20), preview(csv("b.csv", "email,name\nb@example.com,B\n"), 0)]);
+
+  expect(shownFiles).toEqual(["b.csv"]);
+  close();
+});
+
+test("confirming another file than the one previewed writes nothing and asks to review again", async () => {
+  const { client, count, close } = panel();
+  const shown = await client.requestImportPreview("User", csv("a.csv", "email,name\na@example.com,A\n"));
+
+  const res = await client.requestImportCommit("User", csv("a.csv", "email,name\nb@example.com,B\n"), shown.body, client.newImportRequestId());
+
+  expect(res).toMatchObject({ ok: false, status: 409, code: "PREVIEW_CHANGED" });
+  expect(client.commitFailureView(res)).toMatchObject({ canRetry: false, canReview: true });
+  expect(await count("User")).toBe(1);
   close();
 });
 
@@ -202,12 +233,16 @@ test("request ids are accepted by the ledger, and differ per confirmation", () =
   close();
 });
 
-test("data that changed since the preview sends the user back to review it", () => {
+test("a confirmation that no longer matches the preview sends the user back to review it", () => {
   const { client, close } = panel();
   expect(client.commitFailureView({ ok: false, status: 409, code: "PREVIEW_CHANGED", error: "changed", body: {} })).toMatchObject({
-    title: "The data changed since the preview",
+    title: "This isn't the preview you reviewed",
     canReview: true,
     canRetry: false,
+  });
+  expect(client.commitFailureView({ ok: false, status: 422, code: "NOTHING_TO_IMPORT", error: "none", body: {} })).toMatchObject({
+    title: "The data changed since the preview",
+    canReview: true,
   });
   expect(client.commitFailureView({ ok: false, status: 409, code: "LEDGER_SETUP", error: "setup", body: { setup: "model X {}" } }).setup).toBe("model X {}");
   close();

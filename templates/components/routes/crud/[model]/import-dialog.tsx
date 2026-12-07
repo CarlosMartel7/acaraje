@@ -26,6 +26,7 @@ const ImportMapping = imp("t:ImportMapping@@/lib/import/mapping");
 const requestImportPreview = imp("requestImportPreview@@/lib/import/client");
 const requestImportCommit = imp("requestImportCommit@@/lib/import/client");
 const newImportRequestId = imp("newImportRequestId@@/lib/import/client");
+const latestRequest = imp("latestRequest@@/lib/import/client");
 const describeLimits = imp("describeLimits@@/lib/import/client");
 const targetKey = imp("targetKey@@/lib/import/client");
 const targetFromKey = imp("targetFromKey@@/lib/import/client");
@@ -49,12 +50,16 @@ export const writeImportDialog = () => code`
 /** Radix Select needs a non-empty value for "ignore this column". */
 const IGNORE = "__ignore__";
 
+/**
+ * Each step that shows a preview holds the file it was made from: confirming sends that file,
+ * never one chosen later.
+ */
 type Step =
-  | { name: "choose"; error?: string }
-  | { name: "preview"; preview: ${ImportPreview}; refreshing: boolean; error?: string }
-  | { name: "committing"; preview: ${ImportPreview} }
+  | { name: "choose"; reading?: string; error?: string }
+  | { name: "preview"; file: File; preview: ${ImportPreview}; refreshing: boolean; error?: string }
+  | { name: "committing"; file: File; preview: ${ImportPreview} }
   | { name: "done"; outcome: ${ImportOutcome}; replayed: boolean }
-  | { name: "failed"; preview: ${ImportPreview}; failure: ${CommitFailureView} };
+  | { name: "failed"; file: File; preview: ${ImportPreview}; failure: ${CommitFailureView} };
 
 function RejectedRows({ preview, rejected }: { preview: { fields: ${ImportPreview}["fields"]; rowLabel: string }; rejected: ${ImportPreview}["validation"]["rejected"] }) {
   const rows = ${rejectedRowViews}(rejected, preview.fields, preview.rowLabel);
@@ -113,21 +118,24 @@ export default function ImportDialog({
   const [mounted, setMounted] = ${useState}(false);
   ${useEffect}(() => setMounted(true), []);
   const [step, setStep] = ${useState}<Step>({ name: "choose" });
-  const [file, setFile] = ${useState}<File | null>(null);
   // Advisory only: this file name was imported in this session within 24 hours.
   const [repeatWarning, setRepeatWarning] = ${useState}<string | null>(null);
   // One id per confirmation of one preview: retries resend it, a new preview gets a new one.
   const requestId = ${useRef}<string | null>(null);
+  // Only the newest preview request may update the dialog.
+  const previews = ${useRef}(${latestRequest}()).current;
   const model = info.model;
 
   const busy = step.name === "committing" || (step.name === "preview" && step.refreshing);
 
   async function preview(chosen: File, mappings?: ${ImportMapping}[]) {
+    const isLatest = previews.next();
     requestId.current = null;
     setStep((s) => (s.name === "preview" ? { ...s, refreshing: true, error: undefined } : s));
     const res = await ${requestImportPreview}(model, chosen, mappings);
+    if (!isLatest()) return;
     if (res.ok) {
-      setStep({ name: "preview", preview: res.body, refreshing: false });
+      setStep({ name: "preview", file: chosen, preview: res.body, refreshing: false });
     } else {
       setStep((s) => (s.name === "preview" ? { ...s, refreshing: false, error: res.error } : { name: "choose", error: res.error }));
     }
@@ -135,25 +143,23 @@ export default function ImportDialog({
 
   async function choose(chosen: File | undefined) {
     if (!chosen) return;
-    setFile(chosen);
     const storage = ${browserStorage}();
     setRepeatWarning(storage ? ${recentImportWarning}(storage, info.sessionKey, chosen.name) : null);
-    setStep({ name: "choose" });
+    setStep({ name: "choose", reading: chosen.name });
     await preview(chosen);
   }
 
-  async function confirm(current: ${ImportPreview}) {
-    if (!file) return;
+  async function confirm(file: File, current: ${ImportPreview}) {
     requestId.current ??= ${newImportRequestId}();
-    setStep({ name: "committing", preview: current });
-    const res = await ${requestImportCommit}(model, file, current.mappings, current.validation.validRows, requestId.current);
+    setStep({ name: "committing", file, preview: current });
+    const res = await ${requestImportCommit}(model, file, current, requestId.current);
     if (res.ok) {
       const storage = ${browserStorage}();
       if (storage) ${rememberImportedFile}(storage, info.sessionKey, file.name, model);
       setStep({ name: "done", outcome: res.body.outcome, replayed: res.body.status === "replayed" });
       onImported();
     } else {
-      setStep({ name: "failed", preview: current, failure: ${commitFailureView}(res) });
+      setStep({ name: "failed", file, preview: current, failure: ${commitFailureView}(res) });
     }
   }
 
@@ -171,7 +177,7 @@ export default function ImportDialog({
       <div className="space-y-3">
         <label className="flex flex-col items-center justify-center gap-2 rounded border border-dashed border-border p-8 text-sm cursor-pointer hover:bg-secondary/20">
           <${FileUp} className="w-6 h-6 text-muted-foreground" />
-          <span className="font-medium">{file && !step.error ? \`Reading \${file.name}…\` : "Choose a file to import"}</span>
+          <span className="font-medium">{step.reading ? \`Reading \${step.reading}…\` : "Choose a file to import"}</span>
           <span className="text-xs text-muted-foreground">{${describeLimits}(info.limits)}</span>
           <input
             type="file"
@@ -220,6 +226,7 @@ export default function ImportDialog({
     );
   } else {
     const current = step.preview;
+    const file = step.file;
     const action = ${confirmAction}(current);
     const options = ${targetOptions}(current.fields);
     const validation = current.validation;
@@ -247,7 +254,7 @@ export default function ImportDialog({
                   <${Select}
                     value={${targetKey}(m.target) || IGNORE}
                     disabled={busy}
-                    onValueChange={(key) => file && preview(file, ${remap}(current.mappings, m.column, ${targetFromKey}(key === IGNORE ? "" : key)))}
+                    onValueChange={(key) => preview(file, ${remap}(current.mappings, m.column, ${targetFromKey}(key === IGNORE ? "" : key)))}
                   >
                     <${SelectTrigger} className="h-8 text-xs">
                       <${SelectValue} />
@@ -339,15 +346,15 @@ export default function ImportDialog({
 
     footer =
       step.name === "failed" && step.failure.canRetry ? (
-        <${Button} onClick={() => confirm(current)} className="flex-1">
+        <${Button} onClick={() => confirm(file, current)} className="flex-1">
           Try again
         </${Button}>
       ) : step.name === "failed" && step.failure.canReview ? (
-        <${Button} variant="outline" onClick={() => file && preview(file, current.mappings)} className="flex-1">
+        <${Button} variant="outline" onClick={() => preview(file, current.mappings)} className="flex-1">
           Preview again
         </${Button}>
       ) : step.name === "failed" ? null : (
-        <${Button} onClick={() => confirm(current)} disabled={!action.enabled || busy} className="flex-1">
+        <${Button} onClick={() => confirm(file, current)} disabled={!action.enabled || busy} className="flex-1">
           {(step.name === "committing" || (step.name === "preview" && step.refreshing)) && <${Loader2} className="w-3.5 h-3.5 animate-spin" />}
           {action.label}
         </${Button}>

@@ -19,16 +19,17 @@ const findImportBatch = imp("findImportBatch@@/lib/import/ledger");
 const runImportBatch = imp("runImportBatch@@/lib/import/ledger");
 const ImportRequestConflictError = imp("ImportRequestConflictError@@/lib/import/ledger");
 const commitImport = imp("commitImport@@/lib/import/commit");
-const parseAcceptedRows = imp("parseAcceptedRows@@/lib/import/commit");
+const parsePreviewToken = imp("parsePreviewToken@@/lib/import/commit");
 const validationSummary = imp("validationSummary@@/lib/import/commit");
 const ImportOutcome = imp("t:ImportOutcome@@/lib/import/commit");
 
 /**
  * app/api/import/[model]/commit/route.ts: confirms an import. The client sends the same file and
- * mappings it previewed, the row numbers it confirmed ("accepted"), and an Idempotency-Key header
- * it reuses on every retry of this confirmation. A request id that already committed returns its
- * original outcome before the file is even read; otherwise the file is re-read, revalidated, and
- * written in one transaction only if the accepted rows are still exactly the confirmed ones.
+ * mappings it previewed, the previewToken of the preview it confirmed ("preview"), and an
+ * Idempotency-Key header it reuses on every retry of this confirmation. A request id that already
+ * committed returns its original outcome before the file is even read; otherwise the file is
+ * re-read, revalidated, and written in one transaction only if file, mappings, accepted rows and
+ * their values are still exactly the reviewed preview.
  */
 export const writeImportCommitRoute = () => code`
 const LEDGER_SETUP_MESSAGE =
@@ -74,18 +75,19 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
     }
     const checked = ${checkMappings}(sentMappings, file.columns, config);
     if (!checked.ok) return ${NextResponse}.json({ error: checked.error }, { status: 400 });
-    const accepted = ${parseAcceptedRows}(upload.field("accepted"));
-    if (!accepted) {
-      return ${NextResponse}.json({ error: "Send the row numbers you confirmed (form field \\"accepted\\", a JSON array)." }, { status: 400 });
+    const previewToken = ${parsePreviewToken}(upload.field("preview"));
+    if (!previewToken) {
+      return ${NextResponse}.json({ error: "Send the preview you confirmed (form field \\"preview\\", its previewToken)." }, { status: 400 });
     }
 
     const result = await ${commitImport}({
       requestId,
       model: name,
       fileName: upload.fileName,
+      fileBytes: upload.bytes,
       file,
       mappings: checked.mappings,
-      accepted,
+      previewToken,
       schema: ${importSchema},
       deps: {
         reader: ${importReader},
@@ -112,7 +114,7 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
       case "changed":
         return ${NextResponse}.json(
           {
-            error: \`The rows that can be imported changed since the preview (\${result.validation.valid.length} now). Nothing was written; review the preview again before confirming.\`,
+            error: \`This isn't the preview you reviewed: the file, the mappings or the data changed since then (\${result.validation.valid.length} can be imported now). Nothing was written; review the preview again before confirming.\`,
             code: "PREVIEW_CHANGED",
             validation: ${validationSummary}(result.validation),
           },

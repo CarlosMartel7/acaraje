@@ -45,6 +45,8 @@ export interface ImportPreview {
   skipped: ${SkippedColumn}[];
   limits: ${ImportLimits};
   validation: ${ImportValidationSummary};
+  /** Identifies this preview; confirming sends it back, so only what was reviewed is written. */
+  previewToken: string;
 }
 
 /** A route's answer: its JSON body, or why there is none to use. */
@@ -78,7 +80,8 @@ const base = (model: string) => \`/api/import/\${encodeURIComponent(model)}\`;
 function uploadForm(file: File, fields: Record<string, unknown>): FormData {
   const form = new FormData();
   form.set("file", file, file.name);
-  for (const [name, value] of Object.entries(fields)) form.set(name, JSON.stringify(value));
+  // Text fields go as they are (the previewToken); anything else as JSON (the mappings).
+  for (const [name, value] of Object.entries(fields)) form.set(name, typeof value === "string" ? value : JSON.stringify(value));
   return form;
 }
 
@@ -95,21 +98,37 @@ export function requestImportPreview(model: string, file: File, mappings?: ${Imp
 }
 
 /**
- * Confirms the previewed import of \`accepted\` rows. \`requestId\` identifies this confirmation:
- * a retry must send the same one, so it returns the committed outcome instead of importing twice.
+ * Confirms a preview: send the file the preview was made from with that preview's mappings and
+ * previewToken. The server writes only if they still describe the reviewed preview. \`requestId\`
+ * identifies this confirmation: a retry must send the same one, so it returns the committed
+ * outcome instead of importing twice.
  */
 export function requestImportCommit(
   model: string,
   file: File,
-  mappings: ${ImportMapping}[],
-  accepted: number[],
+  preview: Pick<ImportPreview, "mappings" | "previewToken">,
   requestId: string,
 ): Promise<ImportResponse<{ status: "committed" | "replayed"; outcome: ${ImportOutcome} }>> {
   return send(\`\${base(model)}/commit\`, {
     method: "POST",
     headers: { "Idempotency-Key": requestId },
-    body: uploadForm(file, { mappings: toMappings(mappings), accepted }),
+    body: uploadForm(file, { mappings: toMappings(preview.mappings), preview: preview.previewToken }),
   });
+}
+
+/**
+ * Keeps only the newest of overlapping requests: \`next()\` starts one and returns a check that
+ * stays true until another starts. A preview that answers after a newer one was requested (another
+ * file chosen, the mappings edited) is dropped instead of replacing what the user now sees.
+ */
+export function latestRequest(): { next(): () => boolean } {
+  let current = 0;
+  return {
+    next() {
+      const ticket = ++current;
+      return () => ticket === current;
+    },
+  };
 }
 
 /** Mappings as the routes take them (a suggestion's note is the dialog's to show, not to send). */
@@ -258,6 +277,7 @@ export function commitFailureView(res: Extract<ImportResponse<unknown>, { ok: fa
     case "WRITE_FAILED":
       return view("Import rolled back", { canReview: true });
     case "PREVIEW_CHANGED":
+      return view("This isn't the preview you reviewed", { canReview: true });
     case "NOTHING_TO_IMPORT":
       return view("The data changed since the preview", { canReview: true });
     case "LEDGER_SETUP":

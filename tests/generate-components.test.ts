@@ -256,8 +256,12 @@ test("the CRUD table offers Import, enabled only for a model that takes imports,
   expect(list).toMatch(/disabled=\{!importInfo\}/);
   expect(list).toMatch(/<ImportDialog\s+info=\{importInfo\}\s+onClose=\{\(\) => setImportOpen\(false\)\}\s+onImported=\{fetchData\}\s*\/>/);
   expect(dialog.startsWith('"use client";')).toBe(true);
-  // The confirm button only ever sends the rows the preview validated, and is disabled with none.
-  expect(dialog).toMatch(/current\.validation\.validRows,\s+requestId\.current/);
+  // Confirming sends the preview shown with the file that preview was made from, and a preview
+  // answering after a newer request (another file, edited mappings) is dropped.
+  expect(dialog).toMatch(/requestImportCommit\(model, file, current, requestId\.current\)/);
+  expect(dialog).toMatch(/const file = step\.file;/);
+  expect(dialog).toMatch(/setStep\(\{ name: "preview", file: chosen, preview: res\.body, refreshing: false \}\)/);
+  expect(dialog).toMatch(/const isLatest = previews\.next\(\);[\s\S]*?await requestImportPreview\([^)]*\);\s+if \(!isLatest\(\)\) \{\s+return;\s+\}/);
   expect(dialog).toMatch(/disabled=\{!action\.enabled \|\| busy\}/);
   expect(dialog).toMatch(/aria-label="Rejected rows"/);
   // A file name is remembered only once its import succeeded, and the warning never disables confirm.
