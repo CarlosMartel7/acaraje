@@ -1,0 +1,98 @@
+import { code, imp } from "ts-poet";
+
+const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters");
+const ExportFormat = imp("t:ExportFormat@@/lib/export/request");
+const ExportErrorCode = imp("t:ExportErrorCode@@/lib/export/request");
+const ExportColumnMode = imp("t:ExportColumnMode@@/lib/export/columns");
+
+// Written to lib/export/download.ts: the browser side of an export. It previews the result, then
+// fetches the whole file and only then hands it to the browser as a download, so a failed export
+// never leaves a partial file behind.
+const writeExportDownload = () => code`
+/** What the list shows right now: an export holds exactly these rows, in this order. */
+export interface ExportListState {
+  filters: Crud.FilterGroup;
+  search: string;
+  sortField: string;
+  sortOrder: Crud.SortOrder;
+}
+
+export interface ExportChoice {
+  format: ${ExportFormat};
+  columns: ${ExportColumnMode};
+  uuidSuffix: boolean;
+}
+
+/** A refusal or failure reported by the export route. */
+export class ExportRequestError extends Error {
+  readonly code: ${ExportErrorCode} | "failed";
+  readonly details: Record<string, string | number>;
+  constructor(message: string, code: ${ExportErrorCode} | "failed", details: Record<string, string | number> = {}) {
+    super(message);
+    this.name = "ExportRequestError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
+function bodyOf(list: ExportListState, choice: ExportChoice, preview: boolean) {
+  return {
+    ...choice,
+    preview,
+    // The same filters the list request sends: conditions still waiting for a value are left out.
+    filters: ${completeFilters}(list.filters) ?? undefined,
+    search: list.search,
+    sortField: list.sortField || undefined,
+    sortOrder: list.sortOrder,
+  };
+}
+
+async function post(model: string, body: unknown): Promise<Response> {
+  const res = await fetch("/api/export/" + encodeURIComponent(model), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    credentials: "include",
+  });
+  if (res.ok) return res;
+  const data = await res.json().catch(() => ({}));
+  throw new ExportRequestError(data?.error || res.statusText || "Export failed", data?.code ?? "failed", data?.details ?? {});
+}
+
+/** How many rows the export would hold, and the server's limit. Generates nothing. */
+export async function previewExport(model: string, list: ExportListState, choice: ExportChoice): Promise<{ matching: number; limit: number }> {
+  const res = await post(model, bodyOf(list, choice, true));
+  return res.json();
+}
+
+function filenameOf(res: Response, fallback: string): string {
+  const match = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
+  return match ? match[1] : fallback;
+}
+
+/**
+ * Generates the export and, once the whole file has arrived, starts the browser download.
+ * Resolves with the number of rows the file holds.
+ */
+export async function downloadExport(model: string, list: ExportListState, choice: ExportChoice): Promise<{ rows: number; filename: string }> {
+  const res = await post(model, bodyOf(list, choice, false));
+  const blob = await res.blob();
+  const filename = filenameOf(res, model + "." + choice.format);
+
+  const url = URL.createObjectURL(blob);
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    // Give the browser a moment to start reading the blob before releasing it.
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+  return { rows: Number(res.headers.get("X-Export-Row-Count") ?? 0), filename };
+}
+`;
+
+export default writeExportDownload;

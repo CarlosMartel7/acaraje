@@ -11,8 +11,8 @@ const STUBS_DIR = ".acaraje-type-check";
 /**
  * Type-checks the schema-dependent code `acaraje init` and `acaraje update-schema` generate in a
  * panel (`dir`): the CRUD routes (REST) or crud router and handlers (tRPC), the seed endpoints and
- * the lib/seeder code they use, lib/crud and lib/parsed-schema.ts. Compiled with the repository's own `tsc` in strict mode against the real
- * Kysely and zod types; only what the CLI repository doesn't install — Next.js, tRPC and the
+ * the lib/seeder code they use, lib/crud, lib/export, lib/import, the export and import routes and lib/parsed-schema.ts. Compiled with the repository's own `tsc` in strict mode against the real
+ * Kysely, zod and fflate types; only what the CLI repository doesn't install — Next.js, tRPC and the
  * database clients — is stubbed, by its public shape. Returns "" when the compiler exits cleanly,
  * its diagnostics (or a note about the exit code) when it fails, and throws when it can't start.
  *
@@ -31,10 +31,26 @@ export declare class NextResponse extends Response {
 }
 `,
   );
+  // The export and import routes check the session themselves (lib/auth/require-auth.ts reads the cookie).
+  fs.writeFileSync(
+    path.join(stubs, "next-headers.d.ts"),
+    `export declare function cookies(): Promise<{ get(name: string): { name: string; value: string } | undefined }>;\n`,
+  );
   // lib/db.ts and lib/prisma.ts export these clients; the real ones need a database driver or a
   // generated Prisma client. Prisma's delegates are reached by model name, hence the index type.
   fs.writeFileSync(path.join(stubs, "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
   fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: Record<string, any>;\n`);
+  // The Prisma REST routes type the request body with the generated client's input types, which
+  // exist once per model; declare them for every model the panel has routes for. Data Import also
+  // writes Prisma's null sentinels (Prisma.DbNull).
+  const crudDir = path.join(dir, "app", "api", "crud");
+  const models = fs.existsSync(crudDir) ? fs.readdirSync(crudDir).filter((name) => fs.statSync(path.join(crudDir, name)).isDirectory()) : [];
+  fs.writeFileSync(
+    path.join(stubs, "prisma-client.d.ts"),
+    `export declare namespace Prisma {\n  const DbNull: unknown;\n  const JsonNull: unknown;\n${models
+      .map((model) => `  type ${model}UncheckedCreateInput = Record<string, unknown>;\n  type ${model}UncheckedUpdateInput = Record<string, unknown>;\n`)
+      .join("")}}\n`,
+  );
   fs.writeFileSync(
     path.join(stubs, "trpc-server.d.ts"),
     `export declare class TRPCError extends Error {
@@ -83,20 +99,29 @@ export declare function internalError(err: unknown, fallback: string): never;
         paths: {
           "@/lib/db": ["./db.d.ts"],
           "@/lib/prisma": ["./prisma.d.ts"],
+          "@prisma/client": ["./prisma-client.d.ts"],
           "@/server/trpc/init": ["./trpc-init.d.ts"],
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
+          "next/headers": ["./next-headers.d.ts"],
           "@trpc/server": ["./trpc-server.d.ts"],
           "@faker-js/faker": ["./faker.d.ts"],
           kysely: [path.join(ROOT, "node_modules", "kysely")],
           zod: [path.join(ROOT, "node_modules", "zod")],
+          fflate: [path.join(ROOT, "node_modules", "fflate")],
         },
       },
       include: [
         "global.d.ts",
         "../lib/crud/**/*.ts",
+        "../lib/export/**/*.ts",
+        "../lib/import/**/*.ts",
         "../lib/parsed-schema.ts",
         "../app/api/crud/**/*.ts",
+        // The export download and import routes, in both API layers; they pull in lib/export,
+        // lib/import and lib/auth (the real login check, lib/auth/require-auth.ts).
+        "../app/api/export/**/*.ts",
+        "../app/api/import/**/*.ts",
         "../server/trpc/routers/crud/**/*.ts",
         // The seed endpoints build a Schema.SchemaData from lib/parsed-schema.ts; they pull in
         // lib/seeder and lib/model-store.
@@ -117,5 +142,93 @@ export declare function internalError(err: unknown, fallback: string): never;
     return output || `tsc exited with code ${error.status} without printing a diagnostic`;
   } finally {
     fs.rmSync(stubs, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Type-checks a Better Auth panel's lib/auth, scripts/acaraje-auth.ts, app/api/auth and proxy.ts in `dir`
+ * against the real Better Auth and Kysely types (both devDependencies of the CLI repository), so
+ * the generated configuration and every Better Auth API the script calls are checked by the
+ * compiler. When the panel's CRUD code was generated too, the Data Import routes and lib/import
+ * are checked with them, against this login check's session rather than the classic one. Only
+ * the project's database clients (and the generated Prisma Client's namespace) are stubbed:
+ * lib/prisma.ts needs a generated Prisma client, and the Kysely client needs a driver. Same result
+ * contract as typeCheckPanel.
+ */
+export function typeCheckBetterAuth(dir: string): string {
+  const stubs = path.join(dir, STUBS_DIR);
+  fs.mkdirSync(stubs, { recursive: true });
+  fs.writeFileSync(path.join(stubs, "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
+  fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: any;\n`);
+  // The generated Prisma Client's namespace, for the sentinels Data Import writes (Prisma.DbNull).
+  fs.writeFileSync(path.join(stubs, "prisma-client.d.ts"), `export declare namespace Prisma {\n  const DbNull: unknown;\n  const JsonNull: unknown;\n}\n`);
+  // lib/parsed-schema.ts is typed with the panel's global PrismaSchema types.
+  fs.writeFileSync(path.join(stubs, "global.d.ts"), writeGlobalTypes().toString());
+  // The parts of Next.js the generated auth routes and proxy use (Next isn't installed here).
+  fs.writeFileSync(
+    path.join(stubs, "next-server.d.ts"),
+    `export declare class NextRequest extends Request {
+  nextUrl: URL;
+}
+export declare class NextResponse extends Response {
+  static json(body: unknown, init?: ResponseInit): NextResponse;
+  static redirect(url: string | URL, status?: number): NextResponse;
+  static next(): NextResponse;
+}
+`,
+  );
+  fs.writeFileSync(path.join(stubs, "next-headers.d.ts"), `export declare function headers(): Promise<Headers>;\n`);
+  const tsconfig = path.join(stubs, "tsconfig.json");
+  fs.writeFileSync(
+    tsconfig,
+    JSON.stringify({
+      compilerOptions: {
+        target: "ES2022",
+        module: "esnext",
+        moduleResolution: "bundler",
+        lib: ["ES2022", "DOM"],
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        types: ["node"],
+        typeRoots: [path.join(ROOT, "node_modules", "@types")],
+        paths: {
+          "@/lib/db": ["./db.d.ts"],
+          "@/lib/prisma": ["./prisma.d.ts"],
+          "@prisma/client": ["./prisma-client.d.ts"],
+          "@/*": ["../*"],
+          "next/server": ["./next-server.d.ts"],
+          "next/headers": ["./next-headers.d.ts"],
+        },
+      },
+      // proxy.ts and app/api/auth exist once the whole panel is generated, and app/api/import with
+      // lib/import once its CRUD code is.
+      include: [
+        "global.d.ts",
+        "../lib/auth/**/*.ts",
+        "../scripts/**/*.ts",
+        "../app/api/auth/**/*.ts",
+        "../proxy.ts",
+        "../lib/import/**/*.ts",
+        "../app/api/import/**/*.ts",
+      ],
+    }),
+  );
+  // Package imports (better-auth and its subpaths, kysely) resolve through the repository's own
+  // node_modules, with their package.json exports intact.
+  const nodeModules = path.join(dir, "node_modules");
+  const linked = !fs.existsSync(nodeModules);
+  if (linked) fs.symlinkSync(path.join(ROOT, "node_modules"), nodeModules, "dir");
+
+  try {
+    execFileSync(TSC, ["-p", tsconfig], { encoding: "utf-8", stdio: "pipe" });
+    return "";
+  } catch (error: any) {
+    if (typeof error?.status !== "number") throw error;
+    const output = `${error.stdout ?? ""}${error.stderr ?? ""}`.trim();
+    return output || `tsc exited with code ${error.status} without printing a diagnostic`;
+  } finally {
+    fs.rmSync(stubs, { recursive: true, force: true });
+    if (linked) fs.unlinkSync(nodeModules);
   }
 }

@@ -94,26 +94,31 @@ function openPanel(dir: string, orm: Orm, api: ApiLayer, options: { failOnProduc
   let ids: { product: unknown; seller: unknown; category: unknown };
 
   if (orm === "prisma") {
-    const prisma = fakePrisma(["user", "category", "product", "order", "orderItem", "review", "manufacturer"], {
-      user: ["email"],
-      category: ["name"],
-    });
-    prisma.tables().user.push({ id: "u1", email: "ana@example.com", name: "Ana", role: "SELLER" });
-    prisma.tables().user.push({ id: "u2", email: "bo@example.com", name: "Bo", role: "SELLER" });
-    prisma.tables().category.push({ id: "c1", name: "Lighting" });
-    prisma.tables().product.push({
-      id: "p1", name: "Lamp", imageUrl: IMAGE, price: "19.90", stock: 4, status: "PUBLISHED", sellerId: "u1", categoryId: "c1",
-      createdAt: "2026-01-01T00:00:00.000Z", ...(updated ? { weight: 2.5 } : {}),
-    });
+    const fake = fakePrisma(
+      {
+        user: [
+          { id: "u1", email: "ana@example.com", name: "Ana", role: "SELLER" },
+          { id: "u2", email: "bo@example.com", name: "Bo", role: "SELLER" },
+        ],
+        category: [{ id: "c1", name: "Lighting" }],
+        product: [{
+          id: "p1", name: "Lamp", imageUrl: IMAGE, price: "19.90", stock: 4, status: "PUBLISHED", sellerId: "u1", categoryId: "c1",
+          createdAt: "2026-01-01T00:00:00.000Z", ...(updated ? { weight: 2.5 } : {}),
+        }],
+        order: [], orderItem: [], review: [], manufacturer: [],
+      },
+      { uniques: { user: ["email"], category: ["name"] }, withLedger: false },
+    );
+    const prisma = fake.prisma;
     if (options.failOnProductInsert) {
       let inserts = 0;
-      prisma.hooks.beforeCreate = (name: string) => {
+      fake.hooks.beforeCreate = (name: string) => {
         if (name === "product" && ++inserts === options.failOnProductInsert) throw new Error("disk full");
       };
     }
     stubs = { "@/lib/prisma": { prisma } };
     const delegates: Record<string, string> = { Product: "product", Manufacturer: "manufacturer" };
-    rows = async (model) => prisma.tables()[delegates[model]].map((r: any) => ({ ...r }));
+    rows = async (model) => fake.tables()[delegates[model]].map((r: any) => ({ ...r }));
     ids = { product: "p1", seller: "u1", category: "c1" };
   } else {
     const trigger = options.failOnProductInsert

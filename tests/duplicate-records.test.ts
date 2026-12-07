@@ -236,11 +236,12 @@ describe("Prisma (REST and tRPC)", () => {
   const { recordVersion } = loadGeneratedModule(restDir, "lib/crud/duplication.ts");
 
   function setup() {
-    const prisma = fakePrisma(["product", "user", "category"], { user: ["email"] });
-    prisma.tables().user.push({ id: "u1", email: "ana@x.io", name: "Ana", role: "SELLER" });
-    prisma.tables().category.push({ id: "c1", name: "Lighting" });
     const source = { id: "p1", name: "Lamp", price: "19.90", stock: 4, status: "PUBLISHED", sellerId: "u1", categoryId: "c1", createdAt: "2026-01-01T00:00:00.000Z" };
-    prisma.tables().product.push(source);
+    const fake = fakePrisma(
+      { product: [source], user: [{ id: "u1", email: "ana@x.io", name: "Ana", role: "SELLER" }], category: [{ id: "c1", name: "Lighting" }] },
+      { uniques: { user: ["email"] }, withLedger: false },
+    );
+    const prisma = fake.prisma;
     const stubs = { "next/server": nextServerStub, "@/lib/prisma": { prisma }, "@/lib/parsed-schema": { parsedSchema: schema } };
     const route = loadGeneratedModule(restDir, "app/api/crud/Product/[id]/route.ts", stubs);
     const handlers = loadGeneratedModule(trpcDir, "server/trpc/routers/crud/models/Product.ts", {
@@ -248,27 +249,27 @@ describe("Prisma (REST and tRPC)", () => {
       "@/server/trpc/init": trpcInitStub,
       "@trpc/server": { TRPCError: TRPCErrorStub },
     }).handlers;
-    return { prisma, route, handlers, version: recordVersion(source) };
+    return { fake, route, handlers, version: recordVersion(source) };
   }
 
   test("creates the batch in one interactive transaction, generating a key per copy", async () => {
-    const { prisma, route, version } = setup();
+    const { fake, route, version } = setup();
     const res = await route.POST(json({ copies: 3, sourceVersion: version }), params("p1"));
 
     expect(res.status).toBe(201);
-    expect(res.body.ids).toEqual(["id-1", "id-2", "id-3"]);
-    expect(prisma.tables().product.slice(1).map((p: any) => [p.name, p.sellerId, p.categoryId])).toEqual([
+    expect(res.body.ids).toEqual(["gen-1", "gen-2", "gen-3"]);
+    expect(fake.tables().product.slice(1).map((p: any) => [p.name, p.sellerId, p.categoryId])).toEqual([
       ["Lamp", "u1", "c1"],
       ["Lamp", "u1", "c1"],
       ["Lamp", "u1", "c1"],
     ]);
-    expect(prisma.transactions).toEqual([{ maxWait: 10000, timeout: 60000 }]);
+    expect(fake.transactions).toEqual([{ maxWait: 10000, timeout: 60000 }]);
   });
 
   test("a failure part-way through leaves no copy", async () => {
-    const { prisma, route, version } = setup();
+    const { fake, route, version } = setup();
     let creates = 0;
-    prisma.hooks.beforeCreate = (name: string) => {
+    fake.hooks.beforeCreate = (name: string) => {
       if (name === "product" && ++creates === 2) throw new Error("connection lost");
     };
     const log = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -278,15 +279,15 @@ describe("Prisma (REST and tRPC)", () => {
     expect(res.body.error).toBe("Failed to duplicate record");
     expect(log).toHaveBeenCalledWith("Failed to duplicate record", expect.objectContaining({ message: "connection lost" }));
     log.mockRestore();
-    expect(prisma.tables().product).toHaveLength(1);
+    expect(fake.tables().product).toHaveLength(1);
   });
 
   test("an invalid reference is rejected, and tRPC reports it as BAD_REQUEST", async () => {
-    const { prisma, handlers, version } = setup();
+    const { fake, handlers, version } = setup();
     await expect(
       handlers.duplicate("p1", { copies: 1, sourceVersion: version, values: { name: "Desk", price: "1", sellerId: "ghost", categoryId: "c1" } }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST", message: "sellerId refers to a User that doesn't exist. Choose another one with Edit before." });
-    expect(prisma.tables().product).toHaveLength(1);
+    expect(fake.tables().product).toHaveLength(1);
   });
 });
 

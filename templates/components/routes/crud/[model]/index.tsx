@@ -1,10 +1,12 @@
 import { code, imp } from "ts-poet";
 
 const useEffect = imp("useEffect@react")
+const useState = imp("useState@react")
 const useMemo = imp("useMemo@react")
 const useRouter = imp("useRouter@next/navigation")
 const Link = imp("Link=next/link")
 const Plus = imp("Plus@lucide-react")
+const Upload = imp("Upload@lucide-react")
 const Search = imp("Search@lucide-react")
 const Trash2 = imp("Trash2@lucide-react")
 const Pencil = imp("Pencil@lucide-react")
@@ -17,6 +19,7 @@ const Copy = imp("Copy@lucide-react")
 const CopyPlus = imp("CopyPlus@lucide-react")
 const Check = imp("Check@lucide-react")
 const X = imp("X@lucide-react")
+const Download = imp("Download@lucide-react")
 const toast = imp("toast@sonner")
 const ColumnDef = imp("t:ColumnDef@@tanstack/react-table")
 const RowSelectionState = imp("t:RowSelectionState@@tanstack/react-table")
@@ -47,8 +50,12 @@ const TableHeader = imp("TableHeader@@/components/ui/table")
 const TableRow = imp("TableRow@@/components/ui/table")
 const CrudListBodySkeleton = imp("CrudListBodySkeleton@@/components/routes/skeletons")
 const DeleteModal = imp("DeleteModal=./delete-modal")
+const ImportDialog = imp("ImportDialog=./import-dialog")
+const fetchImportInfo = imp("fetchImportInfo@@/lib/import/client")
+const ImportInfo = imp("t:ImportInfo@@/lib/import/client")
 const CRUD_DELETE_ALL_SENTINEL = imp("CRUD_DELETE_ALL_SENTINEL@./delete-modal")
 const FilterBar = imp("FilterBar@./filter-bar")
+const ExportDialog = imp("ExportDialog=./export-dialog")
 const AcarajeCalls_crud = imp("AcarajeCalls_crud=./[[api-calls]]")
 
 export const writeCrudListContent = () => code`
@@ -145,6 +152,26 @@ export default function CrudListContent() {
   } = ${AcarajeCalls_crud}();
 
   const router = ${useRouter}();
+  const [exportOpen, setExportOpen] = ${useState}(false);
+
+  // Data Import: whether this table takes imports (asked once per table), and the open dialog.
+  const [importInfo, setImportInfo] = ${useState}<${ImportInfo} | null>(null);
+  const [importUnavailable, setImportUnavailable] = ${useState}<string | null>(null);
+  const [importOpen, setImportOpen] = ${useState}(false);
+  ${useEffect}(() => {
+    let cancelled = false;
+    setImportInfo(null);
+    setImportUnavailable(null);
+    ${fetchImportInfo}(model).then((res) => {
+      if (cancelled) return;
+      if (!res.ok) setImportUnavailable(res.error);
+      else if (!res.body.importable) setImportUnavailable(\`Records can't be imported into \${model}: \${res.body.reason}.\`);
+      else setImportInfo(res.body);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [model]);
 
   ${useEffect}(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 300);
@@ -207,13 +234,13 @@ export default function CrudListContent() {
     };
 
     const dataColumns: ${ColumnDef}<typeof tableFeatureSet, Crud.RecordRow, any>[] = columns.map((col) => ({
-      id: col,
-      accessorFn: (row) => row[col],
-      header: col,
+      id: col.key,
+      accessorFn: (row) => row[col.key],
+      header: col.label,
       cell: ({ row }) => (
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className={${cn}("min-w-0 truncate whitespace-nowrap", col === "id" ? "text-muted-foreground/60" : "text-foreground")}>
-            {formatCell(row.original[col])}
+          <span className={${cn}("min-w-0 truncate whitespace-nowrap", col.key === "id" ? "text-muted-foreground/60" : "text-foreground")}>
+            {formatCell(row.original[col.key])}
           </span>
           <${Button}
             type="button"
@@ -224,7 +251,7 @@ export default function CrudListContent() {
             title="Copy to clipboard"
             onClick={(e) => {
               e.stopPropagation();
-              const text = serializeForClipboard(row.original[col]);
+              const text = serializeForClipboard(row.original[col.key]);
               void navigator.clipboard
                 .writeText(text)
                 .then(() => ${toast}.success("Copied"))
@@ -349,6 +376,14 @@ export default function CrudListContent() {
 
   return (
     <div className="p-8 space-y-6 animate-in">
+      {exportOpen && (
+        <${ExportDialog}
+          model={model}
+          list={{ filters, search: debouncedSearch, sortField, sortOrder }}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
+
       {deleteIds.length > 0 && (
         <${DeleteModal}
           ids={deleteIds}
@@ -357,6 +392,9 @@ export default function CrudListContent() {
           onCancel={() => setDeleteIds([])}
           loading={deleteLoading}
         />
+      )}
+      {importOpen && importInfo && (
+        <${ImportDialog} info={importInfo} onClose={() => setImportOpen(false)} onImported={fetchData} />
       )}
 
       {duplicating?.editing && duplication?.plan && (
@@ -408,6 +446,19 @@ export default function CrudListContent() {
             </${Button}>
             <${Button} variant="outline" size="icon" onClick={fetchData}>
               <${RefreshCw} className="w-4 h-4" />
+            </${Button}>
+            <${Button} variant="outline" onClick={() => setExportOpen(true)}>
+              <${Download} className="w-3.5 h-3.5" />
+              Export
+            </${Button}>
+            <${Button}
+              variant="outline"
+              disabled={!importInfo}
+              title={importUnavailable ?? undefined}
+              onClick={() => setImportOpen(true)}
+            >
+              <${Upload} className="w-3.5 h-3.5" />
+              Import
             </${Button}>
             <${Button} variant="outline" asChild>
               <${Link} href={${acarajePath}(\`/crud/\${model}/new\`)} className="flex items-center gap-2">

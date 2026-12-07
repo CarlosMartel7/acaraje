@@ -2,6 +2,10 @@ import fs from "fs";
 import path from "path";
 import { prismaParser } from "../steps/prisma-parser";
 import { sqlParser } from "../steps/sql-parser";
+import { panelSchema } from "../auth/panel-schema";
+import { ResolvedBetterAuth, validateBetterAuth } from "../auth/validate";
+import { AUTH_FINGERPRINT_FILE, AUTH_FINGERPRINT_PREFIX, authFingerprint, readAuthFingerprint } from "../auth/fingerprint";
+import { isBetterAuth } from "../shared/design-config";
 import { UpdateConfig } from "./config";
 import { readGeneratedSchema } from "./generated-state";
 import { RoutePlan, planRoutes } from "./routes";
@@ -23,6 +27,37 @@ export function parseCurrentSchema(config: UpdateConfig): PrismaSchema.ParsedSch
   return config.orm === "prisma" ? prismaParser(config.schemaFile) : sqlParser(config.schemaFile, config.sqlDialect!);
 }
 
+// A Better Auth panel signs in through lib/auth/better-auth.ts, which init generated for the mapped
+// models and fields. There is no supported way to update it yet, so a schema that no longer fits
+// the mapping (a renamed, removed or retyped mapped field or model) stops the update before any
+// question or migration: migrating the database would leave sign-in on the old columns.
+function betterAuthIssues(config: UpdateConfig, schema: PrismaSchema.ParsedSchema): { issues: string[]; resolved?: ResolvedBetterAuth } {
+  if (!isBetterAuth(config.design)) return { issues: [] };
+  const result = validateBetterAuth(config.design.AUTH.config, schema, config.design.DATABASE.config);
+  return result.ok ? { issues: [], resolved: result.resolved } : { issues: result.issues };
+}
+
+// The design and the schema can also move together (a renamed column with AUTH.config updated to
+// match): they still agree, but the generated sign-in doesn't. lib/auth/better-auth.ts records the
+// settings it was generated for (src/auth/fingerprint.ts); anything else stops the update.
+function staleSignInMessage(config: UpdateConfig, resolved: ResolvedBetterAuth, baseDir: string): string | undefined {
+  const recorded = readAuthFingerprint(baseDir);
+  const expected = authFingerprint(resolved, config.orm);
+  if (recorded === expected) return undefined;
+  const problem = recorded
+    ? `The panel's sign-in (${AUTH_FINGERPRINT_FILE}) was generated for different Better Auth settings than ` +
+      "AUTH.config in acaraje-design.json and the schema now describe."
+    : `${AUTH_FINGERPRINT_FILE} doesn't record the Better Auth settings it was generated for (its ` +
+      `"${AUTH_FINGERPRINT_PREFIX.trim()}" line is missing), so update-schema can't tell whether it still fits.`;
+  return (
+    `${problem}\nupdate-schema can't regenerate the sign-in yet. Revert the changes to AUTH.config and to the ` +
+    "Better Auth models and fields, then run the update again. Nothing was changed and no migration ran."
+  );
+}
+
+// The current schema as the generic panel sees it: in a Better Auth panel, without the mapped
+// authentication models (see src/auth/panel-schema.ts), exactly as init generated it.
+
 export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.cwd()): UpdatePlanResult {
   if (!fs.existsSync(config.schemaFile)) {
     return { ok: false, message: `The schema file ${config.schemaFile} was not found (DATABASE.config.schemaPath in acaraje-design.json).` };
@@ -31,7 +66,25 @@ export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.
   const generated = readGeneratedSchema(baseDir);
   if (!generated.ok) return { ok: false, message: generated.message };
 
-  const currentSchema = parseCurrentSchema(config);
+  const parsed = parseCurrentSchema(config);
+  const { issues: authIssues, resolved } = betterAuthIssues(config, parsed);
+  if (authIssues.length) {
+    return {
+      ok: false,
+      message:
+        "The schema no longer matches the Better Auth configuration in acaraje-design.json:\n" +
+        authIssues.map((issue) => `  - ${issue}`).join("\n") +
+        "\nThe panel's sign-in (lib/auth/better-auth.ts) was generated for the mapped models and fields, and " +
+        "update-schema can't update it yet. Revert the change to those models and fields, then run the update " +
+        "again. Nothing was changed and no migration ran.",
+    };
+  }
+  const stale = resolved && staleSignInMessage(config, resolved, baseDir);
+  if (stale) return { ok: false, message: stale };
+  const panel = panelSchema(parsed, config.design);
+  // Every mapped model resolved above, so this only fails on a bug.
+  if (!panel.ok) return { ok: false, message: panel.issues.join("\n") };
+  const currentSchema = panel.schema;
   const changeSet = diffSchemas(generated.schema, currentSchema);
   const routes = planRoutes({
     changeSet,

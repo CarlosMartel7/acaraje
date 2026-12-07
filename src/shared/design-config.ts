@@ -10,7 +10,7 @@ import { API_LAYERS } from "./api-layer";
 // Shape rules (v1):
 // - Top-level keys are UPPERCASE sections. Unknown sections and unknown keys are rejected, so a
 //   typo fails loudly instead of being silently ignored.
-// - Core sections (PANEL, DATABASE) always apply, so they only carry `config`.
+// - Core sections (PANEL, DATABASE, AUTH) always apply, so they only carry `config`.
 // - Feature sections carry `enable` and, where the feature owns a database table, `table` at the
 //   top level; every other option lives under `config`.
 // - Secrets (admin credentials, storage keys, database URLs) never go in this file — they stay in
@@ -116,11 +116,138 @@ const storageSection = z.strictObject({
     .prefault({}),
 });
 
+// How the panel signs people in. Every panel has sign-in, so AUTH is a core section with only a
+// `config`. "env" is the single account configured in the generated .env; "better-auth" (opt-in)
+// signs in accounts stored in the project's own tables through Better Auth.
+export const SIGN_IN_IDENTIFIERS = ["email", "username"] as const;
+// Password hashing Better Auth can verify without custom code. scrypt is Better Auth's default.
+export const PASSWORD_HASH_ALGORITHMS = ["scrypt"] as const;
+
+export type SignInIdentifier = (typeof SIGN_IN_IDENTIFIERS)[number];
+
+// A model or field name exactly as the schema spells it: the Prisma model/field name, or the SQL
+// table/column name.
+const schemaName = (what: string) => z.string().trim().min(1, `${what} cannot be empty`);
+
+// Better Auth's own field names mapped to the schema's. Every field defaults to Better Auth's
+// standard name, so a schema that follows Better Auth's conventions needs no mapping at all.
+function fieldShape<const K extends string>(fields: readonly K[]) {
+  return Object.fromEntries(fields.map((field) => [field, schemaName("Field name").default(field)])) as {
+    [F in K]: z.ZodDefault<ReturnType<typeof schemaName>>;
+  };
+}
+
+function modelMapping<const K extends string>(defaultModel: string, fields: readonly K[]) {
+  return z
+    .strictObject({
+      model: schemaName("Model name").default(defaultModel),
+      fields: z.strictObject(fieldShape(fields)).prefault({} as never),
+    })
+    .prefault({});
+}
+
+// The fields of Better Auth's core tables (better-auth 1.7), apart from `id`, which every model
+// must name `id`. `username` and `displayUsername` belong to Better Auth's username plugin and are
+// only used when `username` is a sign-in identifier.
+export const BETTER_AUTH_FIELDS = {
+  user: ["name", "email", "emailVerified", "image", "createdAt", "updatedAt", "username"],
+  session: ["expiresAt", "token", "createdAt", "updatedAt", "ipAddress", "userAgent", "userId"],
+  account: [
+    "accountId",
+    "providerId",
+    "userId",
+    "accessToken",
+    "refreshToken",
+    "idToken",
+    "accessTokenExpiresAt",
+    "refreshTokenExpiresAt",
+    "scope",
+    "password",
+    "createdAt",
+    "updatedAt",
+  ],
+  verification: ["identifier", "value", "expiresAt", "createdAt", "updatedAt"],
+} as const;
+
+export type BetterAuthModel = keyof typeof BETTER_AUTH_FIELDS;
+
+const userMapping = z
+  .strictObject({
+    model: schemaName("Model name").default("User"),
+    fields: z
+      .strictObject({
+        ...fieldShape(BETTER_AUTH_FIELDS.user),
+        // The username plugin keeps the username as typed here, next to the lowercase `username`
+        // it signs in with. `null` leaves it out, for a user model without such a field.
+        displayUsername: schemaName("Field name").nullable().default("displayUsername"),
+      })
+      .prefault({}),
+  })
+  .prefault({});
+
+const uniqueList = <T extends z.ZodType>(item: T, what: string) =>
+  z.array(item).refine((items) => new Set(items).size === items.length, `${what} must not repeat`);
+
+// Who may enter the panel: the user's `field` must hold exactly one of `allowedValues`. There is
+// no default, so a Better Auth panel never opens to every account by accident.
+const accessRule = z.strictObject(
+  {
+    field: schemaName("Access field"),
+    allowedValues: uniqueList(z.string().min(1, "Allowed values cannot be empty"), "Allowed values").min(
+      1,
+      "List at least one allowed value",
+    ),
+  },
+  { error: (issue) => (issue.input === undefined ? "is required: set the field and the values that grant panel access" : undefined) },
+);
+
+const betterAuthConfig = z.strictObject({
+  mode: z.literal("better-auth"),
+  signIn: z
+    .strictObject({
+      identifiers: uniqueList(z.enum(SIGN_IN_IDENTIFIERS), "Sign-in identifiers")
+        .min(1, "List at least one sign-in identifier")
+        .default(["email"]),
+    })
+    .prefault({}),
+  models: z
+    .strictObject({
+      user: userMapping,
+      session: modelMapping("Session", BETTER_AUTH_FIELDS.session),
+      account: modelMapping("Account", BETTER_AUTH_FIELDS.account),
+      verification: modelMapping("Verification", BETTER_AUTH_FIELDS.verification),
+    })
+    .prefault({}),
+  hashing: z
+    .strictObject({
+      algorithm: z
+        .enum(PASSWORD_HASH_ALGORITHMS, {
+          error: `unsupported password hash algorithm; supported: ${PASSWORD_HASH_ALGORITHMS.join(", ")}`,
+        })
+        .default("scrypt"),
+    })
+    .prefault({}),
+  access: accessRule,
+});
+
+const authSection = z.strictObject({
+  config: z
+    .discriminatedUnion("mode", [z.strictObject({ mode: z.literal("env") }), betterAuthConfig])
+    .prefault({ mode: "env" }),
+});
+
+export type BetterAuthConfig = z.output<typeof betterAuthConfig>;
+
 export const designConfigSchema = z.strictObject({
   PANEL: panelSection.prefault({}),
   DATABASE: databaseSection,
   STORAGE: storageSection.prefault({}),
+  AUTH: authSection.prefault({}),
 });
+
+export function isBetterAuth(config: DesignConfig): config is DesignConfig & { AUTH: { config: BetterAuthConfig } } {
+  return config.AUTH.config.mode === "better-auth";
+}
 
 // What a developer may write (defaults may be omitted) vs. the effective, fully-resolved design.
 export type DesignConfigInput = z.input<typeof designConfigSchema>;
@@ -132,13 +259,18 @@ export type DesignConfigResult =
 
 const SECRET_KEY = /password|secret|token|credential|private[_-]?key|api[_-]?key/i;
 
+// AUTH.config.models.<model>.fields maps Better Auth's field names (`password`, `token`,
+// `accessToken`, ...) to column names: its keys name where a secret is stored, never the secret.
+const isAuthFieldMapping = (at: string[]) =>
+  at.length === 5 && at[0] === "AUTH" && at[1] === "config" && at[2] === "models" && at[4] === "fields";
+
 // Strict parsing already rejects these keys, but as a generic "unrecognized key" — call them out
 // as secrets so the fix (move it to .env) is obvious.
 function findSecretKeys(value: unknown, at: string[] = []): string[] {
   if (value === null || typeof value !== "object") return [];
   return Object.entries(value).flatMap(([key, child]) => {
     const keyPath = [...at, key];
-    const own = SECRET_KEY.test(key)
+    const own = SECRET_KEY.test(key) && !isAuthFieldMapping(at)
       ? [`${keyPath.join(".")}: secrets must not be stored in ${DESIGN_FILE}; keep them in .env`]
       : [];
     return [...own, ...findSecretKeys(child, keyPath)];

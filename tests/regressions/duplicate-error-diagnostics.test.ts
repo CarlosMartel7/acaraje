@@ -100,12 +100,13 @@ test("Prisma REST answers a generic 500 and logs the error", async () => {
   const restDir = path.join(dir, "prisma-rest");
   generateCRUD(schema, "prisma", "rest", restDir);
   const { recordVersion } = loadGeneratedModule(restDir, "lib/crud/duplication.ts");
-  const prisma = fakePrisma(["product", "user", "category"]);
-  prisma.tables().user.push({ id: "u1", email: "a@x.io", name: "Ana" });
-  prisma.tables().category.push({ id: "c1", name: "Lighting" });
   const source = { id: "p1", name: "Lamp", price: "1", stock: 1, status: "DRAFT", sellerId: "u1", categoryId: "c1" };
-  prisma.tables().product.push(source);
-  prisma.hooks.beforeCreate = () => {
+  const fake = fakePrisma(
+    { product: [source], user: [{ id: "u1", email: "a@x.io", name: "Ana" }], category: [{ id: "c1", name: "Lighting" }] },
+    { withLedger: false },
+  );
+  const prisma = fake.prisma;
+  fake.hooks.beforeCreate = () => {
     throw new Error(SECRET);
   };
 

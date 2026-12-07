@@ -49,13 +49,14 @@ const { recordVersion } = loadGeneratedModule(restDir, "lib/crud/duplication.ts"
 const BIG = 9007199254740993n;
 
 function panel() {
-  const prisma = fakePrisma(["gadget", "ticket", "note"], {}, { gadget: "int", ticket: "bigint" });
-  prisma.tables().gadget.push({ id: 1, name: "Lamp" });
-  prisma.tables().ticket.push({ id: BIG, title: "Broken lamp" });
-  prisma.tables().note.push({ id: "n-1", body: "Call back" });
+  const fake = fakePrisma(
+    { gadget: [{ id: 1, name: "Lamp" }], ticket: [{ id: BIG, title: "Broken lamp" }], note: [{ id: "n-1", body: "Call back" }] },
+    { keys: { gadget: "int", ticket: "bigint" } },
+  );
+  const prisma = fake.prisma;
   const stubs = { "next/server": nextServerStub, "@/lib/prisma": { prisma }, "@/lib/parsed-schema": { parsedSchema: schema } };
   return {
-    prisma,
+    fake,
     rest: (model: string, id: string, body: unknown) =>
       loadGeneratedModule(restDir, `app/api/crud/${model}/[id]/route.ts`, stubs).POST(
         { json: async () => body },
@@ -76,10 +77,10 @@ const asJson = (row: Record<string, unknown>) => JSON.parse(JSON.stringify(row, 
 describe.each(["rest", "trpc"] as const)("Prisma duplication by key type (%s)", (api) => {
   async function duplicate(model: string, id: string) {
     const p = panel();
-    const source = p.prisma.tables()[model.toLowerCase()][0];
+    const source = p.fake.tables()[model.toLowerCase()][0];
     const body = { copies: 2, sourceVersion: recordVersion(asJson(source)) };
     const out = api === "rest" ? await p.rest(model, id, body) : { status: 201, body: await p.trpc(model, id, body) };
-    return { ...out, prisma: p.prisma };
+    return { ...out, fake: p.fake };
   }
 
   test("an Int key", async () => {
@@ -87,7 +88,7 @@ describe.each(["rest", "trpc"] as const)("Prisma duplication by key type (%s)", 
 
     expect(res.status).toBe(201);
     expect(res.body.ids).toEqual([2, 3]);
-    expect(res.prisma.tables().gadget.map((g: any) => g.name)).toEqual(["Lamp", "Lamp", "Lamp"]);
+    expect(res.fake.tables().gadget.map((g: any) => g.name)).toEqual(["Lamp", "Lamp", "Lamp"]);
   });
 
   test("a BigInt key, beyond the safe integer range, reported without losing precision", async () => {
@@ -96,14 +97,14 @@ describe.each(["rest", "trpc"] as const)("Prisma duplication by key type (%s)", 
     expect(res.status).toBe(201);
     expect(res.body.ids).toEqual(["9007199254740994", "9007199254740995"]);
     expect(() => JSON.stringify(res.body)).not.toThrow();
-    expect(res.prisma.tables().ticket).toHaveLength(3);
+    expect(res.fake.tables().ticket).toHaveLength(3);
   });
 
   test("a text key", async () => {
     const res = await duplicate("Note", "n-1");
 
     expect(res.status).toBe(201);
-    expect(res.prisma.tables().note).toHaveLength(3);
+    expect(res.fake.tables().note).toHaveLength(3);
   });
 
   test("a key that can't be an integer finds no record", async () => {

@@ -9,6 +9,7 @@ const recordVersion = imp("recordVersion@@/lib/crud/duplication");
 const DuplicationPlan = imp("t:DuplicationPlan@@/lib/crud/duplication");
 const DuplicationIssue = imp("t:DuplicationIssue@@/lib/crud/duplication");
 const parsedSchema = imp("parsedSchema@@/lib/parsed-schema");
+const parseRecordId = imp("parseRecordId@@/lib/crud/record-ids");
 
 // Written to lib/crud/duplicate-records.ts: the duplication workflow both ORMs run, against the
 // small store each adapter (lib/crud/prisma-duplication.ts or kysely-duplication.ts) provides
@@ -88,16 +89,15 @@ function keyColumnOf(plan: ${DuplicationPlan}): string {
 }
 
 /**
- * The source's key as the database compares it. Ids arrive as text (URL segment, tRPC input), and
- * Prisma only matches an Int or BigInt key given as a number or bigint. Null when the text can't
- * be such a key, so no record can match.
+ * The source's key as the database compares it, with the same rule as the CRUD routes
+ * (lib/crud/record-ids.ts). Ids arrive as text (URL segment, tRPC input), and Prisma only matches
+ * an Int or BigInt key given as a number or bigint. Null when the text can't be such a key, so no
+ * record can match.
  */
 function parseKey(id: string, type: string | undefined): string | number | bigint | null {
-  if (type !== "Int" && type !== "BigInt") return id;
-  if (!/^-?\\d+$/.test(id)) return null;
-  if (type === "BigInt") return BigInt(id);
-  const value = Number(id);
-  return Number.isSafeInteger(value) ? value : null;
+  if (type === "Int") return ${parseRecordId}(id, "int");
+  if (type === "BigInt") return ${parseRecordId}(id, "bigint");
+  return ${parseRecordId}(id, "string");
 }
 
 const jsonSafe = (value: unknown) => (typeof value === "bigint" ? value.toString() : value);

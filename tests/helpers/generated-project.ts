@@ -5,6 +5,7 @@ import path from "path";
 import { createFolderStructure } from "../../src/steps/generate-folders";
 import { generateCRUD } from "../../src/steps/generate-crud";
 import { generateSeeder } from "../../src/steps/generate-seeder";
+import { generateAuth } from "../../src/steps/generate-auth";
 import { prismaParser } from "../../src/steps/prisma-parser";
 import { sqlParser } from "../../src/steps/sql-parser";
 import { ApiLayer } from "../../src/shared/api-layer";
@@ -42,7 +43,8 @@ function parse(dir: string, orm: "prisma" | "pure-sql") {
 
 /**
  * A panel as `acaraje init` leaves it, limited to the schema-dependent output update-schema
- * manages (folders, CRUD routes, seeder and lib/parsed-schema.ts), plus its acaraje-design.json.
+ * manages (folders, CRUD and export routes, seeder and lib/parsed-schema.ts), plus its
+ * acaraje-design.json and the lib/auth session helpers the export route checks with.
  * Pure-SQL projects use SQLite.
  */
 export function generatedProject(options: ProjectOptions): string {
@@ -55,6 +57,7 @@ export function generatedProject(options: ProjectOptions): string {
   createFolderStructure("Acaraje", schema, api, dir);
   generateCRUD(schema, orm, api, dir);
   generateSeeder(schema, api, dir);
+  generateAuth(dir);
 
   // `npm install` would put the project's own Prisma CLI here; update-schema runs that one.
   if (orm === "prisma") installFakePrismaCli(dir);

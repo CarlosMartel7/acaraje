@@ -67,6 +67,8 @@ const packageJson = {
     "class-variance-authority": "^0.7.1",
     clsx: "^2.1.1",
     dagre: "^0.8.5",
+    // Zips the XLSX workbooks lib/export/xlsx.ts writes.
+    fflate: "^0.8.3",
     kysely: "^0.28.9",
     "lucide-react": "^0.577.0",
     minio: "^8.0.7",
@@ -95,13 +97,23 @@ const packageJson = {
   },
 };
 
-export const writePackageJson = (dbProvider: DbProvider, api: ApiLayer = "rest") => {
+// Only Better Auth panels need it (see templates/lib/auth/better-auth.ts). The floor is the release
+// acaraje's Better Auth integration was verified against; Better Auth itself needs kysely 0.28.17+.
+const AUTH_DEPS: Record<AuthMode, Record<string, string>> = {
+  env: {},
+  "better-auth": { "better-auth": "^1.7.29", kysely: "^0.28.17" },
+};
+
+export type AuthMode = "env" | "better-auth";
+
+export const writePackageJson = (dbProvider: DbProvider, api: ApiLayer = "rest", auth: AuthMode = "env") => {
   const withDriver = {
     ...packageJson,
     dependencies: {
       ...packageJson.dependencies,
       ...KYSELY_DRIVER_DEPS[dbProvider],
       ...API_LAYER_DEPS[api],
+      ...AUTH_DEPS[auth],
     },
     devDependencies: {
       ...packageJson.devDependencies,

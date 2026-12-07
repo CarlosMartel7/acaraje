@@ -12,6 +12,10 @@ const planDuplication = imp("planDuplication@@/lib/crud/duplication")
 const recordVersion = imp("recordVersion@@/lib/crud/duplication")
 const emptyFilterGroup = imp("emptyFilterGroup@@/lib/crud/resolve-filters")
 const toFilterGroup = imp("toFilterGroup@@/lib/crud/resolve-filters")
+const buildExportSchema = imp("buildExportSchema@@/lib/export/columns")
+const findExportSource = imp("findExportSource@@/lib/export/columns")
+const selectExportColumns = imp("selectExportColumns@@/lib/export/columns")
+const ExportColumn = imp("t:ExportColumn@@/lib/export/columns")
 
 export const writeCrudListApiCalls = () => code`
 /** A duplication in progress on one row: the inline confirmation, or the Edit before modal. */
@@ -88,12 +92,13 @@ export default function AcarajeCalls_crud() {
     return outcome;
   };
 
-  const columns = ${useMemo}(() => {
-    if (!data?.records?.length) return [];
-    return Object.keys(data.records[0])
-      .filter((k) => k !== "passwordHash")
-      .slice(0, 8);
-  }, [data]);
+  // The table's columns are the model's visible export columns (lib/export/columns.ts), so the
+  // columns an export calls "visible" are exactly the ones shown here.
+  const columns: ${ExportColumn}[] = ${useMemo}(() => {
+    if (!schemaData) return [];
+    const source = ${findExportSource}(${buildExportSchema}(schemaData), model);
+    return source ? ${selectExportColumns}(source, "visible") : [];
+  }, [schemaData, model]);
 
   const handleDelete = async () => {
     if (deleteIds.length === 0) return;
