@@ -148,10 +148,10 @@ describe("pure SQL on SQLite (REST and tRPC)", () => {
     expect(await row("Product", 2)).toMatchObject({ name: "Desk", price: 99, stock: 1, status: "DRAFT", sellerId: 2 });
     expect(await row("Product", 3)).toMatchObject({ name: "Desk", sellerId: 2 });
 
-    // A key entered by hand is applied like in the create form, so it can only go to one copy.
+    // The key is generated for every copy, so one entered by hand is ignored.
     const manualKey = await duplicate("Product", 1, { copies: 2, values: { ...values, id: 50 } });
-    expect(manualKey.status).toBe(400);
-    expect(manualKey.body.error).toBe("id is unique, so 2 copies can't share one value: reduce Copies to 1");
+    expect(manualKey.status).toBe(201);
+    expect(manualKey.body.ids).toEqual([4, 5]);
   });
 
   test("a required unique value blocks direct duplication; Edit before supplies it for one copy only", async () => {

@@ -54,6 +54,10 @@ export interface DuplicationColumn {
   key: string;
   /** Copied from the source, or left for the create flow / the user to fill. */
   copy: boolean;
+  /** Edit before may set it. False for what the create flow must always generate per copy: a
+   *  generated key, generated values and timestamps, and audit fields. Unique values, credentials
+   *  and references stay editable, since that's how a blocked copy gets fixed. */
+  editable: boolean;
   omitReason?: DuplicationOmitReason;
   /** A value is required and nothing (default, generator) supplies one when it is omitted. */
   needsValue: boolean;
@@ -215,11 +219,14 @@ export function planDuplication(schema: DuplicationSchemaLike, modelName: string
     else if (unique) omitReason = "unique";
 
     const target = targets.get(field.name);
+    const needsValue = field.isRequired && !field.hasDefault && !generated;
+    const alwaysGenerated = omitReason === "generated" || omitReason === "audit" || (omitReason === "primary-key" && !needsValue);
     columns.set(key, {
       key,
       copy: omitReason === undefined,
+      editable: !alwaysGenerated,
       ...(omitReason ? { omitReason } : {}),
-      needsValue: field.isRequired && !field.hasDefault && !generated,
+      needsValue,
       nullable: !field.isRequired,
       unique: unique || (field.isId && !compositeKeyColumns.has(field.name)),
       ...(target !== undefined || isSqlForeignKey(field) ? { reference: { ...(target ?? {}), exclusive: unique } } : {}),
@@ -268,11 +275,13 @@ export function buildDuplicatePrefill(plan: DuplicationPlan, source: Record<stri
   return values;
 }
 
-/** Keeps only the columns a copy can write, so a request can't reach anything else. Explicit NULL
- *  and empty strings are kept: they are values to store, not a request for the default. */
+/** Keeps only the columns Edit before may set, so a request can't reach anything else and never
+ *  replaces a value the create flow generates. Explicit NULL and empty strings are kept: they are
+ *  values to store, not a request for the default. */
 export function pickDuplicateColumns(plan: DuplicationPlan, values: Record<string, unknown>): Record<string, unknown> {
   const picked: Record<string, unknown> = {};
   for (const column of plan.columns) {
+    if (!column.editable) continue;
     if (Object.prototype.hasOwnProperty.call(values, column.key) && values[column.key] !== undefined) {
       picked[column.key] = values[column.key];
     }

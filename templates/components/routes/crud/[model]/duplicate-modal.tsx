@@ -17,6 +17,7 @@ const buildDuplicatePrefill = imp("buildDuplicatePrefill@@/lib/crud/duplication"
 const duplicationIssues = imp("duplicationIssues@@/lib/crud/duplication")
 const parseCopies = imp("parseCopies@@/lib/crud/duplication")
 const withExplicitBlanks = imp("withExplicitBlanks@@/lib/crud/duplication")
+const formKey = imp("formKey@@/lib/crud/build-form-schema")
 
 // "Edit before": the model's create form, prefilled from the source with the shared duplication
 // rules, whose submitted values apply to every copy of the batch.
@@ -51,6 +52,12 @@ export default function DuplicateModal({
   const copies = ${parseCopies}(copiesInput);
 
   const prefill = ${useMemo}(() => ${buildDuplicatePrefill}(plan, source), [plan, source]);
+  // Generated keys, timestamps and audit fields are created fresh for every copy, so the form
+  // doesn't offer them (the server ignores them too).
+  const formFields = ${useMemo}(() => {
+    const locked = new Set(plan.columns.filter((column) => !column.editable).map((column) => column.key));
+    return fields.filter((field) => !locked.has(${formKey}(field)));
+  }, [fields, plan]);
 
   // Required fields are the form's own validation; this adds the batch rules: a composite unique
   // constraint repeating the source, and unique values several copies would share.
@@ -86,7 +93,7 @@ export default function DuplicateModal({
 
         <${DynamicForm}
           modelName={model}
-          fields={fields}
+          fields={formFields}
           enums={enums}
           initialData={prefill}
           isLoading={loading}

@@ -101,6 +101,7 @@ describe("planDuplication on the sample schemas", () => {
     expect(product.columns.find((c: any) => c.key === "seller_id")).toEqual({
       key: "seller_id",
       copy: true,
+      editable: true,
       needsValue: true,
       nullable: false,
       unique: false,
@@ -304,10 +305,9 @@ describe("prefill", () => {
   test("a request can only write the plan's columns", () => {
     expect(duplication.pickDuplicateColumns(product, { name: "Desk", createdAt: "x", bogus: 1, stock: "" })).toEqual({
       name: "Desk",
-      createdAt: "x",
       stock: "",
     });
-    // createdAt is a column (generated), so an edited value is applied like in the create form.
+    // createdAt is generated for every copy, so an edited value is ignored like an unknown column.
   });
 });
 
