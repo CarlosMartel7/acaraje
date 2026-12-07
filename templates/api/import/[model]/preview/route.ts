@@ -80,10 +80,12 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
       validation: ${validationSummary}(validation),
       previewToken: await ${importPreviewToken}({ model: name, fileName: upload.fileName, fileBytes: upload.bytes, mappings, validation }),
     });
-  } catch (err: any) {
+  } catch (err) {
     const known = ${importErrorStatus}(err);
     if (known) return ${NextResponse}.json({ error: known.error, code: known.code }, { status: known.status });
-    return ${NextResponse}.json({ error: err?.message || "Failed to read the import file" }, { status: 500 });
+    // Driver errors can carry connection strings, hosts or SQL: logged here, never sent to the browser.
+    console.error(\`Import preview for \${name} failed:\`, err);
+    return ${NextResponse}.json({ error: "The file couldn't be previewed. Try again, or check the server logs." }, { status: 500 });
   }
 }
 `;

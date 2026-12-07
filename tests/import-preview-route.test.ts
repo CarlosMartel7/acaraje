@@ -186,9 +186,14 @@ describe("refused uploads", () => {
     expect(json).toEqual({ status: 415, body: { error: "Upload the file as multipart/form-data." } });
   });
 
-  test("a misconfigured limit is reported (500)", async () => {
+  test("a misconfigured limit is reported in the server log, and the browser gets a generic 500", async () => {
     process.env.ACARAJE_IMPORT_MAX_ROWS = "many";
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
     const res = await preview("User", upload("users.csv", usersCsv));
-    expect(res).toEqual({ status: 500, body: { error: 'ACARAJE_IMPORT_MAX_ROWS must be a positive whole number, got "many"' } });
+    const logged = errorSpy.mock.calls.map((args) => args.map(String).join(" "));
+    errorSpy.mockRestore();
+
+    expect(res).toEqual({ status: 500, body: { error: "The file couldn't be previewed. Try again, or check the server logs." } });
+    expect(logged).toEqual([expect.stringContaining('ACARAJE_IMPORT_MAX_ROWS must be a positive whole number, got "many"')]);
   });
 });

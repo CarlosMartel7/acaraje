@@ -36,22 +36,90 @@ function chunks<T>(items: T[]): T[][] {
   return out;
 }
 
-/** A row the database refused while the batch was being written; the whole batch rolls back. */
+/**
+ * A row the database refused while the batch was being written; the whole batch rolls back.
+ * \`reason\` is safe to show (see refusalReason); \`cause\`, the driver's error, is for the server log.
+ */
 export class ImportWriteError extends Error {
   constructor(
     public row: number,
     public reason: string,
+    public cause: unknown,
   ) {
     super(reason);
     this.name = "ImportWriteError";
   }
 }
 
-/** The useful part of a driver or Prisma error: its last non-empty line, without Prisma's preamble. */
-function conciseReason(err: unknown): string {
-  const text = err instanceof Error ? err.message : String(err);
-  const lines = text.split("\\n").map((l) => l.trim()).filter(Boolean);
-  return lines[lines.length - 1] ?? "the database refused the record";
+type Refusal = "unique" | "foreign-key" | "not-null" | "check" | "too-long" | "out-of-range" | "invalid";
+
+const REFUSAL_REASONS: Record<Refusal, string> = {
+  unique: "another record already has one of its unique values",
+  "foreign-key": "a record it refers to doesn't exist",
+  "not-null": "a column that requires a value got none",
+  check: "the database's check rule for this table refused one of its values",
+  "too-long": "a value is too long for its column",
+  "out-of-range": "a number is out of range for its column",
+  invalid: "a value isn't in the format its column stores",
+};
+
+/** Error codes of the rules a database enforces on a write: Prisma, PostgreSQL, MySQL, SQLite. */
+const REFUSAL_CODES: Record<string, Refusal> = {
+  P2002: "unique",
+  P2003: "foreign-key",
+  P2011: "not-null",
+  P2004: "check",
+  P2000: "too-long",
+  P2020: "out-of-range",
+  P2006: "invalid",
+  P2007: "invalid",
+  "23505": "unique",
+  "23503": "foreign-key",
+  "23502": "not-null",
+  "23514": "check",
+  "22001": "too-long",
+  "22003": "out-of-range",
+  "22P02": "invalid",
+  "22007": "invalid",
+  "22008": "invalid",
+  ER_DUP_ENTRY: "unique",
+  ER_NO_REFERENCED_ROW: "foreign-key",
+  ER_NO_REFERENCED_ROW_2: "foreign-key",
+  ER_BAD_NULL_ERROR: "not-null",
+  ER_CHECK_CONSTRAINT_VIOLATED: "check",
+  ER_DATA_TOO_LONG: "too-long",
+  ER_WARN_DATA_OUT_OF_RANGE: "out-of-range",
+  ER_TRUNCATED_WRONG_VALUE: "invalid",
+  ER_TRUNCATED_WRONG_VALUE_FOR_FIELD: "invalid",
+  SQLITE_CONSTRAINT_UNIQUE: "unique",
+  SQLITE_CONSTRAINT_PRIMARYKEY: "unique",
+  SQLITE_CONSTRAINT_FOREIGNKEY: "foreign-key",
+  SQLITE_CONSTRAINT_NOTNULL: "not-null",
+  SQLITE_CONSTRAINT_CHECK: "check",
+};
+
+/** SQLite's extended result codes, for drivers that report them as numbers (node:sqlite's errcode). */
+const SQLITE_REFUSAL_CODES: Record<number, Refusal> = {
+  2067: "unique",
+  1555: "unique",
+  787: "foreign-key",
+  1299: "not-null",
+  275: "check",
+};
+
+/**
+ * Why the database refused a row, worded for the person importing: the kind of rule it broke,
+ * read from the error's code. Never the driver's message, which can carry connection details, SQL
+ * or schema internals; an error of no known kind gets a generic reason.
+ */
+export function refusalReason(err: unknown): string {
+  for (let e: any = err, depth = 0; e && depth < 3; e = e.cause, depth++) {
+    const refusal =
+      (typeof e.code === "string" ? REFUSAL_CODES[e.code] : undefined) ??
+      (typeof e.errcode === "number" ? SQLITE_REFUSAL_CODES[e.errcode] : undefined);
+    if (refusal) return REFUSAL_REASONS[refusal];
+  }
+  return "the database refused it (the server log has the details)";
 }
 
 /** The kind of each writable column, by name. */
@@ -101,7 +169,7 @@ export async function createImportRecords(tx: ${ImportTransaction}, model: strin
     try {
       await delegate.create({ data });
     } catch (err) {
-      throw new ImportWriteError(row.number, conciseReason(err));
+      throw new ImportWriteError(row.number, refusalReason(err), err);
     }
   }
   return rows.length;
@@ -179,7 +247,7 @@ export async function createImportRecords(trx: ${ImportTransaction}, model: stri
     try {
       await trx.insertInto(model).values(values).execute();
     } catch (err) {
-      throw new ImportWriteError(row.number, conciseReason(err));
+      throw new ImportWriteError(row.number, refusalReason(err), err);
     }
   }
   return rows.length;

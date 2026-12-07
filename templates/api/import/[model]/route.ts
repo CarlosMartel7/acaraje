@@ -42,8 +42,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ model: 
       ledgerSetup: config.importable ? ${importLedgerSetup}() : null,
       sessionKey: await sessionKey(auth.session),
     });
-  } catch (err: any) {
-    return ${NextResponse}.json({ error: err?.message || "Failed to read the import settings" }, { status: 500 });
+  } catch (err) {
+    // Logged here, never sent to the browser (see the preview and commit routes).
+    console.error(\`Import settings for \${name} couldn't be read:\`, err);
+    return ${NextResponse}.json({ error: "The import settings couldn't be read. Check the server logs." }, { status: 500 });
   }
 }
 `;

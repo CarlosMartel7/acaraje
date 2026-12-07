@@ -221,7 +221,9 @@ INSERT INTO "Category" ("name") VALUES ('Books');`,
     expect(shown.body.validation.validCount).toBe(2);
     expect(result.status).toBe(409);
     expect(result.body).toMatchObject({ code: "WRITE_FAILED", row: 3 });
-    expect(result.body.error).toMatch(/^Row 3 couldn't be saved: .*CHECK constraint failed.*\. The import was rolled back, so no records were created\.$/);
+    expect(result.body.error).toBe(
+      "Row 3 couldn't be saved: the database's check rule for this table refused one of its values. The import was rolled back, so no records were created.",
+    );
     expect(await db.count("Product")).toBe(0);
     expect(await db.ledgerRows()).toEqual([]);
     db.close();

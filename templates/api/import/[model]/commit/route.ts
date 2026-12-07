@@ -121,8 +121,9 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
           { status: 409 },
         );
     }
-  } catch (err: any) {
+  } catch (err) {
     if (err instanceof ${ImportWriteError}) {
+      console.error(\`Import into \${name}: \${rowLabel.toLowerCase()} \${err.row} couldn't be saved:\`, err.cause);
       return ${NextResponse}.json(
         {
           error: \`\${rowLabel} \${err.row} couldn't be saved: \${err.reason}. The import was rolled back, so no records were created.\`,
@@ -138,9 +139,14 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
     const known = ${importErrorStatus}(err);
     if (known) return ${NextResponse}.json({ error: known.error, code: known.code }, { status: known.status });
     // The outcome is unknown (the connection may have dropped around the commit). Retrying with the
-    // same request id is safe: it returns the committed result instead of importing twice.
+    // same request id is safe: it returns the committed result instead of importing twice. Driver
+    // errors can carry connection strings, hosts or SQL: logged here, never sent to the browser.
+    console.error(\`Import into \${name} failed:\`, err);
     return ${NextResponse}.json(
-      { error: \`The import didn't complete: \${err?.message || "unknown error"}. Try again: if it was saved, retrying shows its result instead of importing twice.\` },
+      {
+        error:
+          "The import didn't complete. Try again: if it was saved, retrying shows its result instead of importing twice. The server log has the details.",
+      },
       { status: 500 },
     );
   }
