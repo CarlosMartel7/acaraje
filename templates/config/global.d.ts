@@ -161,6 +161,60 @@ declare namespace Schema {
   }
 }
 
+/** Triggers — installed database triggers, read from the catalog (lib/parsed-triggers.ts) */
+declare namespace Triggers {
+  type Dialect = "postgresql" | "mysql" | "sqlite";
+  type Timing = "BEFORE" | "AFTER" | "INSTEAD OF";
+  type Event = "INSERT" | "UPDATE" | "DELETE" | "TRUNCATE";
+  type Level = "ROW" | "STATEMENT";
+  /** Metadata the catalog didn't provide for a trigger it still identified by name and table. */
+  type MissingMetadata = "timing" | "events" | "level" | "definition" | "function";
+
+  /** Managed ownership comes only from a marker in the trigger's definition, function or comment,
+   *  never from its name. */
+  type Ownership =
+    | { managed: false }
+    | { managed: true; kind: string; version: number; evidence: "comment" | "definition" | "function" };
+
+  /** PostgreSQL only: the function the trigger executes. */
+  interface TriggerFunction {
+    schema: string | null;
+    name: string;
+    definition: string | null;
+  }
+
+  interface InstalledTrigger {
+    /** Stable identity: schema, table and name, each URI-encoded, joined by "/". */
+    id: string;
+    name: string;
+    schema: string | null;
+    table: string;
+    timing: Timing | null;
+    /** Empty when the events couldn't be read ("events" is then in \`missing\`). */
+    events: Event[];
+    level: Level | null;
+    /** null when the dialect has no notion of a disabled trigger. */
+    enabled: boolean | null;
+    definition: string | null;
+    function: TriggerFunction | null;
+    ownership: Ownership;
+    missing: MissingMetadata[];
+  }
+
+  interface Catalog {
+    dialect: Dialect;
+    triggers: InstalledTrigger[];
+    /** What this dialect's catalog can and can't show, for the panel to explain. */
+    capabilities: string[];
+    /** Catalog rows without a name or table, which can't be shown as a trigger. */
+    unidentified: number;
+  }
+
+  type ParsedTriggers =
+    | { status: "verified"; inspectedAt: string; catalog: Catalog }
+    | { status: "unavailable"; reason: string };
+}
+
 /** Dashboard — stats overview */
 declare namespace Dashboard {
   interface DashboardStats {
