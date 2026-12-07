@@ -12,6 +12,19 @@ import writePrismaFilters from '../../templates/lib/crud/prisma-filters'
 import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
 import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
+import writeExportColumns from '../../templates/lib/export/columns'
+import writeExportSchema from '../../templates/lib/export/export-schema'
+import writeExportRequest from '../../templates/lib/export/request'
+import writePrismaExportRows from '../../templates/lib/export/prisma-rows'
+import writeKyselyExportRows from '../../templates/lib/export/kysely-rows'
+import writeExportValues from '../../templates/lib/export/values'
+import writeExportCsv from '../../templates/lib/export/csv'
+import writeExportJson from '../../templates/lib/export/json'
+import writeExportXlsx from '../../templates/lib/export/xlsx'
+import writeExportDownload from '../../templates/lib/export/download'
+import writeExportBudget from '../../templates/lib/export/budget'
+import writeExportRead from '../../templates/lib/export/read'
+import writeExportRoute from '../../templates/api/export/[model]/route'
 import writeRecordIds, { recordIdKind } from '../../templates/lib/crud/record-ids'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
@@ -61,6 +74,20 @@ export function generateCRUD(
   // Derived from lib/parsed-schema.ts, which generate-seeder writes alongside on init and update.
   fs.writeFileSync(path.join(libCrudDir, "filter-schema.ts"), writeFilterSchema().toString())
   fs.writeFileSync(path.join(libCrudDir, "build-form-schema.ts"), writeBuildFormSchema().toString())
+  // Data export: which columns each model exports, derived from lib/parsed-schema.ts like the
+  // filter schema, so `acaraje update schema` keeps them in step with the schema.
+  const libExportDir = path.join(libDir, "export")
+  fs.mkdirSync(libExportDir, { recursive: true })
+  fs.writeFileSync(path.join(libExportDir, "columns.ts"), writeExportColumns().toString())
+  fs.writeFileSync(path.join(libExportDir, "export-schema.ts"), writeExportSchema().toString())
+  fs.writeFileSync(path.join(libExportDir, "request.ts"), writeExportRequest().toString())
+  fs.writeFileSync(path.join(libExportDir, "values.ts"), writeExportValues().toString())
+  fs.writeFileSync(path.join(libExportDir, "budget.ts"), writeExportBudget().toString())
+  fs.writeFileSync(path.join(libExportDir, "read.ts"), writeExportRead().toString())
+  fs.writeFileSync(path.join(libExportDir, "csv.ts"), writeExportCsv().toString())
+  fs.writeFileSync(path.join(libExportDir, "json.ts"), writeExportJson().toString())
+  fs.writeFileSync(path.join(libExportDir, "xlsx.ts"), writeExportXlsx().toString())
+  fs.writeFileSync(path.join(libExportDir, "download.ts"), writeExportDownload().toString())
   // Also needed by the seed route ("@/lib/enum-values") — written here since generate-crud
   // always runs and always writes lib/ unconditionally, giving it one source of truth.
   fs.writeFileSync(path.join(libDir, "enum-values.ts"), writeEnumValues().toString())
@@ -73,6 +100,7 @@ export function generateCRUD(
   if (orm === "prisma") {
     generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
+    fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
     // The REST routes convert ids to each model's id type through it.
     fs.writeFileSync(path.join(libCrudDir, "record-ids.ts"), writeRecordIds().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
@@ -82,8 +110,18 @@ export function generateCRUD(
     const dbProvider = schema.datasource!.provider as "postgresql" | "mysql" | "sqlite"
     generateDatabaseClient("pure-sql", dbProvider, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
+    fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
+
+  // The export download is a plain HTTP route in both API layers (a file isn't a tRPC response).
+  // One route serves every model, so update-schema never adds or removes it per model.
+  const exportRouteDir = path.join(baseDir, "app", "api", "export", "[model]")
+  fs.mkdirSync(exportRouteDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(exportRouteDir, "route.ts"),
+    writeExportRoute(orm, schema.datasource?.provider ?? "postgresql").toString(),
+  )
 
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)

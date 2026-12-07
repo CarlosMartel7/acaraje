@@ -33,6 +33,12 @@ NODE_ENV=development
 
 ${auth === "env" ? ENV_AUTH : BETTER_AUTH}
 
+# Data Export limits (optional). An export over either one is refused, never cut short.
+# Most records one export may contain (default 10000).
+# ACARAJE_EXPORT_MAX_ROWS=10000
+# Most bytes one export may read and generate (default 67108864, i.e. 64 MiB).
+# ACARAJE_EXPORT_MAX_BYTES=67108864
+
 # MinIO — matches docker-compose defaults
 MINIO_ENDPOINT=localhost
 MINIO_PORT=9000

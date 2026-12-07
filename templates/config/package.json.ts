@@ -67,6 +67,8 @@ const packageJson = {
     "class-variance-authority": "^0.7.1",
     clsx: "^2.1.1",
     dagre: "^0.8.5",
+    // Zips the XLSX workbooks lib/export/xlsx.ts writes.
+    fflate: "^0.8.3",
     kysely: "^0.28.9",
     "lucide-react": "^0.577.0",
     minio: "^8.0.7",

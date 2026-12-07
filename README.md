@@ -30,6 +30,8 @@ The generated app comes with:
 - A **dashboard** summarizing your schema (model/field/relation counts, field-type distribution).
 - **CRUD** — a searchable, filterable, sortable table per model, plus create/edit forms with
   per-field-type inputs (relations render as a searchable picker, enums as a select, etc.).
+- **Data export** — download a table's current result as CSV, JSON or Excel (see
+  [Data Export](#data-export)).
 - A **schema viewer** (models, fields, enums) and a **relations** view grouping every
   one-to-one / one-to-many / many-to-one / many-to-many relation by model.
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
@@ -406,6 +408,59 @@ is rolled back. In Prisma mode the backup is kept until the Prisma client has be
 that fails, the panel is restored so the next run redoes the update (a migration you approved has
 already changed the database, and you're told so). After a successful update, `dry-run.txt` is renamed to `old-dry-run.txt` (replacing
 the previous one). Running `update-schema` again changes nothing.
+
+### Data Export
+
+Each model's CRUD table has an **Export** button. It downloads every record matching the table's
+current filters, search and sort, across all pages, not just the one on screen. The download
+starts only once the whole file is ready.
+
+| Format | What you get |
+| --- | --- |
+| CSV | UTF-8 with a byte-order mark, a header row of column labels, one row per record. Nulls are empty cells; arrays and objects are compact JSON in one cell. Text starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'` so spreadsheet apps don't run it as a formula; numbers are left as they are. |
+| JSON | An array of objects keyed by field name. Nulls, arrays and objects stay native; big integers and decimals are strings, so no digit is lost. |
+| XLSX | One sheet with a bold, frozen header row. Numbers up to Excel's 15 significant digits, booleans, and dates (UTC or without a time zone, from March 1900 on) are native cells; everything else is text. A value longer than the 32,767 characters an Excel cell holds is refused, naming its column, with an offer to export as CSV or JSON instead. |
+
+Dates are ISO 8601 in CSV and JSON.
+
+The export dialog offers:
+
+- **Columns:** **Visible** exports the columns the table shows (the model's first 8 fields);
+  **All fields** exports every field of the model itself. Relation fields aren't included.
+  `passwordHash` is never exported, and an export can't filter, sort or search on it.
+- **Only the last characters of UUIDs?** (on by default): UUID columns keep only their last 8
+  characters. UUID columns are those the schema types as UUIDs (Prisma `@db.Uuid` or
+  `@default(uuid())`, SQL `UUID`) and the foreign keys that reference them. Different IDs can
+  end the same way, so uncheck it to export full UUIDs.
+
+An empty result asks for confirmation before downloading a file with only the header (or `[]`).
+
+Two server settings bound each export. Set them in the panel's `.env`:
+
+| Variable | Default | Limit |
+| --- | --- | --- |
+| `ACARAJE_EXPORT_MAX_ROWS` | `10000` | Most records one export may contain. |
+| `ACARAJE_EXPORT_MAX_BYTES` | `67108864` (64 MiB) | Most bytes one export may read and generate. Records are read in batches sized from the budget left, and each value is counted as it arrives, so reading stops at the batch that passes the budget. The file is counted as it is written too (the CSV or JSON text, or the XLSX sheet before compression). |
+
+An export over either limit is refused with a message to refine the filters or export fewer
+columns. It's never cut short. A value that isn't a positive whole number makes exports fail with
+an error naming the variable.
+
+The count and every batch run in one read-only snapshot transaction (repeatable read on
+PostgreSQL and MySQL; SQLite transactions are serializable), so records written during an export
+can't shift between batches. Batches follow the table's order completed by the model's primary key
+(or a unique field, or, for a table with neither, every sortable column).
+
+Any signed-in session can export, as it can read the tables. The dialog calls
+`POST /api/export/<Model>` (a plain route in REST and tRPC panels alike).
+
+**Panels generated before Data Export:** `update-schema` writes the export route
+(`app/api/export/[model]/route.ts`) and `lib/export/`, but it doesn't change `package.json` or
+regenerate components. So in an older panel:
+
+- install the Excel writer's dependency, or the build fails: `npm install fflate@^0.8.3`;
+- the **Export** button and dialog aren't added. Only panels created with `acaraje init` have them,
+  though the route works for any panel.
 
 ### Run it
 
