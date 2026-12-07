@@ -21,8 +21,19 @@ function ToastIcon({ type }: { type?: string }) {
   if (type === "success") return <${CircleCheck} aria-hidden className={${cn}(className, "text-success")} />;
   if (type === "alert") return <${TriangleAlert} aria-hidden className={${cn}(className, "text-warning")} />;
   if (type === "error") return <${CircleX} aria-hidden className={${cn}(className, "text-destructive")} />;
-  if (type === "loading") return <${Shrimp} aria-hidden className={${cn}(className, "text-muted-foreground")} />;
+  if (type === "loading") return <LoadingShrimp className={className} />;
   return null;
+}
+
+// The sidebar's shrimp, its gray stroke swept by orange while an action is pending; a static orange
+// shrimp when the user prefers reduced motion.
+function LoadingShrimp({ className }: { className: string }) {
+  return (
+    <span aria-hidden className={${cn}(className, "relative")}>
+      <${Shrimp} className="absolute inset-0 h-4 w-4 text-muted-foreground" />
+      <${Shrimp} className="absolute inset-0 h-4 w-4 animate-shrimp-sweep text-primary motion-reduce:animate-none" />
+    </span>
+  );
 }
 
 function ToastList() {
