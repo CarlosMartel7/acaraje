@@ -64,6 +64,10 @@ GCS_API_ENDPOINT=http://localhost:4443
 # Vercel Blob — only read by panels generated with the "vercel-blob" storage provider.
 # The read-write token of your Blob store (Vercel dashboard > Storage > your store > .env.local).
 # BLOB_READ_WRITE_TOKEN=
+# Local emulator (\`docker compose up -d vercel-blob\`): use these two lines instead. To switch to a
+# hosted store, delete the VERCEL_BLOB_API_URL line, set the hosted token and restart the panel.
+# BLOB_READ_WRITE_TOKEN=vercel_blob_rw_emulator_local
+# VERCEL_BLOB_API_URL=http://localhost:3100/api/blob
 `;
 
 export default writeEnvExample;

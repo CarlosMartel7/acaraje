@@ -35,7 +35,8 @@ The generated app comes with:
 - A **schema viewer** (models, fields, enums) and a **relations** view grouping every
   one-to-one / one-to-many / many-to-one / many-to-many relation by model.
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
-- A **drive** page to browse/upload/delete files against MinIO or Google Cloud Storage.
+- A **drive** page to browse, upload, open, download and delete files in MinIO, Google Cloud
+  Storage or Vercel Blob (see [Drive and file storage](#drive-and-file-storage)).
 - Single-account **auth** (env-configured username/password, signed session cookie) — no user
   table, no external auth provider.
 
@@ -50,7 +51,8 @@ A few specific things worth knowing:
   strongly recommend**  replacing the current method of saving credentials with proper auth before any
   real use before exposing the panel to anyone but yourself.
 - **Default/local credentials everywhere else, too.** The generated `docker-compose.yml` uses
-  fixed, well-known credentials and ports for Postgres/MySQL/MinIO — fine for a local dev loop,
+  fixed, well-known credentials and ports for Postgres/MySQL/MinIO and the Vercel Blob emulator —
+  fine for a local dev loop,
   not for anything shared or reachable outside your machine.
 - **No authorization model beyond "logged in or not."** The CRUD, drive, and seeder routes trust
   any authenticated session completely. If your real project needs per-model permissions, field-
@@ -98,7 +100,8 @@ In a basic installation you'll be asked:
 | ORM | `prisma` or `pure-sql` (Kysely) | — |
 | Database provider *(pure-sql only)* | `postgresql`, `mysql`, or `sqlite` | — |
 | Schema location | Folder holding `schema.prisma` / `schema.sql` | `/prisma` or `/database` |
-| Storage | `minio` or `gcs` | — |
+| Storage | `minio`, `gcs` or `vercel-blob` | — |
+| Blob access *(vercel-blob only)* | `private` (files only through the signed-in panel) or `public` (files also have direct URLs anyone can open) | `private` |
 | API layer | `rest` (Next.js route handlers + TanStack Query) or `trpc` (tRPC + TanStack Query) — skipped when `--api` is passed | — |
 | Use Docker locally? | Whether to also write `docker-compose.yml` | — |
 | Username / Password | Admin login for the generated panel | `admin` / `password` |
@@ -151,7 +154,8 @@ so a typo can't be silently ignored.
 | `DATABASE` | `config.provider` | `postgresql`, `mysql` or `sqlite`. Required for `pure-sql`, not allowed for `prisma` (Prisma reads it from your schema) | — |
 | `DATABASE` | `config.schemaPath` | Folder holding the schema, starting with `/` | `/prisma` or `/database` |
 | `STORAGE` | `enable` | Can be left out. If given, it must be `true`: every panel currently includes the file browser | `true` |
-| `STORAGE` | `config.provider` | `minio` or `gcs` | `minio` |
+| `STORAGE` | `config.provider` | `minio`, `gcs` or `vercel-blob` | `minio` |
+| `STORAGE` *(vercel-blob)* | `config.access` | `private` or `public`; must match the access your Blob store was created with. Not allowed for other providers | `private` |
 | `AUTH` | `config.mode` | `env` (one admin account configured in `.env`) or `better-auth` (accounts stored in your database through [Better Auth](https://www.better-auth.com), opt-in) | `env` |
 | `AUTH` *(better-auth)* | `config.signIn.identifiers` | What people sign in with: `["email"]`, `["username"]` or both | `["email"]` |
 | `AUTH` *(better-auth)* | `config.models.<user\|session\|account\|verification>.model` | The model (Prisma) or table (SQL) holding each of Better Auth's records | `User`, `Session`, `Account`, `Verification` |
@@ -462,6 +466,108 @@ regenerate components. So in an older panel:
 - the **Export** button and dialog aren't added. Only panels created with `acaraje init` have them,
   though the route works for any panel.
 
+### Drive and file storage
+
+The Drive page browses the store chosen at `init` (`STORAGE.config.provider`): folders, uploads,
+opening and downloading files, and deleting files or whole folders. The provider is fixed when
+the panel is generated; switching to another one means generating again.
+
+| Provider | Local development | Server settings (`.env`) |
+| --- | --- | --- |
+| `minio` | The `minio` service in `docker-compose.yml` | `MINIO_*` |
+| `gcs` | The `fake-gcs-server` service in `docker-compose.yml` | `GCS_*`, plus Google credentials |
+| `vercel-blob` | The pinned Vercel Blob emulator in `docker-compose.yml`, or a hosted store | `BLOB_READ_WRITE_TOKEN`, `VERCEL_BLOB_API_URL` |
+
+Every Drive request and file goes through the panel's server, so storage credentials never reach
+the browser. Deleting asks for confirmation, refuses the root folder and deletes a folder by its
+exact path (`photos/` never touches `photos-old/`). If some files can't be deleted, Drive says how
+many are left and shows them again. When the store can't be reached, the panel keeps running and
+Drive reports what to fix.
+
+#### Vercel Blob
+
+A Blob store is created as **private** or **public** in the Vercel dashboard, and the panel must
+be generated with the same access (`STORAGE.config.access`, asked by `init`):
+
+- **Private** (default): files can only be opened through the signed-in panel. Drive never hands
+  out a file URL that works without a session.
+- **Public**: anyone with a file's URL can open it, without signing in. Drive also offers
+  **Copy link** for each file. The link is built from the file's path and carries no token, so it
+  stays the same when the file is replaced. Hosted Blob serves public files from a CDN, so a
+  replaced file can take a short while to change for people who opened it before. Choose public
+  only for files meant to be shared.
+
+Drive keeps each file at the exact path you upload it to (no random suffix). Generated code and
+anything you build on it should store that path, not a URL: `resolveFileUrl(path)` in
+`lib/storage` turns it into the panel URL (private) or the direct URL (public) when needed, and
+`isPrivateStorage()` tells server code which applies.
+
+**With Docker** (`PANEL.config.docker`), `docker-compose.yml` runs a pinned Vercel Blob emulator
+on `http://localhost:3100`, and the generated `.env` points the panel at it:
+
+```bash
+BLOB_READ_WRITE_TOKEN=vercel_blob_rw_emulator_local   # placeholder: the emulator checks no credentials
+VERCEL_BLOB_API_URL=http://localhost:3100/api/blob
+```
+
+```bash
+docker compose up -d vercel-blob
+npm run dev
+```
+
+Files live in the `vercel_blob_data` Docker volume, so they survive `docker compose restart` and
+`docker compose down`/`up`; `docker compose down -v` deletes them. The emulator is for local
+development only: it doesn't enforce private access or every write condition, so check access
+and concurrent replaces against a hosted store before relying on them.
+
+**Without Docker**, the generated `.env` has an empty `BLOB_READ_WRITE_TOKEN=`: paste the
+read-write token of a hosted store (Vercel dashboard → Storage → your store → `.env.local`) and
+start the panel. To use the emulator without the generated compose file, run the same image
+yourself and add the `VERCEL_BLOB_API_URL` line above:
+
+```bash
+docker run -d -p 127.0.0.1:3100:3000 -e EMULATOR_BASE_URL=http://localhost:3100 \
+  -v vercel_blob_data:/data ghcr.io/payloadcms/vercel-blob-emulator:1.0.2
+```
+
+**Switching a generated panel from the emulator to a hosted store** takes only `.env`; no code
+changes:
+
+1. Delete the `VERCEL_BLOB_API_URL` line.
+2. Set `BLOB_READ_WRITE_TOKEN` to the hosted store's read-write token (a store created with the
+   panel's access, private or public).
+3. Restart the panel (`npm run dev`, or redeploy). Environment variables are read at startup.
+
+Files uploaded to the emulator stay in its Docker volume; they aren't copied to the hosted store.
+Switching back is the reverse: restore the `VERCEL_BLOB_API_URL` line and the placeholder token.
+When the panel is deployed on Vercel with the store connected to the project, Vercel provides
+`BLOB_READ_WRITE_TOKEN` itself.
+
+The token stays on the server: never put it in a `NEXT_PUBLIC_*` variable or commit `.env`.
+
+#### Uploads
+
+Drive refuses a file that already exists in the target folder instead of overwriting it. It shows
+the existing file's size and date, and you can rename yours or replace the existing file. A replace
+happens only if the existing file is still the version you saw; if it changed in the meantime, you
+are shown the new version to review again. Each store enforces this itself (MinIO and Blob by
+ETag, GCS by generation), so two people replacing the same file can't overwrite each other.
+
+Uploads pass through the panel's server, so each file has a size limit that Drive shows and
+enforces before sending anything:
+
+| Variable | Default | Limit |
+| --- | --- | --- |
+| `ACARAJE_UPLOAD_MAX_BYTES` | `4194304` (4 MiB) on Vercel Blob panels; none on MinIO and GCS | Largest file one upload may carry, in bytes. Vercel caps a function's request body at 4.5 MB, so raise it only when the panel runs on a server that accepts larger requests. A value that isn't a positive whole number makes uploads fail with an error naming the variable. |
+
+#### Opening and downloading files
+
+**Open** and **Download** go through `GET /api/drive/file?key=<path>`, which requires a signed-in
+session on every provider (tRPC panels have this route too, since tRPC can't stream files).
+Images, audio, video, PDF and plain text open in the browser; any other type, HTML and SVG
+included, is always downloaded, so an uploaded page can't run inside the panel. On a public Blob
+store, **Open** uses the file's direct URL instead.
+
 ### Run it
 
 ```bash
@@ -484,7 +590,7 @@ The generated admin panel is a standalone app — none of this is a dependency o
 | Tables & forms | TanStack Table, TanStack Form |
 | Validation | Zod |
 | ORM / DB access | Prisma **or** Kysely (raw SQL), depending on the ORM you chose |
-| File storage | MinIO (S3-compatible) or Google Cloud Storage |
+| File storage | MinIO (S3-compatible), Google Cloud Storage or Vercel Blob |
 | Fake data | `@faker-js/faker` |
 | Auth | Signed session cookie with a single admin account in `.env`, or [Better Auth](#better-auth-optional) with accounts in your database |
 | Notifications | Sonner |
@@ -493,20 +599,6 @@ The generated admin panel is a standalone app — none of this is a dependency o
 The CLI itself is a small Node/TypeScript tool built on `commander` (argument parsing),
 `@clack/prompts` (interactive prompts), `ts-poet` (typed code generation), and `zod`
 (prompt-answer validation), bundled with `tsup`.
-
-### Drive uploads
-
-Drive refuses a file that already exists in the target folder instead of overwriting it. It shows
-the existing file's size and date, and you can rename yours or replace the existing file. A replace
-happens only if the existing file is still the version you saw; if it changed in the meantime, you
-are shown the new version to review again.
-
-Uploads pass through the panel's server, so each file has a size limit that Drive shows and
-enforces before sending anything:
-
-| Variable | Default | Limit |
-| --- | --- | --- |
-| `ACARAJE_UPLOAD_MAX_BYTES` | `4194304` (4 MiB) on Vercel Blob panels; none on MinIO and GCS | Largest file one upload may carry, in bytes. Vercel caps a function's request body at 4.5 MB, so raise it only when the panel runs on a server that accepts larger requests. A value that isn't a positive whole number makes uploads fail with an error naming the variable. |
 
 ## Environment Variables
 
