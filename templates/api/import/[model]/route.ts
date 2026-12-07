@@ -14,12 +14,19 @@ const importLedgerSetup = imp("importLedgerSetup@@/lib/import/ledger");
  */
 export const writeImportInfoRoute = () => code`
 /**
- * Identifies the signed-in session without revealing it: a token is issued once per sign-in, so
- * its username and expiry name that session. The dialog scopes its "already imported" warnings
- * to it.
+ * What identifies one sign-in, under either login check the panel can be generated with: Better
+ * Auth's session id, or the classic signed token's username and expiry (a token is issued once
+ * per sign-in).
  */
-async function sessionKey(session: { username: string; exp: number }): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(\`\${session.username}\\n\${session.exp}\`));
+type SignIn = { username: string; sessionId?: string; exp?: number };
+
+/**
+ * Identifies the signed-in session without revealing it (a hash of what names the sign-in). The
+ * dialog scopes its "already imported" warnings to it, so they end when the user signs out.
+ */
+async function sessionKey(session: SignIn): Promise<string> {
+  const signIn = session.sessionId !== undefined ? \`session\\n\${session.sessionId}\` : \`token\\n\${session.username}\\n\${session.exp}\`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(signIn));
   return Array.from(new Uint8Array(digest).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 

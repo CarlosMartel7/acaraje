@@ -50,7 +50,7 @@ const nextServer = { NextResponse: FakeResponse, NextRequest: class {} };
 type User = { id: string; email: string; role?: unknown };
 // Better Auth's getSession, answering with the given user (null: no session, or an expired one).
 const authWith = (user: User | null) => ({
-  auth: { api: { getSession: jest.fn(async () => (user ? { user, session: {} } : null)) } },
+  auth: { api: { getSession: jest.fn(async () => (user ? { user, session: { id: `session-of-${user.id}` } } : null)) } },
 });
 
 describe("lib/auth/access.ts", () => {
@@ -91,7 +91,7 @@ describe("requireAuth", () => {
     expect(denied.error).toMatchObject({ status: 403, body: { error: "Forbidden" } });
 
     const admin = requireAuthFor({ id: "1", email: "root@example.com", role: "ADMIN" });
-    await expect(admin.requireAuth()).resolves.toEqual({ userId: "1", username: "root@example.com", hasAccess: true });
+    await expect(admin.requireAuth()).resolves.toEqual({ userId: "1", sessionId: "session-of-1", username: "root@example.com", hasAccess: true });
   });
 });
 
