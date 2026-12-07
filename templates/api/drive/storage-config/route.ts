@@ -1,14 +1,14 @@
 import { code, imp } from "ts-poet";
-import { StorageProvider } from "../../../../src/shared/storage";
 
 const NextResponse = imp("NextResponse@next/server")
+const STORAGE_INFO = imp("STORAGE_INFO@@/lib/storage")
 
-const writeDriveStorageConfig = (storage: StorageProvider) => {
+// The provider and access mode the panel was generated for (lib/storage/info.ts).
+const writeDriveStorageConfig = () => {
 
   return code`
 export async function GET() {
-  const info: Storage.StorageInfo = { driver: "${storage}" };
-  return ${NextResponse}.json(info);
+  return ${NextResponse}.json(${STORAGE_INFO});
 }
   `
 

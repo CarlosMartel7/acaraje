@@ -46,7 +46,16 @@ export {
     delete${id}FolderRecursive as deleteStorageFolderRecursive
 } from "./folders"
 
-export { normalizeFolderPrefix, sanitizeObjectName, sanitizeFolderSegment } from "./paths";
+export { deletableFolderPrefix, normalizeFolderPrefix, sanitizeObjectName, sanitizeFolderSegment } from "./paths";
+export { deleteStorageSelection, type StorageDeletion } from "./delete";
+export { STORAGE_INFO, isPrivateStorage } from "./info";
+export {
+    PartialDeletionError,
+    StorageConfigurationError,
+    StorageRequestError,
+    StorageUnavailableError,
+    storageErrorStatus
+} from "./errors";
     `
 
 }

@@ -64,6 +64,7 @@ import writeSkeletonsComponent from '../../templates/components/routes/skeletons
 import writeButtonComponent from '../../templates/components/ui/button'
 import writeCardComponent from '../../templates/components/ui/card'
 import writeCheckboxComponent from '../../templates/components/ui/checkbox'
+import writeConfirmDialog from '../../templates/components/ui/confirm-dialog'
 import writeInputComponent from '../../templates/components/ui/input'
 import writeSelectComponent from '../../templates/components/ui/select'
 import writeSkeletonComponent from '../../templates/components/ui/skeleton'
@@ -130,6 +131,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'ui/button.tsx': writeButtonComponent,
   'ui/card.tsx': writeCardComponent,
   'ui/checkbox.tsx': writeCheckboxComponent,
+  'ui/confirm-dialog.tsx': writeConfirmDialog,
   'ui/input.tsx': writeInputComponent,
   'ui/select.tsx': writeSelectComponent,
   'ui/skeleton.tsx': writeSkeletonComponent,

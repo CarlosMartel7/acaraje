@@ -3,7 +3,9 @@ import { code } from "ts-poet";
 export const writeMinioFolders = () => code`
 import { getMinioClient, getMinioStorage } from "./storage";
 import { getMinioConfig } from "./config";
+import { StorageRequestError } from "./errors";
 import {
+  deletableFolderPrefix,
   normalizeFolderPrefix,
   sanitizeFolderSegment,
   collectFolderPrefixesFromKeys,
@@ -37,7 +39,9 @@ export async function createMinioFolder(parentId: string | undefined, name: stri
 export async function deleteMinioFolderRecursive(folderId: string): Promise<void> {
   const client = getMinioClient();
   const bucket = getMinioConfig().bucket;
-  const normalized = normalizeFolderPrefix(folderId);
+  // Never the empty prefix, which would match every object in the bucket.
+  const normalized = deletableFolderPrefix(folderId);
+  if (!normalized) throw new StorageRequestError("The storage root can't be deleted: choose a folder");
   const objects: string[] = [];
   const stream = client.listObjectsV2(bucket, normalized, true);
   await new Promise<void>((resolve, reject) => {

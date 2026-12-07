@@ -3,6 +3,8 @@ import { code, imp } from "ts-poet";
 const list = imp("list@@vercel/blob");
 
 export const writeVercelBlobContents = () => code`
+import { blobRequest } from "./storage";
+
 export async function listFolderContents(
   prefix: string,
 ): Promise<Storage.FolderContentsResult> {
@@ -11,17 +13,18 @@ export async function listFolderContents(
   const folders: Storage.FolderEntry[] = [];
   const files: Storage.FileEntry[] = [];
 
-  // Folded mode returns the objects directly in the folder and one entry per subfolder; the
-  // listing is read page by page until the store reports no more results.
+  // Folded mode returns the objects directly in the folder and one entry per subfolder. The store
+  // answers in pages, which are followed until it reports no more results.
   let cursor: string | undefined;
   do {
-    const page = await ${list}({ prefix: normalizedPrefix, mode: "folded", cursor });
+    const page = await blobRequest((abortSignal) => ${list}({ prefix: normalizedPrefix, mode: "folded", cursor, abortSignal }));
     for (const fullId of page.folders) {
       const name = fullId.replace(/\\/$/, "").split("/").pop() ?? fullId;
       folders.push({ id: fullId, name });
     }
     for (const blob of page.blobs) {
       const name = blob.pathname.split("/").pop() ?? blob.pathname;
+      // ".keep" only marks an empty folder as existing; it isn't one of the folder's files.
       if (!name || name === ".keep") continue;
       files.push({ key: blob.pathname, name, size: blob.size, lastModified: blob.uploadedAt });
     }

@@ -42,7 +42,12 @@ export function useDeleteDriveFolder() {
   const queryClient = ${useQueryClient}();
   return ${useMutation}({
     mutationFn: (folderId: string) => trpcClient.drive.deleteFolder.mutate({ folderId }),
-    onSuccess: () => queryClient.invalidateQueries(trpc.drive.folders.queryFilter()),
+    // Refetch after failures too: a partial deletion leaves some files, and the lists must show them.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries(trpc.drive.folders.queryFilter()),
+        queryClient.invalidateQueries(trpc.drive.contents.queryFilter()),
+      ]),
   });
 }
 
@@ -60,7 +65,12 @@ export function useDeleteDriveSelection(prefix: string) {
   const queryClient = ${useQueryClient}();
   return ${useMutation}(
     trpc.drive.deleteSelection.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries(trpc.drive.contents.queryFilter({ prefix })),
+      // Refetch after failures too: a partial deletion leaves some files, and the lists must show them.
+      onSettled: () =>
+        Promise.all([
+          queryClient.invalidateQueries(trpc.drive.contents.queryFilter({ prefix })),
+          queryClient.invalidateQueries(trpc.drive.folders.queryFilter()),
+        ]),
     }),
   );
 }

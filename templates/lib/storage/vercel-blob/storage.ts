@@ -5,25 +5,89 @@ const del = imp("del@@vercel/blob");
 const head = imp("head@@vercel/blob");
 const get = imp("get@@vercel/blob");
 const list = imp("list@@vercel/blob");
+const BlobError = imp("BlobError@@vercel/blob");
+const BlobAccessError = imp("BlobAccessError@@vercel/blob");
+const BlobStoreNotFoundError = imp("BlobStoreNotFoundError@@vercel/blob");
+const BlobStoreSuspendedError = imp("BlobStoreSuspendedError@@vercel/blob");
+const BlobRequestAbortedError = imp("BlobRequestAbortedError@@vercel/blob");
+const BlobServiceNotAvailable = imp("BlobServiceNotAvailable@@vercel/blob");
 const Readable = imp("t:Readable@stream");
 
 export const writeVercelBlobStorage = () => code`
 import { getVercelBlobConfig } from "./config";
+import { StorageConfigurationError, StorageUnavailableError } from "./errors";
 
 let blobImpl: VercelBlobStorage | null = null;
 
+/** How long one call to the store may take. The SDK retries network failures with growing
+ *  delays, which would otherwise keep a request to an unreachable store waiting for minutes. */
+export const BLOB_REQUEST_TIMEOUT_MS = 10_000;
+export const BLOB_UPLOAD_TIMEOUT_MS = 5 * 60_000;
+
+const UNREACHABLE =
+  "Can't reach the Vercel Blob store. If you use the local emulator, start it with \`docker compose up -d vercel-blob\` (VERCEL_BLOB_API_URL in .env points at it).";
+
+/** Runs one call to the store with a time limit, and turns the SDK's failures into storage errors
+ *  that say what to fix. Errors that aren't about access to the store pass through unchanged. */
+export async function blobRequest<T>(run: (abortSignal: AbortSignal) => Promise<T>, timeoutMs = BLOB_REQUEST_TIMEOUT_MS): Promise<T> {
+  // A plain abort(), not AbortSignal.timeout(): the SDK stops retrying only on an "AbortError",
+  // and keeps retrying the "TimeoutError" a timeout signal raises.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await run(controller.signal);
+  } catch (err) {
+    throw describeBlobError(err);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function describeBlobError(err: unknown): unknown {
+  if (err instanceof ${BlobAccessError}) {
+    return new StorageConfigurationError("Vercel Blob rejected the panel's credentials: check BLOB_READ_WRITE_TOKEN in the server environment.");
+  }
+  if (err instanceof ${BlobStoreNotFoundError}) {
+    return new StorageConfigurationError("The Vercel Blob store doesn't exist: check that BLOB_READ_WRITE_TOKEN belongs to an existing store.");
+  }
+  if (err instanceof ${BlobStoreSuspendedError}) {
+    return new StorageConfigurationError("The Vercel Blob store is suspended.");
+  }
+  if (err instanceof ${BlobRequestAbortedError} || err instanceof ${BlobServiceNotAvailable}) {
+    return new StorageUnavailableError(UNREACHABLE);
+  }
+  if (err instanceof ${BlobError} && /No (blob credentials|read-write token) found/.test(err.message)) {
+    return new StorageConfigurationError("Vercel Blob isn't configured: set BLOB_READ_WRITE_TOKEN in the server environment and restart the panel.");
+  }
+  if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError" || /fetch failed|ECONNREFUSED|ENOTFOUND/.test(err.message))) {
+    return new StorageUnavailableError(UNREACHABLE);
+  }
+  return err;
+}
+
+export interface BlobListing {
+  pathname: string;
+  size: number;
+  uploadedAt: Date;
+}
+
 /** Every object in the store under \`prefix\`, following the listing cursor page by page. */
-export async function listAllBlobs(prefix = ""): Promise<{ pathname: string; size: number; uploadedAt: Date }[]> {
-  const blobs: { pathname: string; size: number; uploadedAt: Date }[] = [];
+export async function listAllBlobs(prefix = ""): Promise<BlobListing[]> {
+  const blobs: BlobListing[] = [];
   let cursor: string | undefined;
   do {
-    const page = await ${list}({ prefix, cursor });
+    const page = await blobRequest((abortSignal) => ${list}({ prefix, cursor, abortSignal }));
     for (const blob of page.blobs) {
       blobs.push({ pathname: blob.pathname, size: blob.size, uploadedAt: blob.uploadedAt });
     }
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
   return blobs;
+}
+
+/** Deletes up to 1000 objects in one request. */
+export async function deleteBlobs(pathnames: string[]): Promise<void> {
+  await blobRequest((abortSignal) => ${del}(pathnames, { abortSignal }));
 }
 
 export class VercelBlobStorage implements Storage.ObjectStorage {
@@ -43,25 +107,30 @@ export class VercelBlobStorage implements Storage.ObjectStorage {
       : data;
     // The object keeps the exact path it was given (no random suffix), so references to it stay
     // stable when it is overwritten.
-    await ${put}(key, body, {
-      access: this.access,
-      contentType: options?.contentType,
-      addRandomSuffix: false,
-      allowOverwrite: true,
-    });
+    await blobRequest(
+      (abortSignal) =>
+        ${put}(key, body, {
+          access: this.access,
+          contentType: options?.contentType,
+          addRandomSuffix: false,
+          allowOverwrite: true,
+          abortSignal,
+        }),
+      BLOB_UPLOAD_TIMEOUT_MS,
+    );
   }
 
   async downloadFile(key: string): Promise<Buffer> {
     // head() returns the object's URL on whichever store the environment points at (hosted Blob or
     // the local emulator); get() by pathname would always build a hosted URL.
-    const meta = await ${head}(key);
-    const result = await ${get}(meta.url, { access: this.access, useCache: false });
+    const meta = await blobRequest((abortSignal) => ${head}(key, { abortSignal }));
+    const result = await blobRequest((abortSignal) => ${get}(meta.url, { access: this.access, useCache: false, abortSignal }));
     if (!result || result.statusCode !== 200) throw new Error(\`File not found: \${key}\`);
     return Buffer.from(await new Response(result.stream).arrayBuffer());
   }
 
   async deleteFile(key: string): Promise<void> {
-    await ${del}(key);
+    await deleteBlobs([key]);
   }
 
   async listFiles(prefix = ""): Promise<Storage.StorageFileEntry[]> {

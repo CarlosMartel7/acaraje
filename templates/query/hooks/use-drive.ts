@@ -48,7 +48,12 @@ export function useDeleteDriveFolder() {
   return ${useMutation}({
     mutationFn: (folderId: string) =>
       ${apiMutate}(\`/api/drive/folders?folderId=\${encodeURIComponent(folderId)}\`, { method: "DELETE" }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.folders }),
+    // Refetch after failures too: a partial deletion leaves some files, and the lists must show them.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.folders }),
+        queryClient.invalidateQueries({ queryKey: ["drive", "contents"] }),
+      ]),
   });
 }
 
@@ -64,7 +69,12 @@ export function useDeleteDriveSelection(prefix: string) {
   return ${useMutation}({
     mutationFn: (payload: { folders: string[]; files: string[] }) =>
       ${apiMutate}("/api/drive/delete", { method: "POST", body: payload }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.contents(prefix) }),
+    // Refetch after failures too: a partial deletion leaves some files, and the lists must show them.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.contents(prefix) }),
+        queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.folders }),
+      ]),
   });
 }
 

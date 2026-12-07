@@ -9,6 +9,9 @@ const internalError = imp("internalError@@/server/trpc/init")
 const listFolderContents = imp("listFolderContents@@/lib/storage")
 const normalizeFolderPrefix = imp("normalizeFolderPrefix@@/lib/storage")
 const sanitizeObjectName = imp("sanitizeObjectName@@/lib/storage")
+const deleteStorageSelection = imp("deleteStorageSelection@@/lib/storage")
+const StorageRequestError = imp("StorageRequestError@@/lib/storage")
+const STORAGE_INFO = imp("STORAGE_INFO@@/lib/storage")
 
 // Mirrors templates/api/drive/{folders,contents,delete,upload,storage-config}/route.ts — keep
 // them in sync.
@@ -18,11 +21,17 @@ export const writeDriveRouter = (storage: StorageProvider) => {
   const getStorage = imp(`get${Storage}Storage@@/lib/storage`)
   const listFoldersFlat = imp(`list${Storage}FoldersFlat@@/lib/storage`)
   const createFolder = imp(`create${Storage}Folder@@/lib/storage`)
-  const deleteFolderRecursive = imp(`delete${Storage}FolderRecursive@@/lib/storage`)
 
   return code`
+/** A request the storage layer refused (e.g. deleting the root) is the client's error; any other
+ *  storage failure keeps its message, which says what went wrong with the store. */
+function storageError(err: unknown, fallback: string): never {
+  if (err instanceof ${StorageRequestError}) throw new ${TRPCError}({ code: "BAD_REQUEST", message: err.message, cause: err });
+  ${internalError}(err, fallback);
+}
+
 export const driveRouter = ${router}({
-  storageConfig: ${protectedProcedure}.query((): Storage.StorageInfo => ({ driver: "${storage}" })),
+  storageConfig: ${protectedProcedure}.query((): Storage.StorageInfo => ${STORAGE_INFO}),
 
   folders: ${protectedProcedure}.query(async () => {
     try {
@@ -53,13 +62,13 @@ export const driveRouter = ${router}({
     }),
 
   deleteFolder: ${protectedProcedure}
-    .input(${z}.object({ folderId: ${z}.string().min(1, "Missing folderId") }))
+    .input(${z}.object({ folderId: ${z}.string() }))
     .mutation(async ({ input }) => {
       try {
-        await ${deleteFolderRecursive}(input.folderId);
+        await ${deleteStorageSelection}({ files: [], folders: [input.folderId] });
         return { success: true };
       } catch (err) {
-        ${internalError}(err, "Failed to delete folder");
+        storageError(err, "Failed to delete folder");
       }
     }),
 
@@ -77,21 +86,11 @@ export const driveRouter = ${router}({
   deleteSelection: ${protectedProcedure}
     .input(${z}.object({ folders: ${z}.array(${z}.string()).default([]), files: ${z}.array(${z}.string()).default([]) }))
     .mutation(async ({ input }) => {
-      if (input.files.length === 0 && input.folders.length === 0) {
-        throw new ${TRPCError}({ code: "BAD_REQUEST", message: "No files or folders to delete" });
-      }
-
       try {
-        const storage = ${getStorage}();
-        for (const key of input.files) {
-          await storage.deleteFile(key);
-        }
-        for (const folderId of input.folders) {
-          await ${deleteFolderRecursive}(folderId);
-        }
+        await ${deleteStorageSelection}(input);
         return { success: true };
       } catch (err) {
-        ${internalError}(err, "Failed to delete");
+        storageError(err, "Failed to delete");
       }
     }),
 

@@ -55,9 +55,11 @@ declare namespace Storage {
   /** Vercel Blob store access: private files need the store's credentials to be read. */
   type BlobAccess = "private" | "public";
 
-  /** The provider the panel was generated for, as /api/drive/storage-config reports it. */
+  /** The provider the panel was generated for and who can open its files, as
+   *  /api/drive/storage-config reports it. MinIO and GCS files are always private. */
   interface StorageInfo {
     driver: StorageDriver;
+    access: BlobAccess;
   }
 
   interface MinioEnvConfig {

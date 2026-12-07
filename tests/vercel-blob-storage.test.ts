@@ -37,14 +37,15 @@ describe.each(["rest", "trpc"] as ApiLayer[])("Vercel Blob storage (%s)", (api) 
     expect(typeCheckStorage(dir)).toBe("");
   });
 
-  test("reports vercel-blob as the panel's storage driver", () => {
+  test("reports vercel-blob and the store's access as the panel's storage info", () => {
+    expect(read(dir, "lib", "storage", "info.ts")).toContain('{ driver: "vercel-blob", access: "private" }');
     const source = api === "rest" ? read(dir, "app", "api", "drive", "storage-config", "route.ts") : read(dir, "server", "trpc", "routers", "drive.ts");
-    expect(source).toContain('driver: "vercel-blob"');
+    expect(source).toContain("STORAGE_INFO");
   });
 
   test("calls the Vercel Blob functions, never another provider's", () => {
     const routes = api === "rest" ? allFiles(path.join(dir, "app", "api", "drive")) : [path.join(dir, "server", "trpc", "routers", "drive.ts")];
-    const source = routes.map((file) => fs.readFileSync(file, "utf-8")).join("\n");
+    const source = [...routes, ...allFiles(path.join(dir, "lib", "storage"))].map((file) => fs.readFileSync(file, "utf-8")).join("\n");
     expect(source).toContain("getVercelBlobStorage");
     expect(source).toContain("deleteVercelBlobFolderRecursive");
     expect(source).not.toMatch(/Minio|Gcs/);
@@ -59,7 +60,9 @@ test("the deliberate type error control: a broken generated storage file is repo
 
 test("a store is private unless public access was chosen", () => {
   expect(read(blobPanel("rest"), "lib", "storage", "config.ts")).toContain('VERCEL_BLOB_ACCESS: Storage.BlobAccess = "private"');
-  expect(read(blobPanel("rest", "public"), "lib", "storage", "config.ts")).toContain('VERCEL_BLOB_ACCESS: Storage.BlobAccess = "public"');
+  const publicPanel = blobPanel("rest", "public");
+  expect(read(publicPanel, "lib", "storage", "config.ts")).toContain('VERCEL_BLOB_ACCESS: Storage.BlobAccess = "public"');
+  expect(read(publicPanel, "lib", "storage", "info.ts")).toContain('{ driver: "vercel-blob", access: "public" }');
 });
 
 test("uploads keep the exact object path (no random suffix)", () => {

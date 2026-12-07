@@ -3,13 +3,15 @@ import { StorageProvider, storageIdentifier } from "../../../../src/shared/stora
 
 const NextRequest = imp("NextRequest@next/server")
 const NextResponse = imp("NextResponse@next/server")
+const deleteStorageSelection = imp("deleteStorageSelection@@/lib/storage")
+const PartialDeletionError = imp("PartialDeletionError@@/lib/storage")
+const storageErrorStatus = imp("storageErrorStatus@@/lib/storage")
 
 const writeDriveFolders = (storage: StorageProvider) => {
   const Storage = storageIdentifier(storage)
 
   const listFoldersFlat = imp(`list${Storage}FoldersFlat@@/lib/storage`)
   const createFolder = imp(`create${Storage}Folder@@/lib/storage`)
-  const deleteFolderRecursive = imp(`delete${Storage}FolderRecursive@@/lib/storage`)
 
   return code`
 export async function GET() {
@@ -26,7 +28,7 @@ export async function GET() {
     console.error("Drive list folders error:", err);
     return ${NextResponse}.json(
       { error: err instanceof Error ? err.message : "Failed to list folders" },
-      { status: 500 }
+      { status: ${storageErrorStatus}(err) }
     );
   }
 }
@@ -47,7 +49,7 @@ export async function POST(request: ${NextRequest}) {
     console.error("Drive create folder error:", err);
     return ${NextResponse}.json(
       { error: err instanceof Error ? err.message : "Failed to create folder" },
-      { status: 500 }
+      { status: ${storageErrorStatus}(err) }
     );
   }
 }
@@ -55,16 +57,19 @@ export async function POST(request: ${NextRequest}) {
 export async function DELETE(request: ${NextRequest}) {
   try {
     const folderId = request.nextUrl.searchParams.get("folderId");
-    if (!folderId) {
+    if (folderId === null) {
       return ${NextResponse}.json({ error: "Missing folderId" }, { status: 400 });
     }
-    await ${deleteFolderRecursive}(folderId);
+    await ${deleteStorageSelection}({ files: [], folders: [folderId] });
     return ${NextResponse}.json({ success: true });
   } catch (err) {
     console.error("Drive delete folder error:", err);
     return ${NextResponse}.json(
-      { error: err instanceof Error ? err.message : "Failed to delete folder" },
-      { status: 500 }
+      {
+        error: err instanceof Error ? err.message : "Failed to delete folder",
+        ...(err instanceof ${PartialDeletionError} ? { remaining: err.remaining } : {}),
+      },
+      { status: ${storageErrorStatus}(err) }
     );
   }
 }

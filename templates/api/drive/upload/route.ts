@@ -5,6 +5,7 @@ const NextRequest = imp("NextRequest@next/server")
 const NextResponse = imp("NextResponse@next/server")
 const normalizeFolderPrefix = imp("normalizeFolderPrefix@@/lib/storage")
 const sanitizeObjectName = imp("sanitizeObjectName@@/lib/storage")
+const storageErrorStatus = imp("storageErrorStatus@@/lib/storage")
 
 const writeDriveUpload = (storage: StorageProvider) => {
   const Storage = storageIdentifier(storage)
@@ -40,7 +41,7 @@ export async function POST(request: ${NextRequest}) {
   } catch (err) {
     console.error("Drive upload file error:", err);
     const message = err instanceof Error ? err.message : "Failed to upload file";
-    return ${NextResponse}.json({ error: message }, { status: 500 });
+    return ${NextResponse}.json({ error: message }, { status: ${storageErrorStatus}(err) });
   }
 }
   `
