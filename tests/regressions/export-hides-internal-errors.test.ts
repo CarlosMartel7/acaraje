@@ -11,6 +11,7 @@ import path from "path";
 import { generateCRUD } from "../../src/steps/generate-crud";
 import { prismaParser } from "../../src/steps/prisma-parser";
 import { loadGeneratedModule, nextServerStub } from "../helpers/generated-module";
+import { prismaClientStub } from "../helpers/prisma-export-stub";
 
 const appDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-export-internal-errors-"));
 afterAll(() => fs.rmSync(appDir, { recursive: true, force: true }));
@@ -25,7 +26,7 @@ function route(delegate: Record<string, unknown>) {
     "next/server": nextServerStub,
     "@/lib/parsed-schema": { parsedSchema: schema },
     "@/lib/auth/require-auth": { requireAuthResponse: async () => ({ session: { username: "admin", exp: 0 } }) },
-    "@/lib/prisma": { prisma: { user: delegate } },
+    "@/lib/prisma": { prisma: prismaClientStub({ user: delegate }).client },
   });
 }
 

@@ -41,6 +41,11 @@ export interface ExportSource {
   name: string;
   /** Every column a user may export, in panel order. Restricted fields are never listed. */
   columns: ExportColumn[];
+  /**
+   * Fields that identify a record (its primary key, single or composite, else a unique field), so
+   * batched reads can follow one total order. Empty when the schema names none.
+   */
+  uniqueKey: string[];
 }
 
 export interface ExportSchema {
@@ -64,6 +69,8 @@ export interface ExportFieldLike {
   name: string;
   type: string;
   isList: boolean;
+  isId?: boolean;
+  isUnique?: boolean;
   isRelation?: boolean;
   relationFields?: string[];
   pseudoEnumValues?: string[];
@@ -204,7 +211,11 @@ export function buildExportSchema(schema: ExportSchemaLike): ExportSchema {
         type: typeOf(model.name, field.name),
         visible: index < MAX_VISIBLE_COLUMNS,
       }));
-    sources[model.name] = { name: model.name, columns };
+    const keyable = model.fields.filter((field) => isRecordColumn(field) && !field.isList && !RESTRICTED_FIELDS.includes(field.name));
+    const ids = keyable.filter((field) => field.isId);
+    const unique = keyable.find((field) => field.isUnique);
+    const uniqueKey = ids.length > 0 ? ids.map((field) => field.name) : unique ? [unique.name] : [];
+    sources[model.name] = { name: model.name, columns, uniqueKey };
   }
   return { sources };
 }

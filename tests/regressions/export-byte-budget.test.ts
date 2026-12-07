@@ -13,6 +13,7 @@ import { generateCRUD } from "../../src/steps/generate-crud";
 import { prismaParser } from "../../src/steps/prisma-parser";
 import { sqlParser } from "../../src/steps/sql-parser";
 import { loadGeneratedModule, nextServerStub } from "../helpers/generated-module";
+import { prismaClientStub, recordingDelegate } from "../helpers/prisma-export-stub";
 import { createSqliteKysely } from "../helpers/sqlite-kysely";
 
 const dirs: string[] = [];
@@ -123,8 +124,8 @@ model Attachment {
 }
 `;
   const rows = [1, 2].map((id) => ({ id, name: `file-${id}`, data: new Uint8Array(40_000) }));
-  const delegate = { count: async () => rows.length, findMany: async () => rows };
-  const route = exportRoute("prisma", PRISMA, { "@/lib/prisma": { prisma: { attachment: delegate } } });
+  const attachment = recordingDelegate(rows);
+  const route = exportRoute("prisma", PRISMA, { "@/lib/prisma": { prisma: prismaClientStub({ attachment }).client } });
 
   const res = await post(route, "Attachment", { format: "json", columns: "all" });
 

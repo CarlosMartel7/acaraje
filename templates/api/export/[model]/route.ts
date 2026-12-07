@@ -8,7 +8,6 @@ const exportSchema = imp("exportSchema@@/lib/export/export-schema");
 const resolveExportRequest = imp("resolveExportRequest@@/lib/export/request");
 const readExportRowLimit = imp("readExportRowLimit@@/lib/export/request");
 const readExportByteLimit = imp("readExportByteLimit@@/lib/export/budget");
-const checkReadBytes = imp("checkReadBytes@@/lib/export/budget");
 const ExportError = imp("ExportError@@/lib/export/request");
 const ExportErrorCode = imp("t:ExportErrorCode@@/lib/export/request");
 const ResolvedExport = imp("t:ResolvedExport@@/lib/export/request");
@@ -19,7 +18,8 @@ const serializeXlsx = imp("serializeXlsx@@/lib/export/xlsx");
 const prismaClient = imp("prisma@@/lib/prisma");
 const countPrismaExportRows = imp("countPrismaExportRows@@/lib/export/prisma-rows");
 const selectPrismaExportRows = imp("selectPrismaExportRows@@/lib/export/prisma-rows");
-const PrismaExportDelegate = imp("t:PrismaExportDelegate@@/lib/export/prisma-rows");
+const PrismaExportClient = imp("t:PrismaExportClient@@/lib/export/prisma-rows");
+const prismaDelegateFor = imp("prismaDelegateFor@@/lib/export/prisma-rows");
 const dbClient = imp("db@@/lib/db");
 const countKyselyExportRows = imp("countKyselyExportRows@@/lib/export/kysely-rows");
 const selectKyselyExportRows = imp("selectKyselyExportRows@@/lib/export/kysely-rows");
@@ -32,20 +32,23 @@ function dataAccess(orm: "prisma" | "pure-sql", provider: string): Code {
   if (orm === "prisma") {
     // Prisma's `mode: "insensitive"` is supported on PostgreSQL/MongoDB but not in sqlite.
     const caseInsensitive = provider !== "sqlite";
+    // The read's snapshot: Prisma offers only Serializable on SQLite.
+    const isolationLevel = provider === "sqlite" ? "Serializable" : "RepeatableRead";
     return code`
 const CASE_INSENSITIVE = ${caseInsensitive};
-
-/** The Prisma delegate of a model the schema knows (validated before this is reached). */
-function delegateFor(model: string): ${PrismaExportDelegate} {
-  return (${prismaClient} as any)[model.charAt(0).toLowerCase() + model.slice(1)];
-}
+const ISOLATION_LEVEL = ${JSON.stringify(isolationLevel)};
 
 function countRows(request: ${ResolvedExport}): Promise<number> {
-  return ${countPrismaExportRows}(delegateFor(request.model), request, CASE_INSENSITIVE);
+  return ${countPrismaExportRows}(${prismaDelegateFor}(${prismaClient}, request.model), request, CASE_INSENSITIVE);
 }
 
-function selectRows(request: ${ResolvedExport}, limit: number): Promise<${ExportSelection}> {
-  return ${selectPrismaExportRows}(delegateFor(request.model), request, { limit, caseInsensitive: CASE_INSENSITIVE });
+function selectRows(request: ${ResolvedExport}, limit: number, maxBytes: number): Promise<${ExportSelection}> {
+  return ${selectPrismaExportRows}(${prismaClient} as unknown as ${PrismaExportClient}, request, {
+    limit,
+    maxBytes,
+    caseInsensitive: CASE_INSENSITIVE,
+    isolationLevel: ISOLATION_LEVEL,
+  });
 }
 `;
   }
@@ -58,8 +61,8 @@ function countRows(request: ${ResolvedExport}): Promise<number> {
   return ${countKyselyExportRows}(targetFor(request), request);
 }
 
-function selectRows(request: ${ResolvedExport}, limit: number): Promise<${ExportSelection}> {
-  return ${selectKyselyExportRows}(targetFor(request), request, { limit });
+function selectRows(request: ${ResolvedExport}, limit: number, maxBytes: number): Promise<${ExportSelection}> {
+  return ${selectKyselyExportRows}(targetFor(request), request, { limit, maxBytes });
 }
 `;
 }
@@ -122,9 +125,9 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
       return ${NextResponse}.json({ matching: await countRows(request), limit });
     }
 
-    const selection = await selectRows(request, limit);
-    // The row limit doesn't bound size: the values read, then the file generated, must fit the byte budget.
-    ${checkReadBytes}(selection, maxBytes);
+    // The row limit doesn't bound size: the values read (as they arrive), then the file generated,
+    // must fit the byte budget.
+    const selection = await selectRows(request, limit, maxBytes);
     const options = { uuidSuffix: request.uuidSuffix, maxBytes };
     const file =
       request.format === "csv"

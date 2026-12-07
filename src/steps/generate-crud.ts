@@ -23,6 +23,7 @@ import writeExportJson from '../../templates/lib/export/json'
 import writeExportXlsx from '../../templates/lib/export/xlsx'
 import writeExportDownload from '../../templates/lib/export/download'
 import writeExportBudget from '../../templates/lib/export/budget'
+import writeExportRead from '../../templates/lib/export/read'
 import writeExportRoute from '../../templates/api/export/[model]/route'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
@@ -65,6 +66,7 @@ export function generateCRUD(
   fs.writeFileSync(path.join(libExportDir, "request.ts"), writeExportRequest().toString())
   fs.writeFileSync(path.join(libExportDir, "values.ts"), writeExportValues().toString())
   fs.writeFileSync(path.join(libExportDir, "budget.ts"), writeExportBudget().toString())
+  fs.writeFileSync(path.join(libExportDir, "read.ts"), writeExportRead().toString())
   fs.writeFileSync(path.join(libExportDir, "csv.ts"), writeExportCsv().toString())
   fs.writeFileSync(path.join(libExportDir, "json.ts"), writeExportJson().toString())
   fs.writeFileSync(path.join(libExportDir, "xlsx.ts"), writeExportXlsx().toString())

@@ -64,6 +64,7 @@ test("raw SQLite JSON text is decoded by the SQLite adapter, keeping stored stri
     expect(resolution.ok).toBe(true);
     const selection = await selectKyselyExportRows({ db, dialect: "sqlite", fieldKinds: filterSchema.models.Setting.fieldKinds }, resolution.value, {
       limit: 100,
+      maxBytes: Infinity,
     });
 
     expect(JSON.parse(serializeJson(selection, OPTIONS)).map((r: any) => r.value)).toEqual(["123", "true", true, { k: [1, 2] }, "not json", null]);

@@ -13,6 +13,7 @@ import { generateCRUD } from "../src/steps/generate-crud";
 import { prismaParser } from "../src/steps/prisma-parser";
 import { sqlParser } from "../src/steps/sql-parser";
 import { loadGeneratedModule } from "./helpers/generated-module";
+import { prismaClientStub, recordingDelegate } from "./helpers/prisma-export-stub";
 import { createSqliteKysely } from "./helpers/sqlite-kysely";
 
 const tmpDirs: string[] = [];
@@ -95,7 +96,7 @@ describe("pure SQL (Kysely on SQLite)", () => {
       sortOrder: "asc",
     });
 
-    const selection = await app.rows.selectKyselyExportRows(target(), request, { limit: 10_000 });
+    const selection = await app.rows.selectKyselyExportRows(target(), request, { limit: 10_000, maxBytes: Infinity });
 
     expect(selection.columns.map((c: any) => c.key)).toEqual(VISIBLE);
     expect(selection.rows).toHaveLength(30);
@@ -108,7 +109,7 @@ describe("pure SQL (Kysely on SQLite)", () => {
 
   test("applies the list's free-text search", async () => {
     const request = resolve({ format: "json", search: "member-1" });
-    const selection = await app.rows.selectKyselyExportRows(target(), request, { limit: 10_000 });
+    const selection = await app.rows.selectKyselyExportRows(target(), request, { limit: 10_000, maxBytes: Infinity });
 
     expect(selection.rows.map((r: any) => r.name).sort()).toEqual(
       ["member-10", "member-11", "member-12", "member-13", "member-14", "member-15", "member-16", "member-17", "member-18", "member-19"],
@@ -122,7 +123,7 @@ describe("pure SQL (Kysely on SQLite)", () => {
 
   test("'all' adds the hidden authorized columns but never the restricted ones", async () => {
     const request = resolve({ format: "csv", columns: "all" });
-    const selection = await app.rows.selectKyselyExportRows(target(), request, { limit: 10_000 });
+    const selection = await app.rows.selectKyselyExportRows(target(), request, { limit: 10_000, maxBytes: Infinity });
 
     expect(selection.columns.map((c: any) => c.key)).toEqual([...VISIBLE, "hidden1", "hidden2"]);
     expect(selection.rows).toHaveLength(45);
@@ -136,7 +137,7 @@ describe("pure SQL (Kysely on SQLite)", () => {
     });
 
     expect(await app.rows.countKyselyExportRows(target(), request)).toBe(0);
-    expect(await app.rows.selectKyselyExportRows(target(), request, { limit: 10_000 })).toEqual({
+    expect(await app.rows.selectKyselyExportRows(target(), request, { limit: 10_000, maxBytes: Infinity })).toEqual({
       columns: request.columns,
       rows: [],
     });
@@ -145,14 +146,14 @@ describe("pure SQL (Kysely on SQLite)", () => {
   test("refuses a result over the limit instead of truncating it", async () => {
     const request = resolve({ format: "csv" });
 
-    await expect(app.rows.selectKyselyExportRows(target(), request, { limit: 44 })).rejects.toMatchObject({
+    await expect(app.rows.selectKyselyExportRows(target(), request, { limit: 44, maxBytes: Infinity })).rejects.toMatchObject({
       name: "ExportError",
       code: "row-limit",
       details: { matching: 45, limit: 44 },
       message: expect.stringContaining("at most 44"),
     });
     // Exactly at the limit is fine.
-    expect((await app.rows.selectKyselyExportRows(target(), request, { limit: 45 })).rows).toHaveLength(45);
+    expect((await app.rows.selectKyselyExportRows(target(), request, { limit: 45, maxBytes: Infinity })).rows).toHaveLength(45);
   });
 });
 
@@ -174,15 +175,12 @@ model Member {
 `,
   );
 
-  function recordingDelegate(count: number, rows: Record<string, unknown>[] = []) {
-    const calls: { count: any[]; findMany: any[] } = { count: [], findMany: [] };
-    return {
-      calls,
-      delegate: {
-        count: async (args: any) => (calls.count.push(args), count),
-        findMany: async (args: any) => (calls.findMany.push(args), rows),
-      },
-    };
+  const OPTIONS = { maxBytes: Infinity, caseInsensitive: true, isolationLevel: "RepeatableRead" };
+
+  /** A client whose Member delegate reports 'count' and pages through 'rows'. */
+  function client(count: number, rows: Record<string, unknown>[] = []) {
+    const member = recordingDelegate(rows, count);
+    return { member, ...prismaClientStub({ member }) };
   }
 
   function resolve(body: Record<string, unknown>) {
@@ -191,8 +189,8 @@ model Member {
     return resolution.value;
   }
 
-  test("reads the list's where and order, only the requested columns, one row past the limit", async () => {
-    const { delegate, calls } = recordingDelegate(2, [{ id: "a" }, { id: "b" }]);
+  test("counts and reads in one snapshot transaction: the list's where, a total order, only the requested columns", async () => {
+    const { member, client: prisma, transactions } = client(2, [{ id: "a" }, { id: "b" }]);
     const request = resolve({
       format: "csv",
       columns: "all",
@@ -201,41 +199,40 @@ model Member {
       sortOrder: "asc",
     });
 
-    const selection = await app.rows.selectPrismaExportRows(delegate, request, { limit: 100, caseInsensitive: true });
+    const selection = await app.rows.selectPrismaExportRows(prisma, request, { limit: 100, ...OPTIONS });
 
     const where = { AND: [{ name: { contains: "ann", mode: "insensitive" } }] };
-    expect(calls.count).toEqual([{ where }]);
-    expect(calls.findMany).toEqual([
-      {
-        where,
-        orderBy: [{ name: "asc" }, { id: "asc" }],
-        take: 101,
-        // passwordHash is never selected, even for "all".
-        select: { id: true, name: true, createdAt: true },
-      },
+    expect(transactions).toEqual([{ isolationLevel: "RepeatableRead", timeout: 120_000 }]);
+    expect(member.calls.count).toEqual([{ where }]);
+    // passwordHash is never selected, even for "all". The first batch is one row, the next sized from the budget.
+    const read = { where, orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true, createdAt: true } };
+    expect(member.calls.findMany).toEqual([
+      { ...read, skip: 0, take: 1 },
+      { ...read, skip: 1, take: 4 },
     ]);
     expect(selection.rows).toEqual([{ id: "a" }, { id: "b" }]);
   });
 
   test("refuses an over-limit count without reading any row", async () => {
-    const { delegate, calls } = recordingDelegate(11);
+    const { member, client: prisma } = client(11);
     const request = resolve({ format: "json" });
 
-    await expect(app.rows.selectPrismaExportRows(delegate, request, { limit: 10, caseInsensitive: true })).rejects.toMatchObject({
+    await expect(app.rows.selectPrismaExportRows(prisma, request, { limit: 10, ...OPTIONS })).rejects.toMatchObject({
       code: "row-limit",
       details: { matching: 11, limit: 10 },
     });
-    expect(calls.findMany).toHaveLength(0);
+    expect(member.calls.findMany).toHaveLength(0);
   });
 
-  test("refuses rows added past the limit after counting", async () => {
-    const rows = Array.from({ length: 11 }, (_, i) => ({ id: String(i) }));
-    const { delegate } = recordingDelegate(10, rows);
+  test("refuses rows past the limit even when the count was under it, reading only one past it", async () => {
+    const rows = Array.from({ length: 30 }, (_, i) => ({ id: String(i) }));
+    const { member, client: prisma } = client(10, rows);
     const request = resolve({ format: "json" });
 
-    await expect(app.rows.selectPrismaExportRows(delegate, request, { limit: 10, caseInsensitive: true })).rejects.toMatchObject({
+    await expect(app.rows.selectPrismaExportRows(prisma, request, { limit: 10, ...OPTIONS })).rejects.toMatchObject({
       code: "row-limit",
     });
+    expect(member.fetched()).toBe(11);
   });
 });
 

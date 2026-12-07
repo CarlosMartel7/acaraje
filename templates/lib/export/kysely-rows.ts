@@ -8,6 +8,7 @@ const FieldKindMap = imp("t:FieldKindMap@@/lib/crud/resolve-filters");
 const ResolvedExport = imp("t:ResolvedExport@@/lib/export/request");
 const ExportSelection = imp("t:ExportSelection@@/lib/export/request");
 const rowLimitError = imp("rowLimitError@@/lib/export/request");
+const readExportRows = imp("readExportRows@@/lib/export/read");
 const ExportColumn = imp("t:ExportColumn@@/lib/export/columns");
 
 // Written to lib/export/kysely-rows.ts for orm "pure-sql": counts and selects an export's rows
@@ -64,32 +65,46 @@ export async function countKyselyExportRows(target: KyselyExportTarget, request:
 }
 
 /**
- * Every matching row, in the list's order, holding only the requested columns. Refused when more
- * than 'limit' rows match: counted first so nothing is read, and checked again on the rows read
- * (one past the limit) in case rows were added in between. Never truncates.
+ * Every matching row, in the list's order, holding only the requested columns. One snapshot
+ * transaction (repeatable read and read only on PostgreSQL and MySQL; SQLite's are serializable)
+ * counts the rows, refusing more than 'limit' before reading any, then reads them in batches
+ * (lib/export/read.ts) in the request's total read order, counting each against 'maxBytes'.
+ * Never truncates.
  */
-export async function selectKyselyExportRows(
+export function selectKyselyExportRows(
   target: KyselyExportTarget,
   request: ${ResolvedExport},
-  options: { limit: number },
+  options: { limit: number; maxBytes: number },
 ): Promise<${ExportSelection}> {
-  const matching = await countKyselyExportRows(target, request);
-  if (matching > options.limit) throw ${rowLimitError}(matching, options.limit);
+  const read = async (trx: ${Kysely}<any>): Promise<${ExportSelection}> => {
+    const matching = await countKyselyExportRows({ ...target, db: trx }, request);
+    if (matching > options.limit) throw ${rowLimitError}(matching, options.limit);
 
-  const query = ${applyKyselyOrder}(
-    target.db
-      .selectFrom(request.model)
-      .select(request.columns.map((column) => column.key))
-      .where(whereOf(request, target.dialect)),
-    request.orderBy,
-    target.fieldKinds,
-    target.dialect,
-  ).limit(options.limit + 1);
-  const rows = (await query.execute()) as Record<string, unknown>[];
-  if (rows.length > options.limit) throw ${rowLimitError}(rows.length, options.limit);
-  if (target.dialect === "sqlite") decodeSqliteJson(rows, request.columns);
+    const rows = await ${readExportRows}(
+      (offset, size) =>
+        ${applyKyselyOrder}(
+          trx
+            .selectFrom(request.model)
+            .select(request.columns.map((column) => column.key))
+            .where(whereOf(request, target.dialect)),
+          request.readOrder,
+          target.fieldKinds,
+          target.dialect,
+        )
+          .limit(size)
+          .offset(offset)
+          .execute() as Promise<Record<string, unknown>[]>,
+      request.columns,
+      options,
+    );
+    if (target.dialect === "sqlite") decodeSqliteJson(rows, request.columns);
+    return { columns: request.columns, rows };
+  };
 
-  return { columns: request.columns, rows };
+  const transaction = target.db.transaction();
+  return target.dialect === "sqlite"
+    ? transaction.execute(read)
+    : transaction.setIsolationLevel("repeatable read").setAccessMode("read only").execute(read);
 }
 `;
 

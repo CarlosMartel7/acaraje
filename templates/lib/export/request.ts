@@ -82,6 +82,11 @@ export interface ResolvedExport {
   preview: boolean;
   filter: ${ResolvedGroup} | null;
   orderBy: ${ResolvedSort}[];
+  /**
+   * The order batches are read in: orderBy, completed into a total order (see readOrderFor), so
+   * no record is skipped or repeated between batches.
+   */
+  readOrder: ${ResolvedSort}[];
   search: string;
   searchFields: string[];
 }
@@ -111,6 +116,20 @@ function restrictedFieldIn(node: ${ResolvedNode} | null): string | null {
     if (found) return found;
   }
   return null;
+}
+
+/**
+ * The list's order completed into a total one, ascending: by the source's unique key, or, when the
+ * schema names none, by every sortable column. Rows tied on all of those are equal in every column
+ * that can be compared, so how they split between batches can't change the file.
+ */
+function readOrderFor(orderBy: ${ResolvedSort}[], uniqueKey: string[], sortable: string[]): ${ResolvedSort}[] {
+  const order = [...orderBy];
+  const completing = uniqueKey.length > 0 ? uniqueKey : sortable.filter((field) => !${RESTRICTED_FIELDS}.includes(field));
+  for (const field of completing) {
+    if (!order.some((sort) => sort.field === field)) order.push({ field, order: "asc" });
+  }
+  return order;
 }
 
 /**
@@ -173,6 +192,7 @@ export function resolveExportRequest(
       preview: parsed.preview,
       filter: query.filter,
       orderBy: query.orderBy,
+      readOrder: readOrderFor(query.orderBy, source.uniqueKey, Object.keys(found.config.fieldKinds)),
       search: parsed.search,
       // Free-text search never matches restricted fields.
       searchFields: found.config.searchFields.filter((field) => !${RESTRICTED_FIELDS}.includes(field)),

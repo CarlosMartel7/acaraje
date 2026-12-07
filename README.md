@@ -316,11 +316,16 @@ Two server settings bound each export. Set them in the panel's `.env`:
 | Variable | Default | Limit |
 | --- | --- | --- |
 | `ACARAJE_EXPORT_MAX_ROWS` | `10000` | Most records one export may contain. |
-| `ACARAJE_EXPORT_MAX_BYTES` | `67108864` (64 MiB) | Most bytes one export may read and generate. The values read from the database are counted, then the file as it is written (the CSV or JSON text, or the XLSX sheet before compression). |
+| `ACARAJE_EXPORT_MAX_BYTES` | `67108864` (64 MiB) | Most bytes one export may read and generate. Records are read in batches sized from the budget left, and each value is counted as it arrives, so reading stops at the batch that passes the budget. The file is counted as it is written too (the CSV or JSON text, or the XLSX sheet before compression). |
 
 An export over either limit is refused with a message to refine the filters or export fewer
 columns. It's never cut short. A value that isn't a positive whole number makes exports fail with
 an error naming the variable.
+
+The count and every batch run in one read-only snapshot transaction (repeatable read on
+PostgreSQL and MySQL; SQLite transactions are serializable), so records written during an export
+can't shift between batches. Batches follow the table's order completed by the model's primary key
+(or a unique field, or, for a table with neither, every sortable column).
 
 Any signed-in session can export, as it can read the tables. The dialog calls
 `POST /api/export/<Model>` (a plain route in REST and tRPC panels alike).

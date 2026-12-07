@@ -12,6 +12,7 @@ import { generateCRUD } from "../src/steps/generate-crud";
 import { prismaParser } from "../src/steps/prisma-parser";
 import { sqlParser } from "../src/steps/sql-parser";
 import { loadGeneratedModule, nextServerStub } from "./helpers/generated-module";
+import { prismaClientStub, recordingDelegate } from "./helpers/prisma-export-stub";
 import { createSqliteKysely } from "./helpers/sqlite-kysely";
 
 const tmpDirs: string[] = [];
@@ -191,18 +192,14 @@ describe("pure SQL panel", () => {
 
 describe("Prisma panel", () => {
   const schema = prismaParser(path.join(__dirname, "sampleDBs", "schema.prisma"));
-  const calls: any[] = [];
-  const orderItem = {
-    count: async () => 1,
-    findMany: async (args: any) => (calls.push(args), [{ id: "3f2b8c1e-9d4a-4e7b-b6a1-0c5d000000ab", quantity: 2 }]),
-  };
-  const route = generate("prisma", schema, "trpc")({ "@/lib/prisma": { prisma: { orderItem } } });
+  const orderItem = recordingDelegate([{ id: "3f2b8c1e-9d4a-4e7b-b6a1-0c5d000000ab", quantity: 2 }]);
+  const route = generate("prisma", schema, "trpc")({ "@/lib/prisma": { prisma: prismaClientStub({ orderItem }).client } });
 
   test("reads through the model's Prisma delegate and shortens UUIDs by default", async () => {
     const res: Response = await post(route, "OrderItem", { format: "json", columns: "all" });
 
     expect(res.status).toBe(200);
-    expect(calls[0].select).toEqual({ id: true, orderId: true, productId: true, quantity: true, price: true });
+    expect(orderItem.calls.findMany[0].select).toEqual({ id: true, orderId: true, productId: true, quantity: true, price: true });
     expect(JSON.parse(await bodyText(res))).toEqual([{ id: "000000ab", orderId: null, productId: null, quantity: 2, price: null }]);
   });
 

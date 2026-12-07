@@ -14,6 +14,7 @@ import { ApiLayer } from "../src/shared/api-layer";
 import writeProxy from "../templates/config/proxy";
 import { cleanupProjects, generatedProject, sampleSchema, writeSchema } from "./helpers/generated-project";
 import { loadGeneratedModule, nextServerStub } from "./helpers/generated-module";
+import { prismaClientStub, recordingDelegate } from "./helpers/prisma-export-stub";
 import { runCommand } from "./helpers/run-command";
 import { createSqliteKysely } from "./helpers/sqlite-kysely";
 
@@ -130,14 +131,10 @@ describe.each(["rest", "trpc"] as ApiLayer[])("pure SQL + %s panel", (api) => {
 describe.each(["rest", "trpc"] as ApiLayer[])("Prisma + %s panel", (api) => {
   const dir = generatedProject({ orm: "prisma", api });
 
-  function recording(rows: Record<string, unknown>[]) {
-    const calls: any[] = [];
-    return { calls, delegate: { count: async () => rows.length, findMany: async (args: any) => (calls.push(args), rows) } };
-  }
 
   test("exports through the model's delegate, then follows an update-schema change", async () => {
-    const product = recording([{ id: "3f2b8c1e-9d4a-4e7b-b6a1-0c5d000000ab", name: "Lamp", sellerId: "aaaaaaaa-0000-4000-8000-0000deadbeef" }]);
-    const res: Response = await post(exportRoute(dir, { "@/lib/prisma": { prisma: { product: product.delegate } } }), "Product", { format: "csv" });
+    const product = recordingDelegate([{ id: "3f2b8c1e-9d4a-4e7b-b6a1-0c5d000000ab", name: "Lamp", sellerId: "aaaaaaaa-0000-4000-8000-0000deadbeef" }]);
+    const res: Response = await post(exportRoute(dir, { "@/lib/prisma": { prisma: prismaClientStub({ product }).client } }), "Product", { format: "csv" });
     expect(res.status).toBe(200);
     expect((await bodyText(res)).split("\r\n").slice(0, 2)).toEqual([
       "﻿id,name,price,stock,status,sellerId,categoryId,createdAt",
@@ -146,12 +143,12 @@ describe.each(["rest", "trpc"] as ApiLayer[])("Prisma + %s panel", (api) => {
 
     await updateSchema(dir, "prisma");
 
-    const updated = recording([]);
-    const shipment = recording([{ id: "3f2b8c1e-9d4a-4e7b-b6a1-0c5d00000001", weight: 2.5 }]);
-    const route = exportRoute(dir, { "@/lib/prisma": { prisma: { product: updated.delegate, shipment: shipment.delegate } } });
+    const updated = recordingDelegate([]);
+    const shipment = recordingDelegate([{ id: "3f2b8c1e-9d4a-4e7b-b6a1-0c5d00000001", weight: 2.5 }]);
+    const route = exportRoute(dir, { "@/lib/prisma": { prisma: prismaClientStub({ product: updated, shipment }).client } });
 
     await post(route, "Product", { format: "json", columns: "all" });
-    expect(Object.keys(updated.calls[0].select)).toEqual(["id", "title", "price", "stock", "status", "sellerId", "categoryId", "createdAt"]);
+    expect(Object.keys(updated.calls.findMany[0].select)).toEqual(["id", "title", "price", "stock", "status", "sellerId", "categoryId", "createdAt"]);
 
     const shipments: Response = await post(route, "Shipment", { format: "json", uuidSuffix: false });
     expect(JSON.parse(await bodyText(shipments))).toEqual([{ id: "3f2b8c1e-9d4a-4e7b-b6a1-0c5d00000001", weight: 2.5 }]);

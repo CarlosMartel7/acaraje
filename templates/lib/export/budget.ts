@@ -1,12 +1,11 @@
 import { code, imp } from "ts-poet";
 
 const ExportError = imp("ExportError@@/lib/export/request");
-const ExportSelection = imp("t:ExportSelection@@/lib/export/request");
 
 // Written to lib/export/budget.ts: the byte budget of one export. The row limit alone doesn't bound
 // memory, because a few records with large text or attachments can be any size, so the rows read
-// and the file generated are both counted, and an export over the budget is refused before any
-// file is offered.
+// (lib/export/read.ts) and the file generated (the serializers) are both counted, and an export
+// over the budget is refused before any file is offered.
 const writeExportBudget = () => code`
 /** Bytes one export may read and generate unless the server sets ACARAJE_EXPORT_MAX_BYTES: 64 MiB. */
 export const DEFAULT_EXPORT_BYTE_LIMIT = 64 * 1024 * 1024;
@@ -74,10 +73,15 @@ export class ExportByteBudget {
   spendText(text: string): void {
     this.spend(utf8Length(text));
   }
+
+  /** Bytes left before the budget is passed. */
+  get remaining(): number {
+    return Math.max(0, this.limit - this.used);
+  }
 }
 
 /** The size of one value as a database client returned it. */
-function valueBytes(value: unknown): number {
+export function valueBytes(value: unknown): number {
   if (value === null || value === undefined) return 0;
   if (typeof value === "string") return utf8Length(value);
   if (typeof Uint8Array !== "undefined" && value instanceof Uint8Array) return value.byteLength;
@@ -87,17 +91,6 @@ function valueBytes(value: unknown): number {
   }
   // Numbers, booleans, big integers and dates.
   return 8;
-}
-
-/**
- * Counts the values an export read against the byte budget, stopping at the first one past it, so
- * an export over the budget is refused before any file is generated.
- */
-export function checkReadBytes(selection: ${ExportSelection}, limit: number): void {
-  const budget = new ExportByteBudget(limit);
-  for (const row of selection.rows) {
-    for (const column of selection.columns) budget.spend(valueBytes(row[column.key]));
-  }
 }
 `;
 
