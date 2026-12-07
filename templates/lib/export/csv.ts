@@ -21,21 +21,35 @@ function escapeCell(text: string): string {
   return /[",\\r\\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
 }
 
-/**
- * Text a spreadsheet app must not run: a leading apostrophe keeps a value that starts like a
- * formula as text. Only text columns are guarded, so negative numbers stay numbers.
- */
+/** Text a spreadsheet app must not run: a leading apostrophe keeps a value that starts like a formula as text. */
 function guardText(text: string): string {
   return FORMULA_START.test(text) ? "'" + text : text;
 }
 
+// A number in plain or exponent notation: the only text a CSV cell may start with "-" or "+" unguarded.
+const PLAIN_NUMBER = /^-?\\d+(\\.\\d+)?(e[-+]?\\d+)?$/i;
+
+const NUMERIC_TYPES: ReadonlySet<string> = new Set(["integer", "bigint", "decimal", "float"]);
+
+/**
+ * One CSV cell. Every text cell is guarded against running as a formula, whatever its column type,
+ * except a number: a JavaScript number, the text of a numeric column, or a JSON number, and only
+ * once it is checked to be a plain number. So negative numbers stay numbers, and text a driver
+ * returned for a date, number or boolean column, base64 bytes and JSON text are all guarded.
+ */
 function cell(column: ${ExportColumn}, value: ${ExportValue}): string {
   if (value === null) return "";
-  if (typeof value === "object") return escapeCell(${compactJson}(value.json));
   if (typeof value === "boolean") return value ? "true" : "false";
-  if (typeof value === "number") return String(value);
-  const isText = column.type === "string" || column.type === "enum" || column.type === "uuid";
-  return escapeCell(isText ? guardText(value) : value);
+  let text: string;
+  let numeric: boolean;
+  if (typeof value === "object") {
+    text = ${compactJson}(value.json);
+    numeric = typeof value.json === "number" || typeof value.json === "bigint";
+  } else {
+    text = String(value);
+    numeric = typeof value === "number" || NUMERIC_TYPES.has(column.type);
+  }
+  return escapeCell(numeric && PLAIN_NUMBER.test(text) ? text : guardText(text));
 }
 
 /**
