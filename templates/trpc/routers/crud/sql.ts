@@ -154,7 +154,9 @@ export const handlers: ${CrudHandlers} = {
       });
     } catch (err) {
       if (err instanceof ${DuplicationError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });
-      ${internalError}(err, "Failed to duplicate record");
+      // Unexpected: the driver's message can carry hosts, credentials or row values, so it stays in the server log.
+      console.error("Failed to duplicate record", err);
+      throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "Failed to duplicate record" });
     }
   },
 

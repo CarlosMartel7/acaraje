@@ -191,7 +191,7 @@ describe("pure SQL on SQLite (REST and tRPC)", () => {
     const res = await duplicate("Coupon", 1, { copies: 3, values: { code: "SUMMER", percent: 20 } });
 
     expect(res.status).toBe(409);
-    expect(res.body.error).toBe("A copy would repeat a unique value (Coupon.code). Change it with Edit before, or reduce Copies to 1.");
+    expect(res.body.error).toBe("A copy would repeat a unique value (code). Change it with Edit before, or reduce Copies to 1.");
     expect(await count("Coupon")).toBe(1);
     // Nothing was committed, so the corrected request goes through.
     const fixed = await duplicate("Coupon", 1, { copies: 1, values: { code: "SUMMER", percent: 20 } });
@@ -271,10 +271,13 @@ describe("Prisma (REST and tRPC)", () => {
     prisma.hooks.beforeCreate = (name: string) => {
       if (name === "product" && ++creates === 2) throw new Error("connection lost");
     };
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
 
     const res = await route.POST(json({ copies: 3, sourceVersion: version }), params("p1"));
     expect(res.status).toBe(500);
-    expect(res.body.error).toBe("connection lost");
+    expect(res.body.error).toBe("Failed to duplicate record");
+    expect(log).toHaveBeenCalledWith("Failed to duplicate record", expect.objectContaining({ message: "connection lost" }));
+    log.mockRestore();
     expect(prisma.tables().product).toHaveLength(1);
   });
 

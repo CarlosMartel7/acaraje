@@ -35,17 +35,28 @@ function bindable(values: Record<string, unknown>, dialect: DuplicationDialect):
   return out;
 }
 
-/** Constraint errors of the PostgreSQL (pg), MySQL (mysql2) and SQLite drivers. */
+/**
+ * Constraint errors of the PostgreSQL (pg), MySQL (mysql2) and SQLite drivers. The detail names
+ * only the columns involved: the drivers' own text also quotes row values
+ * ('Key (code)=(SUMMER) already exists.'), which stay out of responses.
+ */
 export function describeKyselyError(err: unknown): { kind: "unique" | "reference"; detail?: string } | null {
   const e = (err ?? {}) as { code?: unknown; errno?: unknown; message?: unknown; detail?: unknown };
   const message = typeof e.message === "string" ? e.message : "";
-  const detail = typeof e.detail === "string" ? e.detail : undefined;
+  // pg: 'Key (a, b)=(1, 2) already exists.' / 'Key (a)=(1) is not present in table "T".'
+  const pgColumns = typeof e.detail === "string" ? e.detail.match(/^Key \\(([^)]+)\\)=/)?.[1] : undefined;
+  // SQLite: 'UNIQUE constraint failed: T.a, T.b'
   const sqliteUnique = message.match(/UNIQUE constraint failed: (.+)$/);
+  const sqliteColumns = sqliteUnique?.[1]
+    .split(",")
+    .map((column) => column.trim().split(".").pop())
+    .join(", ");
+  const columns = pgColumns ?? sqliteColumns;
   if (e.code === "23505" || e.errno === 1062 || e.code === "ER_DUP_ENTRY" || sqliteUnique) {
-    return { kind: "unique", ...(detail ? { detail } : sqliteUnique ? { detail: sqliteUnique[1] } : {}) };
+    return { kind: "unique", ...(columns ? { detail: columns } : {}) };
   }
   if (e.code === "23503" || e.errno === 1452 || e.code === "ER_NO_REFERENCED_ROW_2" || /FOREIGN KEY constraint failed/.test(message)) {
-    return { kind: "reference", ...(detail ? { detail } : {}) };
+    return { kind: "reference", ...(pgColumns ? { detail: pgColumns } : {}) };
   }
   return null;
 }

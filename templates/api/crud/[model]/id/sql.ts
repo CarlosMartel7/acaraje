@@ -104,7 +104,9 @@ export async function POST(
     if (err instanceof ${DuplicationError}) {
       return ${NextResponse}.json({ error: err.message, issues: err.issues }, { status: err.status });
     }
-    return ${NextResponse}.json({ error: err.message || "Failed to duplicate record" }, { status: 500 });
+    // Unexpected: the driver's message can carry hosts, credentials or row values, so it stays in the server log.
+    console.error("Failed to duplicate record", err);
+    return ${NextResponse}.json({ error: "Failed to duplicate record" }, { status: 500 });
   }
 }
   `

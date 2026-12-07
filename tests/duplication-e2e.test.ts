@@ -263,12 +263,16 @@ describe.each([
     test(`${stage}: a failure part-way through the batch rolls every copy back`, async () => {
       // The third insert fails: two copies were already written inside the transaction.
       const panel = openPanel(dir, orm, api, { failOnProductInsert: 3 });
+      const log = jest.spyOn(console, "error").mockImplementation(() => {});
       const source = await panel.row("Product", panel.ids.product);
 
       const res = await panel.duplicate("Product", panel.ids.product, { copies: 3, sourceVersion: panel.version(source) });
 
       expect(res.status).toBe(500);
-      expect(res.body.error).toMatch(/disk full/);
+      // The cause is logged on the server; the browser gets a generic message.
+      expect(res.body.error).toBe("Failed to duplicate record");
+      expect(log).toHaveBeenCalled();
+      log.mockRestore();
       expect(await panel.rows("Product")).toHaveLength(1);
     });
 
