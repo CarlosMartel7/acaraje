@@ -28,7 +28,8 @@ export interface DuplicateOutcome {
   model: string;
   sourceId: string;
   copies: number;
-  /** Primary keys of the copies, when the database reports them. */
+  /** Primary keys of the copies, when the database reports them. A BigInt key is given as its
+   *  digits, since JSON numbers would lose its precision. */
   ids: unknown[];
 }
 
@@ -49,7 +50,7 @@ export class DuplicationError extends Error {
 
 /** What one adapter does inside the duplication's transaction. */
 export interface DuplicateStore {
-  readSource(keyColumn: string, id: string): Promise<Record<string, unknown> | null>;
+  readSource(keyColumn: string, id: string | number | bigint): Promise<Record<string, unknown> | null>;
   referenceExists(model: string, column: string, value: unknown): Promise<boolean>;
   /** Creates one copy through the ordinary insert; returns the created row (at least its key, when known). */
   insert(values: Record<string, unknown>, keyColumn: string): Promise<Record<string, unknown>>;
@@ -87,6 +88,21 @@ function keyColumnOf(plan: ${DuplicationPlan}): string {
 }
 
 /**
+ * The source's key as the database compares it. Ids arrive as text (URL segment, tRPC input), and
+ * Prisma only matches an Int or BigInt key given as a number or bigint. Null when the text can't
+ * be such a key, so no record can match.
+ */
+function parseKey(id: string, type: string | undefined): string | number | bigint | null {
+  if (type !== "Int" && type !== "BigInt") return id;
+  if (!/^-?\\d+$/.test(id)) return null;
+  if (type === "BigInt") return BigInt(id);
+  const value = Number(id);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+const jsonSafe = (value: unknown) => (typeof value === "bigint" ? value.toString() : value);
+
+/**
  * Duplicates one record into a batch of copies, all or nothing. Inside one transaction it rereads
  * the source and stops if it changed since the user started duplicating, builds the values (the
  * prefill for direct duplication, the submitted form for Edit before), validates the batch and
@@ -103,11 +119,15 @@ export async function duplicateRecord(options: DuplicateRecordOptions): Promise<
   const plan = ${planDuplication}(${parsedSchema}, model);
   if (!plan) throw new DuplicationError(404, "Unknown model " + model);
   const keyColumn = keyColumnOf(plan);
+  const keyType = ${parsedSchema}.models.find((m) => m.name === model)?.fields.find((f) => f.name === keyColumn)?.type;
+  const key = parseKey(sourceId, keyType);
+  const missing = () => new DuplicationError(404, "The " + model + " record to duplicate no longer exists");
 
   try {
     return await options.transaction(async (store) => {
-      const source = await store.readSource(keyColumn, sourceId);
-      if (!source) throw new DuplicationError(404, "The " + model + " record to duplicate no longer exists");
+      if (key === null) throw missing();
+      const source = await store.readSource(keyColumn, key);
+      if (!source) throw missing();
       if (${recordVersion}(source) !== request.sourceVersion) {
         throw new DuplicationError(409, "This " + model + " record changed since you started duplicating it. Start again from the updated row.");
       }
@@ -127,7 +147,7 @@ export async function duplicateRecord(options: DuplicateRecordOptions): Promise<
       const ids: unknown[] = [];
       for (let i = 0; i < request.copies; i++) {
         const created = await store.insert({ ...values }, keyColumn);
-        if (created[keyColumn] !== undefined) ids.push(created[keyColumn]);
+        if (created[keyColumn] !== undefined) ids.push(jsonSafe(created[keyColumn]));
       }
 
       return { model, sourceId, copies: request.copies, ids };
