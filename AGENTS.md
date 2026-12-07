@@ -11,6 +11,7 @@ one of these tasks:
 | Skill | Use when |
 |---|---|
 | [`skills/versioning.md`](skills/versioning.md) | Preparing a `develop` → `master` PR, or bumping, releasing or tagging a version |
+| [`skills/public-registration.md`](skills/public-registration.md) | Adding public sign-up (self-registration) to a panel generated with Better Auth |
 
 ## Branches
 

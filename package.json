@@ -14,7 +14,8 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "test": "jest",
-    "test:build": "jest --runInBand tests/production-build"
+    "test:build": "jest --runInBand tests/production-build",
+    "test:better-auth": "jest --runInBand tests/better-auth-e2e"
   },
   "keywords": [],
   "author": "",
@@ -33,6 +34,7 @@
     "@swc/jest": "^0.2.39",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.2.0",
+    "better-auth": "^1.7.29",
     "jest": "^30.4.2",
     "kysely": "^0.28.20",
     "typescript": "^7.0.2"

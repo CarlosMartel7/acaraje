@@ -10,16 +10,43 @@ const Button = imp("Button@@/components/ui/button")
 const Input = imp("Input@@/components/ui/input")
 const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 
-export const writeLoginForm = () => code`
+// What the form asks for: the .env admin's username, or the identifiers a Better Auth panel signs
+// in with. The field keeps the name `username` in both, and is posted as the API expects it.
+export type LoginField = {
+  // The JSON key /api/auth/login reads.
+  key: "username" | "identifier";
+  label: string;
+  placeholder: string;
+  autoComplete: string;
+  type: "text" | "email";
+};
+
+const ENV_FIELD: LoginField = { key: "username", label: "Username", placeholder: "admin", autoComplete: "username", type: "text" };
+
+export function betterAuthLoginField(identifiers: readonly ("email" | "username")[]): LoginField {
+  if (identifiers.length > 1) {
+    const label = identifiers[0] === "email" ? "Email or username" : "Username or email";
+    return { key: "identifier", label, placeholder: "you@example.com", autoComplete: "username", type: "text" };
+  }
+  return identifiers[0] === "email"
+    ? { key: "identifier", label: "Email", placeholder: "you@example.com", autoComplete: "email", type: "email" }
+    : { key: "identifier", label: "Username", placeholder: "admin", autoComplete: "username", type: "text" };
+}
+
+export const writeLoginForm = (field: LoginField = ENV_FIELD) => code`
 const loginSchema = ${z}.object({
-  username: ${z}.string().min(1, "Username is required"),
+  username: ${z}.string().min(1, "${field.label} is required"),
   password: ${z}.string().min(1, "Password is required"),
 });
 
 export function LoginForm() {
   const router = ${useRouter}();
   const searchParams = ${useSearchParams}();
-  const [error, setError] = ${useState}<string | null>(null);
+  const [error, setError] = ${useState}<string | null>(${
+    field.key === "identifier"
+      ? `searchParams.get("error") === "access-denied" ? "This account doesn't have access to the panel." : null`
+      : "null"
+  });
 
   const form = ${useForm}({
     defaultValues: { username: "", password: "" },
@@ -30,7 +57,7 @@ export function LoginForm() {
         const res = await fetch("/api/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(value),
+          body: JSON.stringify(${field.key === "username" ? "value" : "{ identifier: value.username, password: value.password }"}),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -69,13 +96,14 @@ export function LoginForm() {
           {(field) => (
             <div>
               <label htmlFor="username" className="mb-2 block text-xs font-medium text-foreground/75">
-                Username
+                ${field.label}
               </label>
               <${Input}
                 id="username"
                 name="username"
-                autoComplete="username"
-                placeholder="admin"
+                type="${field.type}"
+                autoComplete="${field.autoComplete}"
+                placeholder="${field.placeholder}"
                 className="h-11"
                 value={field.state.value}
                 onChange={(e) => field.handleChange(e.target.value)}
