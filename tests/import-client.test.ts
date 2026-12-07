@@ -224,6 +224,20 @@ test("confirming another file than the one previewed writes nothing and asks to 
   close();
 });
 
+test("the sample table shows a JSON number exactly as the file wrote it", async () => {
+  const { client, close } = panel();
+  const shown = await client.requestImportPreview("User", new File(['[{"email":"a@example.com","n":9007199254740993.01,"m":2}]'], "u.json"));
+  const [row] = shown.body.sampleRows;
+
+  expect([client.displayCell(row, "n"), client.displayCell(row, "m"), client.displayCell(row, "email"), client.displayCell(row, "x")]).toEqual([
+    "9007199254740993.01",
+    "2",
+    "a@example.com",
+    "",
+  ]);
+  close();
+});
+
 test("request ids are accepted by the ledger, and differ per confirmation", () => {
   const { client, close } = panel();
   const ledger = loadGeneratedModule(appDir, "lib/import/ledger.ts", { "@/lib/db": { db: {} } });

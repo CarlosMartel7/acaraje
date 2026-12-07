@@ -4,6 +4,7 @@ const ImportSchema = imp("t:ImportSchema@@/lib/import/metadata");
 const ImportField = imp("t:ImportField@@/lib/import/metadata");
 const ImportValueKind = imp("t:ImportValueKind@@/lib/import/metadata");
 const ParsedImport = imp("t:ParsedImport@@/lib/import/parse");
+const ImportRow = imp("t:ImportRow@@/lib/import/parse");
 const ImportMapping = imp("t:ImportMapping@@/lib/import/mapping");
 const ImportReader = imp("t:ImportReader@@/lib/import/store");
 const readValue = imp("readValue@@/lib/import/values");
@@ -94,12 +95,12 @@ export async function validateImport(input: {
     for (const { column, target } of mapped) {
       const field = fieldsByName.get(target.field)!;
       if (!Object.prototype.hasOwnProperty.call(row.values, column)) continue;
-      const raw = row.values[column];
 
       if (target.via !== undefined) {
         // The value names the related record by one of its unique columns.
         const lookupField = schema.models[field.relation!.target]?.fields.find((f) => f.name === target.via);
         const kind = lookupField?.kind ?? "string";
+        const raw = exactValue(row, column, kind);
         const read = ${readValue}(raw, { ...field, kind, enumValues: lookupField?.enumValues }, fromCsv);
         if ("error" in read) addIssue(row.number, { field: field.name, column, message: read.error });
         else if (read.omit) continue;
@@ -111,7 +112,7 @@ export async function validateImport(input: {
         continue;
       }
 
-      const read = ${readValue}(raw, field, fromCsv);
+      const read = ${readValue}(exactValue(row, column, field.kind), field, fromCsv);
       if ("error" in read) {
         addIssue(row.number, { field: field.name, column, message: read.error });
       } else if (!read.omit) {
@@ -148,6 +149,19 @@ export async function validateImport(input: {
     else valid.push({ number: row.number, data: data.get(row.number)! });
   }
   return { rowCount: file.rows.length, valid, rejected, missingRequired };
+}
+
+/**
+ * A row's value for a column of a kind. A JSON number that lost digits as a JavaScript number is
+ * given as the file's exact text to the kinds that keep every digit: Decimal always, BigInt
+ * beyond the safe integers. Everything else gets the value as parsed.
+ */
+function exactValue(row: ${ImportRow}, column: string, kind: ${ImportValueKind}): unknown {
+  const value = row.values[column];
+  const text = row.numberText?.[column];
+  if (text === undefined || typeof value !== "number") return value;
+  if (kind === "decimal" || (kind === "bigint" && !Number.isSafeInteger(value))) return text;
+  return value;
 }
 
 /** A database value as validation stores it: 64-bit integers as text, like the file's own. */

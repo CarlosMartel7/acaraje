@@ -361,6 +361,11 @@ export function displayValue(value: unknown): string {
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
+
+/** A sample row's cell as the table shows it: a JSON number exactly as the file wrote it. */
+export function displayCell(row: ${ImportRow}, column: string): string {
+  return row.numberText?.[column] ?? displayValue(row.values[column]);
+}
 `;
 
 export default writeImportClient;

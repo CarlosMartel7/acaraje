@@ -36,7 +36,7 @@ const confirmAction = imp("confirmAction@@/lib/import/client");
 const rejectedRowViews = imp("rejectedRowViews@@/lib/import/client");
 const outcomeSummary = imp("outcomeSummary@@/lib/import/client");
 const commitFailureView = imp("commitFailureView@@/lib/import/client");
-const displayValue = imp("displayValue@@/lib/import/client");
+const displayCell = imp("displayCell@@/lib/import/client");
 const browserStorage = imp("browserStorage@@/lib/import/client");
 const recentImportWarning = imp("recentImportWarning@@/lib/import/client");
 const rememberImportedFile = imp("rememberImportedFile@@/lib/import/client");
@@ -305,8 +305,8 @@ export default function ImportDialog({
                   <tr key={row.number} className="border-t border-border/50">
                     <td className="px-2 py-1.5 font-mono text-muted-foreground">{row.number}</td>
                     {current.columns.map((c) => (
-                      <td key={c} className="px-2 py-1.5 max-w-48 truncate" title={${displayValue}(row.values[c])}>
-                        {${displayValue}(row.values[c])}
+                      <td key={c} className="px-2 py-1.5 max-w-48 truncate" title={${displayCell}(row, c)}>
+                        {${displayCell}(row, c)}
                       </td>
                     ))}
                   </tr>

@@ -106,6 +106,23 @@ describe("JSON", () => {
     expect(file.rows[0].values).toEqual({ meta: { tags: ["a", "b"] }, list: [1, 2], n: 1.5, ok: true, gone: null });
   });
 
+  test("keeps the exact text of each top-level number a JavaScript number doesn't reproduce", () => {
+    const file = read(
+      "numbers.json",
+      `[ { "big" : 9007199254740993.01, "same": 1.5, "exp": 1e2, "scale": 10.50, "nested": {"n": 0.10}, "text": "1.10 \\" ]}", "dup": 1.10, "dup": 2 },
+        {"__proto__": 12345678901234567890, "list": [1.10]} ]`,
+    );
+
+    expect(file.rows[0].values).toMatchObject({ big: 9007199254740994, same: 1.5, exp: 100, scale: 10.5, dup: 2 });
+    expect(file.rows[0].numberText).toEqual({ big: "9007199254740993.01", exp: "1e2", scale: "10.50" });
+    expect(file.rows[1].numberText).toEqual({ ["__proto__"]: "12345678901234567890" });
+    expect(Object.keys(file.rows[1].numberText)).toEqual(["__proto__"]);
+  });
+
+  test("leaves numberText out when every number is exact", () => {
+    expect(read("users.json", '[{"n":1,"x":"9007199254740993.01"}]').rows[0]).not.toHaveProperty("numberText");
+  });
+
   test.each([
     ["invalid JSON", "[{", /isn't valid JSON/],
     ["an object instead of an array", '{"email":"x"}', /must hold an array of records/],

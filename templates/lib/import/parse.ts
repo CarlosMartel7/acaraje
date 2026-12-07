@@ -48,6 +48,12 @@ export interface ImportRow {
   number: number;
   /** Column (CSV header / top-level JSON key) -> value: a string for CSV, any JSON value for JSON. */
   values: Record<string, unknown>;
+  /**
+   * JSON only: column -> the number exactly as the file wrote it, for each top-level number that a
+   * JavaScript number doesn't reproduce digit for digit (9007199254740993.01, 1e2, 10.50). Decimal
+   * and BigInt columns read these instead of the rounded number.
+   */
+  numberText?: Record<string, string>;
 }
 
 export interface ParsedImport {
@@ -262,7 +268,90 @@ function parseJson(text: string, limits: ImportLimits): ParsedImport {
     return { number: index + 1, values: { ...(record as Record<string, unknown>) } };
   });
 
+  // Every record is an object now, which is what the scan expects.
+  recordNumberTexts(text).forEach((numbers, index) => {
+    const exact = [...numbers].filter(([, source]) => String(Number(source)) !== source);
+    if (exact.length > 0) rows[index].numberText = Object.fromEntries(exact);
+  });
+
   return { format: "json", rowLabel: "Record", columns, rows };
+}
+
+const JSON_SPACE = /[ \\t\\n\\r]/;
+
+/**
+ * For each record of a JSON array (text JSON.parse already accepted), its top-level keys whose
+ * value is a number, with the number's source text. A key given twice keeps its last value, as
+ * JSON.parse does.
+ */
+function recordNumberTexts(text: string): Map<string, string>[] {
+  let i = 0;
+  const space = () => {
+    while (i < text.length && JSON_SPACE.test(text[i])) i++;
+  };
+  const records: Map<string, string>[] = [];
+
+  space();
+  i++; // [
+  for (;;) {
+    space();
+    if (text[i] === "]") break;
+    if (text[i] === ",") {
+      i++;
+      continue;
+    }
+    i++; // {
+    const numbers = new Map<string, string>();
+    for (;;) {
+      space();
+      if (text[i] === "}") {
+        i++;
+        break;
+      }
+      if (text[i] === ",") {
+        i++;
+        continue;
+      }
+      const keyEnd = skipJsonValue(text, i);
+      const key = JSON.parse(text.slice(i, keyEnd)) as string;
+      i = keyEnd;
+      space();
+      i++; // :
+      space();
+      const valueEnd = skipJsonValue(text, i);
+      if (text[i] === "-" || (text[i] >= "0" && text[i] <= "9")) numbers.set(key, text.slice(i, valueEnd));
+      else numbers.delete(key);
+      i = valueEnd;
+    }
+    records.push(numbers);
+  }
+  return records;
+}
+
+/** Where the JSON value starting at \`start\` ends, in text known to be valid JSON. */
+function skipJsonValue(text: string, start: number): number {
+  let i = start;
+  let depth = 0;
+  do {
+    const ch = text[i];
+    if (ch === '"') {
+      i++;
+      while (text[i] !== '"') i += text[i] === "\\\\" ? 2 : 1;
+      i++;
+    } else if (ch === "{" || ch === "[") {
+      depth++;
+      i++;
+    } else if (ch === "}" || ch === "]") {
+      depth--;
+      i++;
+    } else if (depth > 0) {
+      i++;
+    } else {
+      // A number, true, false or null at the top: it runs to the next delimiter.
+      while (i < text.length && !/[,}\\] \\t\\n\\r]/.test(text[i])) i++;
+    }
+  } while (depth > 0);
+  return i;
 }
 `;
 

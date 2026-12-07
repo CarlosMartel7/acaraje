@@ -167,6 +167,28 @@ function scenarios(name: string, makeAdapter: () => Adapter) {
       expect(result.rejected).toEqual([]);
       expect(result.valid[0].data.comment).toBeNull();
     });
+
+    test("JSON numbers reach a Decimal column with every digit the file wrote, and other columns as numbers", async () => {
+      const mappings = [
+        { column: "name", target: { field: "name" } },
+        { column: "price", target: { field: "price" } },
+        { column: "stock", target: { field: "stock" } },
+        { column: "seller", target: { field: "sellerId" } },
+        { column: "category", target: { field: "categoryId" } },
+      ];
+      const record = (price: string, stock: string) =>
+        `{"name":"Lamp","price":${price},"stock":${stock},"seller":${JSON.stringify(ada)},"category":${JSON.stringify(books)}}`;
+      const text = `[${record("9007199254740993.01", "1e1")},${record("10.50", "3")},${record("-0.5", "0")}]`;
+
+      const result = await validate("Product", "p.json", text, mappings);
+
+      expect(result.rejected).toEqual([]);
+      expect(result.valid.map((row: any) => [row.data.price, row.data.stock])).toEqual([
+        ["9007199254740993.01", 10],
+        ["10.50", 3],
+        ["-0.5", 0],
+      ]);
+    });
   });
 }
 
