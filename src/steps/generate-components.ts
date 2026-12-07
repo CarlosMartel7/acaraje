@@ -56,6 +56,9 @@ import writeSchemasContent from '../../templates/components/routes/schemas/index
 import writeSchemaModelsTab from '../../templates/components/routes/schemas/models'
 import writeSchemaModelViewer from '../../templates/components/routes/schemas/viewer'
 
+import writeTriggersContent from '../../templates/components/routes/triggers/index'
+import writeTriggerDetail from '../../templates/components/routes/triggers/detail'
+
 import writeSeederApiCallsComponent from '../../templates/components/routes/seeder/[[api-calls]]'
 import writeSeederConfigPanelComponent from '../../templates/components/routes/seeder/config-panel'
 import writeSeederIndexComponent from '../../templates/components/routes/seeder/index'
@@ -122,6 +125,9 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/schemas/index.tsx': writeSchemasContent,
   'routes/schemas/models.tsx': writeSchemaModelsTab,
   'routes/schemas/viewer.tsx': writeSchemaModelViewer,
+
+  'routes/triggers/index.tsx': writeTriggersContent,
+  'routes/triggers/detail.tsx': writeTriggerDetail,
 
   'routes/seeder/[[api-calls]].tsx': writeSeederApiCallsComponent,
   'routes/seeder/config-panel.tsx': writeSeederConfigPanelComponent,

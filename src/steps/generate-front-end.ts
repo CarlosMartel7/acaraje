@@ -14,6 +14,8 @@ import writeRelationsPage from '../../templates/app/project_name/relations/page'
 import writeRelationsLoading from '../../templates/app/project_name/relations/loading'
 import writeSchemasPage from '../../templates/app/project_name/schemas/page'
 import writeSchemasLoading from '../../templates/app/project_name/schemas/loading'
+import writeTriggersPage from '../../templates/app/project_name/triggers/page'
+import writeAuditTriggersPage from '../../templates/app/project_name/audit-triggers/page'
 import writeSeederPage from '../../templates/app/project_name/seeder/page'
 import writeSeederLoading from '../../templates/app/project_name/seeder/loading'
 import writeDriveUploadPage from '../../templates/app/project_name/drive/page'
@@ -52,6 +54,9 @@ const PROJECT_FILES: Record<string, () => { toString(): string }> = {
 
   'schemas/page.tsx': writeSchemasPage,
   'schemas/loading.tsx': writeSchemasLoading,
+
+  'triggers/page.tsx': writeTriggersPage,
+  'audit-triggers/page.tsx': writeAuditTriggersPage,
 
   'seeder/page.tsx': writeSeederPage,
   'seeder/loading.tsx': writeSeederLoading,

@@ -7,6 +7,9 @@ import writeStatsRoute from '../../templates/api/stats/route'
 import writeSchemasRouter from '../../templates/trpc/routers/schemas'
 import writeRelationsRouter from '../../templates/trpc/routers/relations'
 import writeStatsRouter from '../../templates/trpc/routers/stats'
+import writeTriggersRoute from '../../templates/api/triggers/route'
+import writeTriggerDetailRoute from '../../templates/api/triggers/detail/route'
+import writeTriggersRouter from '../../templates/trpc/routers/triggers'
 
 export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
   if (api === "trpc") {
@@ -17,6 +20,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
       "schemas.ts": writeSchemasRouter,
       "relations.ts": writeRelationsRouter,
       "stats.ts": writeStatsRouter,
+      "triggers.ts": writeTriggersRouter,
     }
     for (const [fileName, write] of Object.entries(routerFiles)) {
       fs.writeFileSync(path.join(routersDir, fileName), write().toString())
@@ -26,10 +30,12 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
 
   const apiDir = path.join(baseDir, "app", "api")
 
-  const routeFiles: Record<string, typeof writeSchemasRoute> = {
+  const routeFiles: Record<string, () => { toString(): string }> = {
     schemas: writeSchemasRoute,
     relations: writeRelationsRoute,
     stats: writeStatsRoute,
+    triggers: writeTriggersRoute,
+    "triggers/detail": writeTriggerDetailRoute,
   }
 
   for (const [routeName, write] of Object.entries(routeFiles)) {

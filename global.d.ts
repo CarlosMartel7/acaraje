@@ -199,6 +199,26 @@ declare namespace Triggers {
   type ParsedTriggers =
     | { status: "verified"; inspectedAt: string; catalog: Catalog }
     | { status: "unavailable"; reason: string };
+
+  /** Which page lists a trigger: Audit Triggers shows managed audit triggers, Triggers the rest. */
+  type Scope = "general" | "audit";
+
+  /** A trigger as the list shows it: its SQL stays in the detail view. */
+  type TriggerSummary = Omit<InstalledTrigger, "definition" | "function"> & {
+    hasDefinition: boolean;
+    functionName: string | null;
+  };
+
+  type TriggerList =
+    | {
+        status: "verified";
+        inspectedAt: string;
+        dialect: Dialect;
+        capabilities: string[];
+        unidentified: number;
+        triggers: TriggerSummary[];
+      }
+    | { status: "unavailable"; reason: string };
 }
 
 /** Dashboard — stats overview */
