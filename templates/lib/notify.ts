@@ -141,11 +141,6 @@ function settle(id: string | undefined, message: Shown): string {
   return id;
 }
 
-/** The message to show for a failed action: the error's own message when it has one. */
-export function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
-
 export const notify = {
   success: (message: ToastMessage) => add(shown(message, "success")),
   alert: (message: ToastMessage) => add(shown(message, "alert")),

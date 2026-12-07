@@ -36,7 +36,8 @@ export function useDeleteDriveFolder() {
   const queryClient = ${useQueryClient}();
   return ${useMutation}({
     mutationFn: (folderId: string) => trpcClient.drive.deleteFolder.mutate({ folderId }),
-    onSuccess: () => queryClient.invalidateQueries(trpc.drive.folders.queryFilter()),
+    // Settled, not only succeeded: a delete that fails partway may already have removed part of it.
+    onSettled: () => queryClient.invalidateQueries(trpc.drive.folders.queryFilter()),
   });
 }
 
@@ -54,7 +55,8 @@ export function useDeleteDriveSelection(prefix: string) {
   const queryClient = ${useQueryClient}();
   return ${useMutation}(
     trpc.drive.deleteSelection.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries(trpc.drive.contents.queryFilter({ prefix })),
+      // Settled, not only succeeded: a delete that fails partway may already have removed some items.
+      onSettled: () => queryClient.invalidateQueries(trpc.drive.contents.queryFilter({ prefix })),
     }),
   );
 }

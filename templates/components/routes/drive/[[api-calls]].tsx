@@ -4,7 +4,6 @@ const Dispatch = imp("t:Dispatch@react")
 const SetStateAction = imp("t:SetStateAction@react")
 const useCallback = imp("useCallback@react")
 const notify = imp("notify@@/lib/notify")
-const errorMessage = imp("errorMessage@@/lib/notify")
 const useCreateDriveFolder = imp("useCreateDriveFolder@@/query/hooks/use-drive")
 const useDeleteDriveFolder = imp("useDeleteDriveFolder@@/query/hooks/use-drive")
 
@@ -29,9 +28,10 @@ export default function AcarajeCalls_drive(
           if (value?.folderId === folder.id) onChange(null);
         })(),
         {
-          loading: "Deleting folder...",
-          success: "Folder deleted",
-          error: (err) => ${errorMessage}(err, "Failed to delete folder"),
+          loading: \`Deleting "\${folder.name}"…\`,
+          success: \`Folder "\${folder.name}" deleted\`,
+          // The storage service's error text stays out of the toast; the tree refreshes to what remains.
+          error: { title: \`Couldn't delete "\${folder.name}"\`, description: "Part of it may already be gone. The folder list now shows what remains." },
         },
       ).catch(() => {});
     },
@@ -66,9 +66,9 @@ export default function AcarajeCalls_drive(
           return newFolder;
         })(),
         {
-          loading: "Creating folder...",
+          loading: "Creating folder…",
           success: (data) => \`Folder "\${data?.name ?? "New folder"}" created\`,
-          error: (err) => ${errorMessage}(err, "Failed to create folder"),
+          error: { title: "Couldn't create the folder", description: "The storage service reported an error. Try again." },
         },
       ).catch(() => {});
     },

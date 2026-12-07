@@ -18,6 +18,8 @@ const CardDescription = imp("CardDescription@@/components/ui/card")
 const CardHeader = imp("CardHeader@@/components/ui/card")
 const CardTitle = imp("CardTitle@@/components/ui/card")
 const useDriveUpload = imp("useDriveUpload@@/query/hooks/use-drive")
+const notify = imp("notify@@/lib/notify")
+const ToastOutcome = imp("t:ToastOutcome@@/lib/notify")
 
 export const writeFilesToUpload = () => code`
 function formatFileSize(bytes: number): string {
@@ -35,7 +37,6 @@ interface FilesToUploadProps {
 export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUploadProps) {
   const [isDragging, setIsDragging] = ${useState}(false);
   const [isUploading, setIsUploading] = ${useState}(false);
-  const [uploadComplete, setUploadComplete] = ${useState}(false);
   const [editingId, setEditingId] = ${useState}<string | null>(null);
   const [editingValue, setEditingValue] = ${useState}("");
   const uploadMutation = ${useDriveUpload}();
@@ -50,7 +51,6 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
         status: "pending",
       }));
       setFiles((prev) => [...prev, ...added]);
-      setUploadComplete(false);
     },
     [setFiles],
   );
@@ -111,43 +111,59 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
     [addFiles],
   );
 
+  const setStatus = (id: string, changes: Partial<Drive.SelectedFile>) =>
+    setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, ...changes } : f)));
+
+  // Uploads every file not yet uploaded (pending, or failed last time) one by one and reports the
+  // batch in one toast. Each file's own result, including its error, stays on its row; when every
+  // file made it the list is cleared, otherwise it stays so the failures can be retried.
   const handleUpload = async () => {
-    if (!selectedFolder?.folderId.trim()) return;
-    if (files.length === 0) return;
+    const folderId = selectedFolder?.folderId.trim();
+    const batch = files.filter((f) => f.status !== "success");
+    if (!folderId || batch.length === 0) return;
 
     setIsUploading(true);
-    setUploadComplete(false);
+    const countFiles = (n: number) => \`\${n.toLocaleString()} \${n === 1 ? "file" : "files"}\`;
+    const destination = selectedFolder?.name || folderId;
 
-    for (let i = 0; i < files.length; i++) {
-      const item = files[i];
-      setFiles((prev) => prev.map((f, idx) => (idx === i ? { ...f, status: "uploading" as const } : f)));
-
-      try {
-        const formData = new FormData();
-        formData.append("file", item.file);
-        formData.append("folderId", selectedFolder.folderId);
-        formData.append("displayName", item.displayName);
-
-        await uploadMutation.mutateAsync(formData);
-
-        setFiles([]);
-      } catch (err) {
-        setFiles((prev) =>
-          prev.map((f, idx) =>
-            idx === i ? { ...f, status: "error" as const, error: err instanceof Error ? err.message : "Upload failed" } : f,
-          ),
-        );
+    const run = async () => {
+      let uploaded = 0;
+      for (const item of batch) {
+        setStatus(item.id, { status: "uploading", error: undefined });
+        try {
+          const formData = new FormData();
+          formData.append("file", item.file);
+          formData.append("folderId", folderId);
+          formData.append("displayName", item.displayName);
+          await uploadMutation.mutateAsync(formData);
+          uploaded += 1;
+          setStatus(item.id, { status: "success" });
+        } catch (err) {
+          setStatus(item.id, { status: "error", error: err instanceof Error && err.message ? err.message : "Upload failed" });
+        }
       }
-    }
+      return uploaded;
+    };
+
+    const uploaded = await ${notify}.track(run(), {
+      loading: \`Uploading \${countFiles(batch.length)}…\`,
+      success: (uploaded): ${ToastOutcome} => {
+        if (uploaded === batch.length) return \`Uploaded \${countFiles(uploaded)} to \${destination}\`;
+        const failed = batch.length - uploaded;
+        if (uploaded === 0) {
+          return { kind: "error", title: batch.length === 1 ? "Couldn't upload the file" : \`Couldn't upload \${countFiles(failed)}\`, description: "Each file's error is shown in the list." };
+        }
+        return { kind: "alert", title: \`Uploaded \${uploaded.toLocaleString()} of \${countFiles(batch.length)}\`, description: \`\${countFiles(failed)} failed. Each error is shown in the list.\` };
+      },
+      error: "Upload failed",
+    });
 
     setIsUploading(false);
-    setUploadComplete(true);
+    if (uploaded === batch.length) setFiles((prev) => prev.filter((f) => f.status !== "success"));
   };
 
-  const canUpload = Boolean(selectedFolder?.folderId?.trim()) && files.length > 0 && !isUploading;
-  const pendingCount = files.filter((f) => f.status === "pending").length;
-
-  const uploadCount = pendingCount || files.length;
+  const uploadCount = files.filter((f) => f.status !== "success").length;
+  const canUpload = Boolean(selectedFolder?.folderId?.trim()) && uploadCount > 0 && !isUploading;
   const destination = selectedFolder ? selectedFolder.name || selectedFolder.folderId : null;
 
   return (
@@ -188,12 +204,6 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
             {isUploading && <${Loader2} className="h-4 w-4 animate-spin" />}
             {isUploading ? "Uploading…" : \`Upload \${uploadCount} file\${uploadCount !== 1 ? "s" : ""}\`}
           </${Button}>
-          {uploadComplete && files.length > 0 && files.every((f) => f.status === "success") && (
-            <span className="flex items-center gap-1.5 text-xs text-success">
-              <${CheckCircle} className="h-4 w-4" />
-              Upload complete
-            </span>
-          )}
         </div>
       </${Card}>
 

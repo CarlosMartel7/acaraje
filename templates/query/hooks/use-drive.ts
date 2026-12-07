@@ -39,7 +39,8 @@ export function useDeleteDriveFolder() {
   return ${useMutation}({
     mutationFn: (folderId: string) =>
       ${apiMutate}(\`/api/drive/folders?folderId=\${encodeURIComponent(folderId)}\`, { method: "DELETE" }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.folders }),
+    // Settled, not only succeeded: a delete that fails partway may already have removed part of it.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.folders }),
   });
 }
 
@@ -55,7 +56,8 @@ export function useDeleteDriveSelection(prefix: string) {
   return ${useMutation}({
     mutationFn: (payload: { folders: string[]; files: string[] }) =>
       ${apiMutate}("/api/drive/delete", { method: "POST", body: payload }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.contents(prefix) }),
+    // Settled, not only succeeded: a delete that fails partway may already have removed some items.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.contents(prefix) }),
   });
 }
 
