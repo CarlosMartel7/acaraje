@@ -5,6 +5,7 @@ const appRouter = imp("appRouter@@/server/trpc/root")
 const createTRPCContext = imp("createTRPCContext@@/server/trpc/init")
 const readBoundedUploadBody = imp("readBoundedUploadBody@@/lib/storage")
 const storageErrorStatus = imp("storageErrorStatus@@/lib/storage")
+const storageErrorMessage = imp("storageErrorMessage@@/lib/storage")
 const FileTooLargeError = imp("FileTooLargeError@@/lib/storage")
 
 // Written to app/api/trpc/[trpc]/route.ts — the single Next.js route every procedure goes through.
@@ -27,12 +28,12 @@ const handle = (req: Request) =>
 /** A refused upload, shaped like the tRPC error a procedure would have answered with. */
 function uploadRefused(err: unknown): Response {
   const tooLarge = err instanceof ${FileTooLargeError};
-  const message = err instanceof Error ? err.message : "Failed to upload file";
   const status = ${storageErrorStatus}(err);
+  if (status === 500) console.error("tRPC error on drive.upload:", err);
   return Response.json(
     {
       error: {
-        message: tooLarge || status !== 500 ? message : "Failed to upload file",
+        message: ${storageErrorMessage}(err, "Failed to upload file"),
         code: tooLarge ? -32013 : -32603,
         data: { code: tooLarge ? "PAYLOAD_TOO_LARGE" : "INTERNAL_SERVER_ERROR", httpStatus: status, path: "drive.upload" },
       },

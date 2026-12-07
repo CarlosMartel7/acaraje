@@ -5,6 +5,7 @@ const NextResponse = imp("NextResponse@next/server")
 const requireAuthResponse = imp("requireAuthResponse@@/lib/auth")
 const serveDriveFile = imp("serveDriveFile@@/lib/storage")
 const storageErrorStatus = imp("storageErrorStatus@@/lib/storage")
+const storageErrorMessage = imp("storageErrorMessage@@/lib/storage")
 
 // Serves a stored file to the signed-in panel: GET /api/drive/file?key=<path>[&download=1].
 // Generated for REST and tRPC panels alike, since tRPC can't stream a file. The session is checked
@@ -19,7 +20,7 @@ export async function GET(request: ${NextRequest}) {
     return await ${serveDriveFile}(key, { download: request.nextUrl.searchParams.get("download") === "1" });
   } catch (err) {
     console.error("Drive file error:", err);
-    const message = err instanceof Error ? err.message : "Failed to read the file";
+    const message = ${storageErrorMessage}(err, "Failed to read the file");
     return ${NextResponse}.json({ error: message }, { status: ${storageErrorStatus}(err) });
   }
 }

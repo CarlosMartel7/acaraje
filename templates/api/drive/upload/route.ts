@@ -5,6 +5,7 @@ const NextResponse = imp("NextResponse@next/server")
 const uploadDriveFile = imp("uploadDriveFile@@/lib/storage")
 const readUploadForm = imp("readUploadForm@@/lib/storage")
 const storageErrorStatus = imp("storageErrorStatus@@/lib/storage")
+const storageErrorMessage = imp("storageErrorMessage@@/lib/storage")
 
 // Uploads go through lib/storage/upload.ts, which never overwrites a file by accident: a taken path
 // answers 409 with the file that is there, and only an upload naming the version the admin
@@ -35,7 +36,7 @@ export async function POST(request: ${NextRequest}) {
     return ${NextResponse}.json(result);
   } catch (err) {
     console.error("Drive upload file error:", err);
-    const message = err instanceof Error ? err.message : "Failed to upload file";
+    const message = ${storageErrorMessage}(err, "Failed to upload file");
     return ${NextResponse}.json({ error: message }, { status: ${storageErrorStatus}(err) });
   }
 }

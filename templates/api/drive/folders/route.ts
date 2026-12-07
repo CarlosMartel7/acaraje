@@ -6,6 +6,7 @@ const NextResponse = imp("NextResponse@next/server")
 const deleteStorageSelection = imp("deleteStorageSelection@@/lib/storage")
 const PartialDeletionError = imp("PartialDeletionError@@/lib/storage")
 const storageErrorStatus = imp("storageErrorStatus@@/lib/storage")
+const storageErrorMessage = imp("storageErrorMessage@@/lib/storage")
 
 const writeDriveFolders = (storage: StorageProvider) => {
   const Storage = storageIdentifier(storage)
@@ -27,7 +28,7 @@ export async function GET() {
   } catch (err) {
     console.error("Drive list folders error:", err);
     return ${NextResponse}.json(
-      { error: err instanceof Error ? err.message : "Failed to list folders" },
+      { error: ${storageErrorMessage}(err, "Failed to list folders") },
       { status: ${storageErrorStatus}(err) }
     );
   }
@@ -48,7 +49,7 @@ export async function POST(request: ${NextRequest}) {
   } catch (err) {
     console.error("Drive create folder error:", err);
     return ${NextResponse}.json(
-      { error: err instanceof Error ? err.message : "Failed to create folder" },
+      { error: ${storageErrorMessage}(err, "Failed to create folder") },
       { status: ${storageErrorStatus}(err) }
     );
   }
@@ -66,7 +67,7 @@ export async function DELETE(request: ${NextRequest}) {
     console.error("Drive delete folder error:", err);
     return ${NextResponse}.json(
       {
-        error: err instanceof Error ? err.message : "Failed to delete folder",
+        error: ${storageErrorMessage}(err, "Failed to delete folder"),
         ...(err instanceof ${PartialDeletionError} ? { remaining: err.remaining } : {}),
       },
       { status: ${storageErrorStatus}(err) }

@@ -69,6 +69,28 @@ export class FileTooLargeError extends Error {
   }
 }
 
+/** The storage failures whose messages are written for the admin: they say what to fix. */
+export function isKnownStorageError(err: unknown): err is Error {
+  return (
+    err instanceof StorageRequestError ||
+    err instanceof StorageConfigurationError ||
+    err instanceof StorageUnavailableError ||
+    err instanceof PartialDeletionError ||
+    err instanceof StorageConflictError ||
+    err instanceof ReplaceUnsupportedError ||
+    err instanceof FileTooLargeError
+  );
+}
+
+/**
+ * The message a drive response may carry: a known storage failure's own message, otherwise
+ * \`fallback\`. An unexpected error's message can hold hosts, tokens or SDK internals, so it is
+ * only logged on the server.
+ */
+export function storageErrorMessage(err: unknown, fallback: string): string {
+  return isKnownStorageError(err) ? err.message : fallback;
+}
+
 /** The HTTP status a drive route answers a storage error with. */
 export function storageErrorStatus(err: unknown): number {
   if (

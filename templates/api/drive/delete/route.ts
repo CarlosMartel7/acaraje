@@ -5,6 +5,7 @@ const NextRequest = imp("NextRequest@next/server")
 const deleteStorageSelection = imp("deleteStorageSelection@@/lib/storage")
 const PartialDeletionError = imp("PartialDeletionError@@/lib/storage")
 const storageErrorStatus = imp("storageErrorStatus@@/lib/storage")
+const storageErrorMessage = imp("storageErrorMessage@@/lib/storage")
 
 // lib/storage/delete.ts validates the whole selection and deletes each item; a partial failure
 // answers with the paths that remain, so the client can refresh the listing and say so.
@@ -23,7 +24,7 @@ export async function POST(request: ${NextRequest}) {
     console.error("Drive delete error:", err);
     return ${NextResponse}.json(
       {
-        error: err instanceof Error ? err.message : "Failed to delete",
+        error: ${storageErrorMessage}(err, "Failed to delete"),
         ...(err instanceof ${PartialDeletionError} ? { remaining: err.remaining } : {}),
       },
       { status: ${storageErrorStatus}(err) }

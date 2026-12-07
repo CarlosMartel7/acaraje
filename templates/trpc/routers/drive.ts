@@ -11,6 +11,7 @@ const deleteStorageSelection = imp("deleteStorageSelection@@/lib/storage")
 const StorageRequestError = imp("StorageRequestError@@/lib/storage")
 const FileTooLargeError = imp("FileTooLargeError@@/lib/storage")
 const ReplaceUnsupportedError = imp("ReplaceUnsupportedError@@/lib/storage")
+const isKnownStorageError = imp("isKnownStorageError@@/lib/storage")
 const getStorageInfo = imp("getStorageInfo@@/lib/storage")
 const uploadDriveFile = imp("uploadDriveFile@@/lib/storage")
 
@@ -24,11 +25,14 @@ export const writeDriveRouter = (storage: StorageProvider) => {
 
   return code`
 /** A request the storage layer refused (e.g. deleting the root) is the client's error; any other
- *  storage failure keeps its message, which says what went wrong with the store. */
+ *  known storage failure keeps its message, which says what went wrong with the store. */
 function storageError(err: unknown, fallback: string): never {
   if (err instanceof ${StorageRequestError}) throw new ${TRPCError}({ code: "BAD_REQUEST", message: err.message, cause: err });
   if (err instanceof ${FileTooLargeError}) throw new ${TRPCError}({ code: "PAYLOAD_TOO_LARGE", message: err.message, cause: err });
   if (err instanceof ${ReplaceUnsupportedError}) throw new ${TRPCError}({ code: "CONFLICT", message: err.message, cause: err });
+  // Other known storage failures (store unreachable or misconfigured, files left behind) keep their
+  // message, which says what to fix; anything else answers the fallback (see internalError).
+  if (${isKnownStorageError}(err)) throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: err.message, cause: err });
   ${internalError}(err, fallback);
 }
 
@@ -52,7 +56,7 @@ export const driveRouter = ${router}({
       }));
       return { folders };
     } catch (err) {
-      ${internalError}(err, "Failed to list folders");
+      storageError(err, "Failed to list folders");
     }
   }),
 
@@ -65,7 +69,7 @@ export const driveRouter = ${router}({
         const created = await ${createFolder}(parentId, name);
         return { id: created.id, name: created.name, webViewLink: undefined as string | undefined };
       } catch (err) {
-        ${internalError}(err, "Failed to create folder");
+        storageError(err, "Failed to create folder");
       }
     }),
 
@@ -87,7 +91,7 @@ export const driveRouter = ${router}({
         const { folders, files } = await ${listFolderContents}(input.prefix);
         return { folders, files } as Storage.FolderContentsResult;
       } catch (err) {
-        ${internalError}(err, "Failed to list contents");
+        storageError(err, "Failed to list contents");
       }
     }),
 

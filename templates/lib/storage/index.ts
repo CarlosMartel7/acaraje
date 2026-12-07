@@ -67,6 +67,8 @@ export {
     StorageConflictError,
     StorageRequestError,
     StorageUnavailableError,
+    isKnownStorageError,
+    storageErrorMessage,
     storageErrorStatus
 } from "./errors";
     `
