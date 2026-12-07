@@ -214,10 +214,9 @@ export declare class NextResponse extends Response {
 
 /**
  * Type-checks a panel's storage code in `dir`: lib/storage, the REST drive routes and the tRPC
- * drive router, against the real Vercel Blob SDK and zod types (devDependencies of the CLI
- * repository). Next.js and tRPC aren't installed here, so they are stubbed by the shape these files
- * use. Only Vercel Blob panels can be checked: the MinIO and GCS clients aren't installed. Same
- * result contract as typeCheckPanel.
+ * drive router, against the real MinIO, Google Cloud Storage, Vercel Blob and zod types
+ * (devDependencies of the CLI repository). Next.js and tRPC aren't installed here, so they are
+ * stubbed by the shape these files use. Same result contract as typeCheckPanel.
  */
 export function typeCheckStorage(dir: string): string {
   const stubs = path.join(dir, STUBS_DIR);
