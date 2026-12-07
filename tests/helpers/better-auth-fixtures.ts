@@ -150,4 +150,3 @@ CREATE TABLE "Verification" (
   "updatedAt" DATETIME NOT NULL
 );
 `;
-

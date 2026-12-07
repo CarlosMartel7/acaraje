@@ -127,4 +127,3 @@ export async function initProject(api: "rest" | "trpc"): Promise<string> {
   }
   return dir;
 }
-
