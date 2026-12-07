@@ -40,7 +40,7 @@ describe.each(["rest", "trpc"] as ApiLayer[])("Vercel Blob storage (%s)", (api) 
   test("reports vercel-blob and the store's access as the panel's storage info", () => {
     expect(read(dir, "lib", "storage", "info.ts")).toContain('{ driver: "vercel-blob", access: "private" }');
     const source = api === "rest" ? read(dir, "app", "api", "drive", "storage-config", "route.ts") : read(dir, "server", "trpc", "routers", "drive.ts");
-    expect(source).toContain("STORAGE_INFO");
+    expect(source).toContain("getStorageInfo");
   });
 
   test("calls the Vercel Blob functions, never another provider's", () => {

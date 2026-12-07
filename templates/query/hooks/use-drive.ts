@@ -78,15 +78,18 @@ export function useDeleteDriveSelection(prefix: string) {
   });
 }
 
-/** Takes the FormData files-to-upload.tsx builds (file, folderId, displayName). Posted as-is
- *  rather than through apiMutate, which JSON-encodes its body. */
+/** Takes the FormData files-to-upload.tsx builds (file, folderId, displayName, replaceVersion).
+ *  Posted as-is rather than through apiMutate, which JSON-encodes its body. A file already at the
+ *  path (409) resolves as a conflict for the admin to review, not as an error. */
 export function useDriveUpload() {
   return ${useMutation}({
-    mutationFn: async (formData: FormData) => {
+    mutationFn: async (formData: FormData): Promise<Storage.UploadResult> => {
       const res = await fetch("/api/drive/upload", { method: "POST", body: formData, credentials: "include" });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data?.status === "conflict") return data as Storage.UploadResult;
+      if (res.status === 413 && !data?.error) throw new Error("The file is larger than the panel's server accepts.");
       if (!res.ok) throw new Error(data?.error || \`Upload failed: \${res.status}\`);
-      return data as { id: string; name: string; webViewLink?: string; mimeType: string; size: string };
+      return data as Storage.UploadResult;
     },
   });
 }

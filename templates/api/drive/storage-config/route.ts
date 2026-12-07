@@ -1,17 +1,19 @@
 import { code, imp } from "ts-poet";
 
 const NextResponse = imp("NextResponse@next/server")
-const STORAGE_INFO = imp("STORAGE_INFO@@/lib/storage")
+const getStorageInfo = imp("getStorageInfo@@/lib/storage")
+const storageErrorStatus = imp("storageErrorStatus@@/lib/storage")
 
-// The provider and access mode the panel was generated for (lib/storage/info.ts).
-const writeDriveStorageConfig = () => {
-
-  return code`
+// The provider, access mode and upload limit of the panel's storage (lib/storage/info.ts).
+const writeDriveStorageConfig = () => code`
 export async function GET() {
-  return ${NextResponse}.json(${STORAGE_INFO});
+  try {
+    return ${NextResponse}.json(${getStorageInfo}());
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to read the storage settings";
+    return ${NextResponse}.json({ error: message }, { status: ${storageErrorStatus}(err) });
+  }
 }
-  `
-
-}
+`
 
 export default writeDriveStorageConfig

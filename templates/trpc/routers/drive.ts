@@ -7,18 +7,17 @@ const router = imp("router@@/server/trpc/init")
 const protectedProcedure = imp("protectedProcedure@@/server/trpc/init")
 const internalError = imp("internalError@@/server/trpc/init")
 const listFolderContents = imp("listFolderContents@@/lib/storage")
-const normalizeFolderPrefix = imp("normalizeFolderPrefix@@/lib/storage")
-const sanitizeObjectName = imp("sanitizeObjectName@@/lib/storage")
 const deleteStorageSelection = imp("deleteStorageSelection@@/lib/storage")
 const StorageRequestError = imp("StorageRequestError@@/lib/storage")
-const STORAGE_INFO = imp("STORAGE_INFO@@/lib/storage")
+const FileTooLargeError = imp("FileTooLargeError@@/lib/storage")
+const getStorageInfo = imp("getStorageInfo@@/lib/storage")
+const uploadDriveFile = imp("uploadDriveFile@@/lib/storage")
 
 // Mirrors templates/api/drive/{folders,contents,delete,upload,storage-config}/route.ts — keep
 // them in sync.
 export const writeDriveRouter = (storage: StorageProvider) => {
   const Storage = storageIdentifier(storage)
 
-  const getStorage = imp(`get${Storage}Storage@@/lib/storage`)
   const listFoldersFlat = imp(`list${Storage}FoldersFlat@@/lib/storage`)
   const createFolder = imp(`create${Storage}Folder@@/lib/storage`)
 
@@ -27,11 +26,18 @@ export const writeDriveRouter = (storage: StorageProvider) => {
  *  storage failure keeps its message, which says what went wrong with the store. */
 function storageError(err: unknown, fallback: string): never {
   if (err instanceof ${StorageRequestError}) throw new ${TRPCError}({ code: "BAD_REQUEST", message: err.message, cause: err });
+  if (err instanceof ${FileTooLargeError}) throw new ${TRPCError}({ code: "PAYLOAD_TOO_LARGE", message: err.message, cause: err });
   ${internalError}(err, fallback);
 }
 
 export const driveRouter = ${router}({
-  storageConfig: ${protectedProcedure}.query((): Storage.StorageInfo => ${STORAGE_INFO}),
+  storageConfig: ${protectedProcedure}.query((): Storage.StorageInfo => {
+    try {
+      return ${getStorageInfo}();
+    } catch (err) {
+      storageError(err, "Failed to read the storage settings");
+    }
+  }),
 
   folders: ${protectedProcedure}.query(async () => {
     try {
@@ -94,37 +100,29 @@ export const driveRouter = ${router}({
       }
     }),
 
-  /** Multipart upload: the client sends a FormData (file, folderId, displayName), which
-   *  lib/trpc/client.ts routes through a non-batching httpLink. */
+  /** Multipart upload: the client sends a FormData (file, folderId, displayName and, to replace a
+   *  file it reviewed, replaceVersion), which lib/trpc/client.ts routes through a non-batching
+   *  httpLink. A taken path comes back as { status: "conflict" }, not as an error. */
   upload: ${protectedProcedure}
     .input(${z}.instanceof(FormData))
     .mutation(async ({ input }) => {
       const file = input.get("file");
       const folderId = input.get("folderId");
+      const replaceVersion = input.get("replaceVersion");
       if (!(file instanceof File)) throw new ${TRPCError}({ code: "BAD_REQUEST", message: "No file provided" });
-      if (typeof folderId !== "string" || !folderId) {
+      if (typeof folderId !== "string" || !folderId.trim()) {
         throw new ${TRPCError}({ code: "BAD_REQUEST", message: "No folderId provided" });
       }
-      const displayName = String(input.get("displayName") ?? "").trim() || file.name;
 
       try {
-        const fileName = ${sanitizeObjectName}(displayName);
-        const folderPrefix = ${normalizeFolderPrefix}(folderId);
-        const key = \`\${folderPrefix}\${fileName}\`;
-        const buffer = Buffer.from(await file.arrayBuffer());
-        await ${getStorage}().uploadFile(key, buffer, {
-          contentType: file.type || "application/octet-stream",
+        return await ${uploadDriveFile}({
+          file,
+          folderId,
+          displayName: String(input.get("displayName") ?? ""),
+          replaceVersion: typeof replaceVersion === "string" && replaceVersion ? replaceVersion : undefined,
         });
-
-        return {
-          id: key,
-          name: displayName,
-          webViewLink: undefined as string | undefined,
-          mimeType: file.type,
-          size: String(buffer.length),
-        };
       } catch (err) {
-        ${internalError}(err, "Failed to upload file");
+        storageError(err, "Failed to upload file");
       }
     }),
 });

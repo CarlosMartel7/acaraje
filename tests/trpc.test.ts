@@ -194,7 +194,8 @@ describe("generateStorage / generateSeeder / generateRestOfApi (trpc)", () => {
     const drive = read(outDir, "server", "trpc", "routers", "drive.ts");
     expect(drive).toContain("upload: protectedProcedure");
     expect(drive).toContain("z.instanceof(FormData)");
-    expect(drive).toContain("getGcsStorage");
+    expect(drive).toContain("uploadDriveFile");
+    expect(read(outDir, "lib", "storage", "upload.ts")).toContain("getGcsStorage");
     expect(exists(outDir, "app", "api", "drive")).toBe(false);
     expect(exists(outDir, "lib", "storage", "index.ts")).toBe(true);
   });

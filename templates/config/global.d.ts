@@ -31,8 +31,12 @@ declare namespace Drive {
     file: File;
     id: string;
     displayName: string;
-    status: "pending" | "uploading" | "success" | "error";
+    status: "pending" | "uploading" | "success" | "error" | "conflict";
     error?: string;
+    /** Set when a file already exists at the upload's path: what's there now. */
+    conflict?: Storage.FileConflict;
+    /** The version of the existing file the admin reviewed and chose to replace. */
+    replaceVersion?: string;
   }
 
   interface FolderNode {
@@ -60,6 +64,29 @@ declare namespace Storage {
   interface StorageInfo {
     driver: StorageDriver;
     access: BlobAccess;
+    /** Largest file Drive uploads accept, in bytes; null when the panel sets no limit. */
+    uploadLimitBytes: number | null;
+  }
+
+  /** A store-assigned tag that changes on every write to a path (ETag, or GCS generation). */
+  interface FileVersion {
+    version: string;
+    size: number;
+    lastModified: Date;
+  }
+
+  /** What a Drive upload answers: the stored file, or the file already at its path. */
+  type UploadResult =
+    | { status: "uploaded"; file: { id: string; name: string; mimeType: string; size: string; version: string } }
+    | { status: "conflict"; message: string; conflict: FileConflict };
+
+  /** The file already at an upload's path, for the admin to review before replacing it. */
+  interface FileConflict {
+    key: string;
+    name: string;
+    version: string;
+    size: number;
+    lastModified: string;
   }
 
   interface MinioEnvConfig {
@@ -122,6 +149,13 @@ declare namespace Storage {
     downloadFile(key: string): Promise<Buffer>;
     deleteFile(key: string): Promise<void>;
     listFiles(prefix?: string): Promise<StorageFileEntry[]>;
+    /** The file's current version, or null when nothing is stored at \`key\`. */
+    statFile(key: string): Promise<FileVersion | null>;
+    /**
+     * Writes \`key\` only if it is still in the state the caller saw: absent (\`ifVersion: null\`) or
+     * at that version. Throws StorageConflictError, carrying what is there now, otherwise.
+     */
+    writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<FileVersion>;
   }
 }
 

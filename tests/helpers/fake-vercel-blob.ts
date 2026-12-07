@@ -9,8 +9,10 @@ export type FakeBlobStore = ReturnType<typeof fakeVercelBlob>;
  * storage code makes, with the SDK's real error classes. Listing is paged `pageSize` objects at a
  * time, so cursor handling is exercised. `fail` makes chosen calls throw.
  */
-export function fakeVercelBlob(options: { pageSize?: number } = {}) {
+export function fakeVercelBlob(options: { pageSize?: number; enforceIfMatch?: boolean } = {}) {
   const pageSize = options.pageSize ?? 1000;
+  // The local emulator ignores ifMatch; hosted Blob enforces it.
+  const enforceIfMatch = options.enforceIfMatch ?? true;
   const objects = new Map<string, StoredBlob>();
   const calls: { op: string; arg: unknown }[] = [];
   let version = 0;
@@ -29,7 +31,7 @@ export function fakeVercelBlob(options: { pageSize?: number } = {}) {
       check("put", pathname);
       const existing = objects.get(pathname);
       if (existing && !opts.allowOverwrite) throw new realBlob.BlobError("This blob already exists");
-      if (opts.ifMatch !== undefined && existing?.etag !== opts.ifMatch) throw new realBlob.BlobPreconditionFailedError();
+      if (enforceIfMatch && opts.ifMatch !== undefined && existing?.etag !== opts.ifMatch) throw new realBlob.BlobPreconditionFailedError();
       const etag = `"v${++version}"`;
       objects.set(pathname, { body: Buffer.from(body), contentType: opts.contentType ?? "application/octet-stream", etag, uploadedAt: new Date(version * 1000) });
       return { url: url(pathname), downloadUrl: `${url(pathname)}?download=1`, pathname, contentType: opts.contentType ?? "", contentDisposition: "", etag };
@@ -85,6 +87,21 @@ export function fakeVercelBlob(options: { pageSize?: number } = {}) {
     calls,
     seed(...pathnames: string[]) {
       for (const pathname of pathnames) objects.set(pathname, { body: Buffer.from(pathname), contentType: "text/plain", etag: `"v${++version}"`, uploadedAt: new Date(version * 1000) });
+    },
+    /** Changes a stored file as another writer would, giving it a new version. */
+    overwrite(pathname: string, body: string) {
+      objects.set(pathname, { body: Buffer.from(body), contentType: "text/plain", etag: `"v${++version}"`, uploadedAt: new Date(version * 1000) });
+    },
+    /** Runs `hook` once, just before the next call of `op` is handled. */
+    before(op: string, hook: () => void) {
+      const previous = failure;
+      failure = (calledOp, arg) => {
+        if (calledOp === op) {
+          failure = previous;
+          hook();
+        }
+        return previous?.(calledOp, arg) ?? null;
+      };
     },
     /** Makes every call for which `select` returns an error throw it; null clears it. */
     fail(select: ((op: string, arg: unknown) => unknown) | null) {

@@ -39,6 +39,10 @@ ${auth === "env" ? ENV_AUTH : BETTER_AUTH}
 # Most bytes one export may read and generate (default 67108864, i.e. 64 MiB).
 # ACARAJE_EXPORT_MAX_BYTES=67108864
 
+# Drive uploads (optional). Largest file one upload may carry, in bytes. Vercel Blob panels default
+# to 4194304 (4 MiB), under Vercel's 4.5 MB request limit; MinIO and GCS panels set none.
+# ACARAJE_UPLOAD_MAX_BYTES=4194304
+
 # MinIO — matches docker-compose defaults
 MINIO_ENDPOINT=localhost
 MINIO_PORT=9000

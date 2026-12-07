@@ -33,5 +33,5 @@ test("the storage card has a label for every provider", () => {
 
 test("the GCS panel's storage config reports gcs", () => {
   expect(read("lib", "storage", "info.ts")).toContain('driver: "gcs"');
-  expect(read("app", "api", "drive", "storage-config", "route.ts")).toContain("STORAGE_INFO");
+  expect(read("app", "api", "drive", "storage-config", "route.ts")).toContain("getStorageInfo");
 });

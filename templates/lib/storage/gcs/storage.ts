@@ -5,6 +5,7 @@ const Readable = imp("t:Readable@stream");
 
 export const writeGcsStorage = () => code`
 import { getGcsConfig } from "./config";
+import { StorageConflictError } from "./errors";
 
 let client: ${GcsStorageClient} | null = null;
 let gcsImpl: GcsStorage | null = null;
@@ -64,6 +65,41 @@ export class GcsStorage implements Storage.ObjectStorage {
 
   async deleteFile(key: string): Promise<void> {
     await getGcsClient().bucket(this.bucket).file(key).delete({ ignoreNotFound: true });
+  }
+
+  async statFile(key: string): Promise<Storage.FileVersion | null> {
+    try {
+      const [metadata] = await getGcsClient().bucket(this.bucket).file(key).getMetadata();
+      return {
+        version: String(metadata.generation),
+        size: Number(metadata.size ?? 0),
+        lastModified: new Date(metadata.updated ?? Date.now()),
+      };
+    } catch (err) {
+      if ((err as { code?: number }).code === 404) return null;
+      throw err;
+    }
+  }
+
+  async writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<Storage.FileVersion> {
+    // GCS stores the object only if its generation still matches, atomically; generation 0 means
+    // "no object at this path".
+    const file = getGcsClient().bucket(this.bucket).file(key);
+    try {
+      await file.save(data, {
+        contentType: options.contentType,
+        resumable: false,
+        preconditionOpts: { ifGenerationMatch: options.ifVersion ?? 0 },
+      });
+    } catch (err) {
+      if ((err as { code?: number }).code === 412) throw new StorageConflictError(await this.statFile(key));
+      throw err;
+    }
+    return {
+      version: String(file.metadata.generation),
+      size: data.length,
+      lastModified: new Date(file.metadata.updated ?? Date.now()),
+    };
   }
 
   async listFiles(prefix = ""): Promise<Storage.StorageFileEntry[]> {

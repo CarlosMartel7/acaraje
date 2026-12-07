@@ -13,7 +13,7 @@ function drivePath(outDir: string, route: string) {
   return path.join(outDir, "app", "api", "drive", route, "route.ts");
 }
 
-const LIB_FILES = ["index.ts", "paths.ts", "errors.ts", "info.ts", "delete.ts", "config.ts", "storage.ts", "contents.ts", "folders.ts"];
+const LIB_FILES = ["index.ts", "paths.ts", "errors.ts", "info.ts", "delete.ts", "upload.ts", "config.ts", "storage.ts", "contents.ts", "folders.ts"];
 const DRIVE_ROUTES = ["contents", "delete", "folders", "storage-config", "upload"];
 
 function generateAndRead(storage: "minio" | "gcs") {
@@ -93,15 +93,16 @@ test("folders route uses the driver-specific list/create folder functions", () =
   expect(gcs.api.folders).toContain("createGcsFolder");
 });
 
-test("upload route calls the driver-specific storage getter", () => {
-  expect(minio.api.upload).toContain("getMinioStorage()");
-  expect(gcs.api.upload).toContain("getGcsStorage()");
+test("uploads go through lib/storage/upload.ts, which calls the driver-specific storage getter", () => {
+  expect(minio.api.upload).toContain("uploadDriveFile");
+  expect(minio.lib["upload.ts"]).toContain("getMinioStorage()");
+  expect(gcs.lib["upload.ts"]).toContain("getGcsStorage()");
 });
 
 test("lib/storage/info.ts bakes in the literal driver name, and storage-config serves it", () => {
   expect(minio.lib["info.ts"]).toContain('{ driver: "minio", access: "private" }');
   expect(gcs.lib["info.ts"]).toContain('{ driver: "gcs", access: "private" }');
-  expect(minio.api["storage-config"]).toContain("STORAGE_INFO");
+  expect(minio.api["storage-config"]).toContain("getStorageInfo");
 });
 
 test("contents route is storage-agnostic and identical across drivers", () => {

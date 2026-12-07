@@ -494,6 +494,20 @@ The CLI itself is a small Node/TypeScript tool built on `commander` (argument pa
 `@clack/prompts` (interactive prompts), `ts-poet` (typed code generation), and `zod`
 (prompt-answer validation), bundled with `tsup`.
 
+### Drive uploads
+
+Drive refuses a file that already exists in the target folder instead of overwriting it. It shows
+the existing file's size and date, and you can rename yours or replace the existing file. A replace
+happens only if the existing file is still the version you saw; if it changed in the meantime, you
+are shown the new version to review again.
+
+Uploads pass through the panel's server, so each file has a size limit that Drive shows and
+enforces before sending anything:
+
+| Variable | Default | Limit |
+| --- | --- | --- |
+| `ACARAJE_UPLOAD_MAX_BYTES` | `4194304` (4 MiB) on Vercel Blob panels; none on MinIO and GCS | Largest file one upload may carry, in bytes. Vercel caps a function's request body at 4.5 MB, so raise it only when the panel runs on a server that accepts larger requests. A value that isn't a positive whole number makes uploads fail with an error naming the variable. |
+
 ## Environment Variables
 
 See [`.env.example`](.env.example) at the repo root — most of those variables belong to the

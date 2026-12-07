@@ -11,11 +11,13 @@ const BlobStoreNotFoundError = imp("BlobStoreNotFoundError@@vercel/blob");
 const BlobStoreSuspendedError = imp("BlobStoreSuspendedError@@vercel/blob");
 const BlobRequestAbortedError = imp("BlobRequestAbortedError@@vercel/blob");
 const BlobServiceNotAvailable = imp("BlobServiceNotAvailable@@vercel/blob");
+const BlobNotFoundError = imp("BlobNotFoundError@@vercel/blob");
+const BlobPreconditionFailedError = imp("BlobPreconditionFailedError@@vercel/blob");
 const Readable = imp("t:Readable@stream");
 
 export const writeVercelBlobStorage = () => code`
 import { getVercelBlobConfig } from "./config";
-import { StorageConfigurationError, StorageUnavailableError } from "./errors";
+import { StorageConfigurationError, StorageConflictError, StorageUnavailableError } from "./errors";
 
 let blobImpl: VercelBlobStorage | null = null;
 
@@ -131,6 +133,49 @@ export class VercelBlobStorage implements Storage.ObjectStorage {
 
   async deleteFile(key: string): Promise<void> {
     await deleteBlobs([key]);
+  }
+
+  async statFile(key: string): Promise<Storage.FileVersion | null> {
+    try {
+      const meta = await blobRequest((abortSignal) => ${head}(key, { abortSignal }));
+      return { version: meta.etag, size: meta.size, lastModified: meta.uploadedAt };
+    } catch (err) {
+      if (err instanceof ${BlobNotFoundError}) return null;
+      throw err;
+    }
+  }
+
+  async writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<Storage.FileVersion> {
+    // Hosted Blob enforces both conditions atomically: allowOverwrite: false refuses a taken path,
+    // ifMatch refuses another version. The check before the write also catches a changed file on
+    // stores that don't enforce ifMatch, such as the local emulator.
+    const current = await this.statFile(key);
+    if (options.ifVersion === null ? current !== null : current?.version !== options.ifVersion) {
+      throw new StorageConflictError(current);
+    }
+    try {
+      const result = await blobRequest(
+        (abortSignal) =>
+          ${put}(key, data, {
+            access: this.access,
+            contentType: options.contentType,
+            addRandomSuffix: false,
+            ...(options.ifVersion === null ? { allowOverwrite: false } : { allowOverwrite: true, ifMatch: options.ifVersion }),
+            abortSignal,
+          }),
+        BLOB_UPLOAD_TIMEOUT_MS,
+      );
+      return { version: result.etag, size: data.length, lastModified: new Date() };
+    } catch (err) {
+      if (err instanceof ${BlobPreconditionFailedError}) throw new StorageConflictError(await this.statFile(key));
+      // A taken path isn't reported with an error of its own: if the write failed and a file is
+      // there now, it is a conflict.
+      if (options.ifVersion === null && err instanceof ${BlobError}) {
+        const now = await this.statFile(key);
+        if (now) throw new StorageConflictError(now);
+      }
+      throw err;
+    }
   }
 
   async listFiles(prefix = ""): Promise<Storage.StorageFileEntry[]> {

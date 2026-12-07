@@ -41,13 +41,34 @@ export class PartialDeletionError extends Error {
   }
 }
 
+/** A write found its path in another state than the caller saw: taken, or at another version. */
+export class StorageConflictError extends Error {
+  readonly status = 409;
+  /** What is stored at the path now; null when nothing is. */
+  constructor(readonly current: Storage.FileVersion | null) {
+    super("The file changed since it was read");
+    this.name = "StorageConflictError";
+  }
+}
+
+/** An upload larger than the panel accepts. */
+export class FileTooLargeError extends Error {
+  readonly status = 413;
+  constructor(message: string) {
+    super(message);
+    this.name = "FileTooLargeError";
+  }
+}
+
 /** The HTTP status a drive route answers a storage error with. */
 export function storageErrorStatus(err: unknown): number {
   if (
     err instanceof StorageRequestError ||
     err instanceof StorageConfigurationError ||
     err instanceof StorageUnavailableError ||
-    err instanceof PartialDeletionError
+    err instanceof PartialDeletionError ||
+    err instanceof StorageConflictError ||
+    err instanceof FileTooLargeError
   ) {
     return err.status;
   }

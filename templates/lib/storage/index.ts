@@ -48,10 +48,13 @@ export {
 
 export { deletableFolderPrefix, normalizeFolderPrefix, sanitizeObjectName, sanitizeFolderSegment } from "./paths";
 export { deleteStorageSelection, type StorageDeletion } from "./delete";
-export { STORAGE_INFO, isPrivateStorage } from "./info";
+export { STORAGE_INFO, getStorageInfo, getUploadLimitBytes, isPrivateStorage } from "./info";
+export { uploadDriveFile, type DriveUpload, type DriveUploadResult } from "./upload";
 export {
+    FileTooLargeError,
     PartialDeletionError,
     StorageConfigurationError,
+    StorageConflictError,
     StorageRequestError,
     StorageUnavailableError,
     storageErrorStatus

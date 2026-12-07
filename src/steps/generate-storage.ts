@@ -5,6 +5,7 @@ import writeStoragePaths from '../../templates/lib/storage/paths'
 import writeStorageErrors from '../../templates/lib/storage/errors'
 import writeStorageInfo from '../../templates/lib/storage/info'
 import writeStorageDelete from '../../templates/lib/storage/delete'
+import writeStorageUpload from '../../templates/lib/storage/upload'
 import writeMinioConfig from '../../templates/lib/storage/minio/config'
 import writeMinioStorage from '../../templates/lib/storage/minio/storage'
 import writeMinioContents from '../../templates/lib/storage/minio/contents'
@@ -67,6 +68,7 @@ export function generateStorage(settings: StorageSettings, api: ApiLayer = "rest
   fs.writeFileSync(path.join(libDir, "errors.ts"), writeStorageErrors().toString())
   fs.writeFileSync(path.join(libDir, "info.ts"), writeStorageInfo(settings).toString())
   fs.writeFileSync(path.join(libDir, "delete.ts"), writeStorageDelete(storage).toString())
+  fs.writeFileSync(path.join(libDir, "upload.ts"), writeStorageUpload(storage).toString())
   for (const [fileName, code] of Object.entries(driverFiles(settings))) {
     fs.writeFileSync(path.join(libDir, fileName), code.toString())
   }
@@ -85,7 +87,7 @@ export function generateStorage(settings: StorageSettings, api: ApiLayer = "rest
     delete: writeDriveDelete(),
     folders: writeDriveFolders(storage),
     "storage-config": writeDriveStorageConfig(),
-    upload: writeDriveUpload(storage),
+    upload: writeDriveUpload(),
   }
 
   for (const [routeName, code] of Object.entries(routeFiles)) {

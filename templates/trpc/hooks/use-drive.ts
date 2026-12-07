@@ -75,11 +75,12 @@ export function useDeleteDriveSelection(prefix: string) {
   );
 }
 
-/** Takes the FormData files-to-upload.tsx builds (file, folderId, displayName). */
+/** Takes the FormData files-to-upload.tsx builds (file, folderId, displayName, replaceVersion).
+ *  A file already at the path resolves as a conflict for the admin to review, not as an error. */
 export function useDriveUpload() {
   const trpcClient = ${useTRPCClient}();
   return ${useMutation}({
-    mutationFn: (formData: FormData) => trpcClient.drive.upload.mutate(formData),
+    mutationFn: (formData: FormData): Promise<Storage.UploadResult> => trpcClient.drive.upload.mutate(formData),
   });
 }
 `.toString({ prefix: '"use client";' });

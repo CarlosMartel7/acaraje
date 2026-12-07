@@ -5,6 +5,7 @@ const Readable = imp("t:Readable@stream");
 
 export const writeMinioStorage = () => code`
 import { getMinioConfig } from "./config";
+import { StorageConflictError } from "./errors";
 
 let client: ${Minio}.Client | null = null;
 let minioImpl: MinioStorage | null = null;
@@ -66,6 +67,49 @@ export class MinioStorage implements Storage.ObjectStorage {
 
   async deleteFile(key: string): Promise<void> {
     await getMinioClient().removeObject(this.bucket, key);
+  }
+
+  async statFile(key: string): Promise<Storage.FileVersion | null> {
+    try {
+      const stat = await getMinioClient().statObject(this.bucket, key);
+      return { version: stat.etag, size: stat.size, lastModified: stat.lastModified };
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code === "NotFound" || code === "NoSuchKey") return null;
+      throw err;
+    }
+  }
+
+  async writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<Storage.FileVersion> {
+    // putObject() can't send conditional headers, so this is the S3 PutObject request itself:
+    // MinIO stores the object only if the path is free (If-None-Match) or still at the version
+    // the caller saw (If-Match), atomically.
+    const condition = options.ifVersion === null ? { "If-None-Match": "*" } : { "If-Match": \`"\${options.ifVersion}"\` };
+    try {
+      const response = await getMinioClient().makeRequestAsync(
+        {
+          method: "PUT",
+          bucketName: this.bucket,
+          objectName: key,
+          headers: {
+            "Content-Type": options.contentType ?? "application/octet-stream",
+            // MinIO closes the connection after refusing a condition, so don't reuse it.
+            Connection: "close",
+            ...condition,
+          },
+        },
+        data,
+        [200],
+      );
+      response.resume();
+      const etag = String(response.headers.etag ?? "").replace(/^"|"$/g, "");
+      return { version: etag, size: data.length, lastModified: new Date() };
+    } catch (err) {
+      if ((err as { code?: string }).code === "PreconditionFailed") {
+        throw new StorageConflictError(await this.statFile(key));
+      }
+      throw err;
+    }
   }
 
   async listFiles(prefix = ""): Promise<Storage.StorageFileEntry[]> {

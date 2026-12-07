@@ -88,8 +88,9 @@ describe("browsing", () => {
   });
 
   test("storage-config reports the provider and the store's access", async () => {
-    expect((await rest(fakeVercelBlob()).storageConfig()).body).toEqual({ driver: "vercel-blob", access: "private" });
-    expect(await trpc(fakeVercelBlob()).storageConfig.call()).toEqual({ driver: "vercel-blob", access: "private" });
+    const info = { driver: "vercel-blob", access: "private", uploadLimitBytes: 4 * 1024 * 1024 };
+    expect((await rest(fakeVercelBlob()).storageConfig()).body).toEqual(info);
+    expect(await trpc(fakeVercelBlob()).storageConfig.call()).toEqual(info);
   });
 });
 
@@ -180,5 +181,144 @@ describe("store failures", () => {
 
     expect(response.status).toBe(503);
     expect(response.body.remaining).toBeUndefined();
+  });
+});
+
+describe("uploads", () => {
+  const upload = (store: ReturnType<typeof fakeVercelBlob>, fields: { name: string; body?: string; folderId?: string; replaceVersion?: string }) => {
+    const form = new FormData();
+    form.append("file", new File([fields.body ?? "new content"], fields.name, { type: "text/plain" }));
+    form.append("folderId", fields.folderId ?? "docs/");
+    form.append("displayName", fields.name);
+    if (fields.replaceVersion) form.append("replaceVersion", fields.replaceVersion);
+    return form;
+  };
+  const restUpload = (store: ReturnType<typeof fakeVercelBlob>, form: FormData) =>
+    loadGeneratedModule(restDir, "app/api/drive/upload/route.ts", { "next/server": nextServerStub, "@vercel/blob": store.sdk }).POST(
+      new Request("http://panel/api/drive/upload", { method: "POST", body: form }),
+    );
+
+  afterEach(() => {
+    delete process.env.ACARAJE_UPLOAD_MAX_BYTES;
+  });
+
+  test("stores a new file at its exact path, without a random suffix", async () => {
+    const store = fakeVercelBlob();
+
+    const response = await restUpload(store, upload(store, { name: "report.txt" }));
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ status: "uploaded", file: { id: "docs/report.txt", name: "report.txt" } });
+    expect(store.objects.get("docs/report.txt")?.body.toString()).toBe("new content");
+  });
+
+  test("a taken path is a 409 conflict describing the existing file, which stays untouched", async () => {
+    const store = fakeVercelBlob();
+    store.seed("docs/report.txt");
+    const before = store.objects.get("docs/report.txt")!;
+
+    const response = await restUpload(store, upload(store, { name: "report.txt" }));
+
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({
+      status: "conflict",
+      error: 'A file named "report.txt" already exists in this folder.',
+      conflict: { key: "docs/report.txt", name: "report.txt", version: before.etag, size: before.body.length },
+    });
+    expect(store.objects.get("docs/report.txt")).toBe(before);
+    expect(store.calls.filter((c) => c.op === "put")).toEqual([]);
+  });
+
+  test("replacing the reviewed version overwrites the file in place", async () => {
+    const store = fakeVercelBlob();
+    store.seed("docs/report.txt");
+    const reviewed = store.objects.get("docs/report.txt")!.etag;
+
+    const result = await trpc(store).upload.call(upload(store, { name: "report.txt", replaceVersion: reviewed }));
+
+    expect(result).toMatchObject({ status: "uploaded", file: { id: "docs/report.txt" } });
+    expect(store.objects.get("docs/report.txt")?.body.toString()).toBe("new content");
+  });
+
+  test.each([
+    ["hosted Blob, which enforces ifMatch", true],
+    ["the emulator, which ignores ifMatch", false],
+  ])("a file changed after review is not replaced on %s; the new version comes back to review", async (_label, enforceIfMatch) => {
+    const store = fakeVercelBlob({ enforceIfMatch });
+    store.seed("docs/report.txt");
+    const reviewed = store.objects.get("docs/report.txt")!.etag;
+    store.overwrite("docs/report.txt", "someone else's edit");
+    const changed = store.objects.get("docs/report.txt")!.etag;
+
+    const response = await restUpload(store, upload(store, { name: "report.txt", replaceVersion: reviewed }));
+
+    expect(response.status).toBe(409);
+    expect(response.body.error).toBe('"report.txt" changed after you reviewed it. Review the current file before replacing it.');
+    expect(response.body.conflict.version).toBe(changed);
+    expect(store.objects.get("docs/report.txt")?.body.toString()).toBe("someone else's edit");
+  });
+
+  test("a change between the check and the write is refused by the store's own condition", async () => {
+    const store = fakeVercelBlob();
+    store.seed("docs/report.txt");
+    const reviewed = store.objects.get("docs/report.txt")!.etag;
+    store.before("put", () => store.overwrite("docs/report.txt", "raced"));
+
+    const result = await trpc(store).upload.call(upload(store, { name: "report.txt", replaceVersion: reviewed }));
+
+    expect(result).toMatchObject({ status: "conflict" });
+    expect(store.objects.get("docs/report.txt")?.body.toString()).toBe("raced");
+  });
+
+  test("a new file that appears between the check and the write isn't overwritten", async () => {
+    const store = fakeVercelBlob();
+    store.before("put", () => store.overwrite("docs/report.txt", "arrived first"));
+
+    const response = await restUpload(store, upload(store, { name: "report.txt" }));
+
+    expect(response.status).toBe(409);
+    expect(store.objects.get("docs/report.txt")?.body.toString()).toBe("arrived first");
+  });
+
+  test("replacing a file that was deleted after review stores the upload at the free path", async () => {
+    const store = fakeVercelBlob();
+    store.seed("docs/report.txt");
+    const reviewed = store.objects.get("docs/report.txt")!.etag;
+    store.objects.delete("docs/report.txt");
+
+    const response = await restUpload(store, upload(store, { name: "report.txt", replaceVersion: reviewed }));
+
+    expect(response.status).toBe(200);
+    expect(store.objects.get("docs/report.txt")?.body.toString()).toBe("new content");
+  });
+
+  test("a file over the 4 MiB default limit is refused with 413 before anything is stored", async () => {
+    const store = fakeVercelBlob();
+
+    const response = await restUpload(store, upload(store, { name: "big.bin", body: "x".repeat(4 * 1024 * 1024 + 1) }));
+
+    expect(response.status).toBe(413);
+    expect(response.body.error).toBe('"big.bin" is 4 MB, more than the 4 MB upload limit. Upload a smaller file, or raise ACARAJE_UPLOAD_MAX_BYTES if the panel\'s server accepts larger requests.');
+    expect(store.calls).toEqual([]);
+  });
+
+  test("ACARAJE_UPLOAD_MAX_BYTES sets the limit, in tRPC too, and storage-config reports it", async () => {
+    process.env.ACARAJE_UPLOAD_MAX_BYTES = "10";
+    const store = fakeVercelBlob();
+
+    await expect(trpc(store).upload.call(upload(store, { name: "a.txt", body: "eleven char" }))).rejects.toMatchObject({ code: "PAYLOAD_TOO_LARGE" });
+    expect((await trpc(store).storageConfig.call()).uploadLimitBytes).toBe(10);
+    expect(await trpc(store).upload.call(upload(store, { name: "a.txt", body: "ten chars!" }))).toMatchObject({ status: "uploaded" });
+  });
+
+  test("an invalid ACARAJE_UPLOAD_MAX_BYTES is refused with an error naming it", async () => {
+    process.env.ACARAJE_UPLOAD_MAX_BYTES = "4MB";
+    const store = fakeVercelBlob();
+
+    const response = await restUpload(store, upload(store, { name: "a.txt" }));
+
+    expect(response.status).toBe(503);
+    expect(response.body.error).toBe('ACARAJE_UPLOAD_MAX_BYTES must be a positive whole number of bytes, got "4MB".');
+    expect((await rest(store).storageConfig()).status).toBe(503);
   });
 });
