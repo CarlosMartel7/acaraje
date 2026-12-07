@@ -18,7 +18,7 @@ const DRIVE_ROUTES = ["contents", "delete", "folders", "storage-config", "upload
 
 function generateAndRead(storage: "minio" | "gcs") {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), `acaraje-generate-storage-${storage}-`));
-  generateStorage(storage, "rest", outDir);
+  generateStorage({ provider: storage }, "rest", outDir);
 
   const lib = Object.fromEntries(
     LIB_FILES.map((file) => [file, fs.readFileSync(libPath(outDir, file), "utf-8")]),
@@ -94,8 +94,8 @@ test("upload route calls the driver-specific storage getter", () => {
 });
 
 test("storage-config route bakes in the literal driver name", () => {
-  expect(minio.api["storage-config"]).toContain('driver: "minio" as const');
-  expect(gcs.api["storage-config"]).toContain('driver: "gcs" as const');
+  expect(minio.api["storage-config"]).toContain('driver: "minio"');
+  expect(gcs.api["storage-config"]).toContain('driver: "gcs"');
 });
 
 test("contents route is storage-agnostic and identical across drivers", () => {
@@ -131,7 +131,7 @@ test("dprint successfully formats every generated file (double-quoted imports, n
 
 test("is idempotent — running twice doesn't throw and produces the same output", () => {
   const before = minio.api.delete;
-  expect(() => generateStorage("minio", "rest", minio.outDir)).not.toThrow();
+  expect(() => generateStorage({ provider: "minio" }, "rest", minio.outDir)).not.toThrow();
   const after = fs.readFileSync(drivePath(minio.outDir, "delete"), "utf-8");
   expect(after).toBe(before);
 });

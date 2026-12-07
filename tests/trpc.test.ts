@@ -190,7 +190,7 @@ describe("generateComponents", () => {
 describe("generateStorage / generateSeeder / generateRestOfApi (trpc)", () => {
   test("storage writes one drive router (upload included) and no REST drive routes", () => {
     const outDir = tmp("storage-trpc");
-    generateStorage("gcs", "trpc", outDir);
+    generateStorage({ provider: "gcs" }, "trpc", outDir);
     const drive = read(outDir, "server", "trpc", "routers", "drive.ts");
     expect(drive).toContain("upload: protectedProcedure");
     expect(drive).toContain("z.instanceof(FormData)");

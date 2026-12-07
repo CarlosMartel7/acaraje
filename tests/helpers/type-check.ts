@@ -211,3 +211,95 @@ export declare class NextResponse extends Response {
     if (linked) fs.unlinkSync(nodeModules);
   }
 }
+
+/**
+ * Type-checks a panel's storage code in `dir`: lib/storage, the REST drive routes and the tRPC
+ * drive router, against the real Vercel Blob SDK and zod types (devDependencies of the CLI
+ * repository). Next.js and tRPC aren't installed here, so they are stubbed by the shape these files
+ * use. Only Vercel Blob panels can be checked: the MinIO and GCS clients aren't installed. Same
+ * result contract as typeCheckPanel.
+ */
+export function typeCheckStorage(dir: string): string {
+  const stubs = path.join(dir, STUBS_DIR);
+  fs.mkdirSync(stubs, { recursive: true });
+  fs.writeFileSync(path.join(stubs, "global.d.ts"), writeGlobalTypes().toString());
+  fs.writeFileSync(
+    path.join(stubs, "next-server.d.ts"),
+    `export declare class NextRequest extends Request {
+  nextUrl: URL;
+}
+export declare class NextResponse extends Response {
+  static json(body: unknown, init?: ResponseInit): NextResponse;
+}
+`,
+  );
+  fs.writeFileSync(
+    path.join(stubs, "next-headers.d.ts"),
+    `export declare function cookies(): Promise<{ get(name: string): { name: string; value: string } | undefined }>;\n`,
+  );
+  fs.writeFileSync(
+    path.join(stubs, "trpc-server.d.ts"),
+    `export declare class TRPCError extends Error {
+  constructor(opts: { code: string; message?: string; cause?: unknown });
+  code: string;
+}
+`,
+  );
+  fs.writeFileSync(
+    path.join(stubs, "trpc-init.d.ts"),
+    `type Resolver<I, R> = (opts: { input: I; ctx: unknown }) => R;
+type Procedure = {
+  input<S extends import("zod").ZodType>(schema: S): {
+    query<R>(resolver: Resolver<import("zod").infer<S>, R>): unknown;
+    mutation<R>(resolver: Resolver<import("zod").infer<S>, R>): unknown;
+  };
+  query<R>(resolver: Resolver<undefined, R>): unknown;
+  mutation<R>(resolver: Resolver<undefined, R>): unknown;
+};
+export declare const router: (procedures: Record<string, unknown>) => unknown;
+export declare const protectedProcedure: Procedure;
+export declare function internalError(err: unknown, fallback: string): never;
+`,
+  );
+  const tsconfig = path.join(stubs, "tsconfig.json");
+  fs.writeFileSync(
+    tsconfig,
+    JSON.stringify({
+      compilerOptions: {
+        target: "ES2022",
+        module: "esnext",
+        moduleResolution: "bundler",
+        lib: ["ES2022", "DOM", "DOM.Iterable"],
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        types: ["node"],
+        typeRoots: [path.join(ROOT, "node_modules", "@types")],
+        paths: {
+          "@/server/trpc/init": ["./trpc-init.d.ts"],
+          "@/*": ["../*"],
+          "next/server": ["./next-server.d.ts"],
+          "next/headers": ["./next-headers.d.ts"],
+          "@trpc/server": ["./trpc-server.d.ts"],
+        },
+      },
+      include: ["global.d.ts", "../lib/storage/**/*.ts", "../app/api/drive/**/*.ts", "../server/trpc/routers/drive.ts"],
+    }),
+  );
+  // @vercel/blob and zod resolve through the repository's own node_modules, exports intact.
+  const nodeModules = path.join(dir, "node_modules");
+  const linked = !fs.existsSync(nodeModules);
+  if (linked) fs.symlinkSync(path.join(ROOT, "node_modules"), nodeModules, "dir");
+
+  try {
+    execFileSync(TSC, ["-p", tsconfig], { encoding: "utf-8", stdio: "pipe" });
+    return "";
+  } catch (error: any) {
+    if (typeof error?.status !== "number") throw error;
+    const output = `${error.stdout ?? ""}${error.stderr ?? ""}`.trim();
+    return output || `tsc exited with code ${error.status} without printing a diagnostic`;
+  } finally {
+    fs.rmSync(stubs, { recursive: true, force: true });
+    if (linked) fs.unlinkSync(nodeModules);
+  }
+}

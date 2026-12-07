@@ -1,10 +1,11 @@
 import { code, imp } from "ts-poet";
+import { StorageProvider, storageIdentifier } from "../../../../src/shared/storage";
 
 const NextRequest = imp("NextRequest@next/server")
 const NextResponse = imp("NextResponse@next/server")
 
-const writeDriveFolders = (storage: "minio" | "gcs") => {
-  const Storage = storage[0].toUpperCase() + storage.slice(1)
+const writeDriveFolders = (storage: StorageProvider) => {
+  const Storage = storageIdentifier(storage)
 
   const listFoldersFlat = imp(`list${Storage}FoldersFlat@@/lib/storage`)
   const createFolder = imp(`create${Storage}Folder@@/lib/storage`)

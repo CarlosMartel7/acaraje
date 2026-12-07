@@ -18,6 +18,17 @@ const GCS_ENV = `GCS_PROJECT_ID=acaraje-dev
 GCS_BUCKET=acaraje-dev
 GCS_API_ENDPOINT=http://localhost:4443`;
 
+// Hosted Vercel Blob: the store's read-write token stays on the server, in this file only.
+const VERCEL_BLOB_ENV = `# Vercel Blob: paste the read-write token of your Blob store (Vercel dashboard > Storage >
+# your store > .env.local). It stays on the server and never reaches the browser.
+BLOB_READ_WRITE_TOKEN=`;
+
+const STORAGE_ENV: Record<StorageProvider, string> = {
+  minio: MINIO_ENV,
+  gcs: GCS_ENV,
+  "vercel-blob": VERCEL_BLOB_ENV,
+};
+
 /**
  * Real, working .env — unlike .env.example, this carries the credentials the user actually chose
  * during `init` plus a freshly generated ACARAJE_AUTH_SECRET, so the generated project runs as-is.
@@ -29,7 +40,7 @@ export const writeEnvFile = (
   password: string,
   authSecret: string,
 ) => {
-  const storageEnv = storage === "minio" ? MINIO_ENV : GCS_ENV;
+  const storageEnv = STORAGE_ENV[storage];
 
   const body = `DATABASE_PROVIDER=${dbProvider}
 
@@ -62,7 +73,7 @@ export type BetterAuthEnv = {
  * here: only Better Auth's signing secret and the panel's URL.
  */
 export const writeBetterAuthEnvFile = (dbProvider: DbProvider, storage: StorageProvider, auth: BetterAuthEnv) => {
-  const storageEnv = storage === "minio" ? MINIO_ENV : GCS_ENV;
+  const storageEnv = STORAGE_ENV[storage];
   const databaseUrl = auth.databaseUrl ?? `"${DATABASE_URLS[dbProvider]}"`;
 
   const body = `DATABASE_PROVIDER=${dbProvider}

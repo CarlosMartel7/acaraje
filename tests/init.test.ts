@@ -352,6 +352,73 @@ describe("pure-sql + no docker", () => {
   });
 });
 
+describe("pure-sql + Vercel Blob (basic installation)", () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-init-sql-blob-"));
+
+  beforeAll(async () => {
+    seedSqlSchema(outDir, SQLITE_SCHEMA_FIXTURE);
+    await runInit(
+      {
+        name: "Acaraje",
+        orm: "pure-sql",
+        prov: "sqlite",
+        schemaPath: "/database",
+        storage: "vercel-blob",
+        blobAccess: "public",
+        api: "rest",
+        docker: false,
+        username: "admin",
+        password: "password",
+      },
+      outDir,
+    );
+  });
+
+  afterAll(() => {
+    fs.rmSync(outDir, { recursive: true, force: true });
+  });
+
+  test("asks for the store's access only when Vercel Blob is the storage", () => {
+    const restOfPrompts = lastGroupMock.mock.calls[2][0] as Record<string, (opts: { results: Record<string, unknown> }) => unknown>;
+    expect(restOfPrompts.blobAccess({ results: { storage: "vercel-blob" } })).toBe("prompted");
+    expect(restOfPrompts.blobAccess({ results: { storage: "minio" } })).toBeUndefined();
+  });
+
+  test("records the provider and the chosen access in acaraje-design.json", () => {
+    expect(readJson(outDir, "acaraje-design.json").STORAGE).toEqual({ enable: true, config: { provider: "vercel-blob", access: "public" } });
+  });
+
+  test("generates the Vercel Blob storage code with the chosen access", () => {
+    const config = fs.readFileSync(path.join(outDir, "lib", "storage", "config.ts"), "utf-8");
+    expect(config).toContain('VERCEL_BLOB_ACCESS: Storage.BlobAccess = "public"');
+    expect(fs.readFileSync(path.join(outDir, "app", "api", "drive", "storage-config", "route.ts"), "utf-8")).toContain('driver: "vercel-blob"');
+  });
+
+  test("leaves the read-write token for the developer to fill in .env", () => {
+    expect(fs.readFileSync(path.join(outDir, ".env"), "utf-8")).toMatch(/^BLOB_READ_WRITE_TOKEN=$/m);
+  });
+});
+
+describe("Vercel Blob without an access answer", () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-init-blob-default-"));
+
+  beforeAll(async () => {
+    seedSqlSchema(outDir, SQLITE_SCHEMA_FIXTURE);
+    await runInit(
+      { name: "Acaraje", orm: "pure-sql", prov: "sqlite", schemaPath: "/database", storage: "vercel-blob", api: "rest", docker: false, username: "admin", password: "password" },
+      outDir,
+    );
+  });
+
+  afterAll(() => {
+    fs.rmSync(outDir, { recursive: true, force: true });
+  });
+
+  test("defaults to a private store", () => {
+    expect(readJson(outDir, "acaraje-design.json").STORAGE.config).toEqual({ provider: "vercel-blob", access: "private" });
+  });
+});
+
 // Design-driven installation: the user answers "Yes" to the first question, so init reads
 // acaraje-design.json instead of asking the schema/storage/api/docker prompts. Only the admin
 // credentials (which never live in that file) are still answered through the prompt mock.

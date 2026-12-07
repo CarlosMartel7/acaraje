@@ -15,6 +15,12 @@ export interface RawDriveFolder {
   webViewLink?: string;
 }
 
+/** Which storage provider the panel was generated for. */
+export function useStorageConfig() {
+  const trpc = ${useTRPC}();
+  return ${useQuery}(trpc.drive.storageConfig.queryOptions(undefined, { staleTime: Infinity }));
+}
+
 export function useDriveFolders() {
   const trpc = ${useTRPC}();
   return ${useQuery}(trpc.drive.folders.queryOptions());

@@ -34,8 +34,9 @@
     "@swc/jest": "^0.2.39",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.2.0",
-    "fflate": "^0.8.3",
+    "@vercel/blob": "^2.9.0",
     "better-auth": "^1.7.29",
+    "fflate": "^0.8.3",
     "jest": "^30.4.2",
     "kysely": "^0.28.20",
     "typescript": "^7.0.2"

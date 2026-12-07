@@ -1,12 +1,13 @@
 import { code, imp } from "ts-poet";
+import { StorageProvider, storageIdentifier } from "../../../../src/shared/storage";
 
 const NextRequest = imp("NextRequest@next/server")
 const NextResponse = imp("NextResponse@next/server")
 const normalizeFolderPrefix = imp("normalizeFolderPrefix@@/lib/storage")
 const sanitizeObjectName = imp("sanitizeObjectName@@/lib/storage")
 
-const writeDriveUpload = (storage: "minio" | "gcs") => {
-  const Storage = storage[0].toUpperCase() + storage.slice(1)
+const writeDriveUpload = (storage: StorageProvider) => {
+  const Storage = storageIdentifier(storage)
 
   const getStorage = imp(`get${Storage}Storage@@/lib/storage`)
 

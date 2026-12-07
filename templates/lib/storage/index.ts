@@ -1,34 +1,49 @@
 import { code } from "ts-poet";
+import { StorageProvider, storageIdentifier } from "../../../src/shared/storage";
 
-export const writeStorageLibIndex = (storage: "minio" | "gcs") => {
-  const objectStorage = storage[0].toUpperCase() + storage.slice(1)
+export const writeStorageLibIndex = (storage: StorageProvider) => {
+  const id = storageIdentifier(storage)
+
+  // Vercel Blob has no client object or bucket: the SDK's functions take the store's credentials
+  // from the environment, and the store itself exists before the panel starts.
+  const driver =
+    storage === "vercel-blob"
+      ? code`
+export {
+    get${id}Storage,
+    get${id}Storage as getObjectStorage,
+    ensure${id}StoreReady,
+    ensure${id}StoreReady as ensureBucketReady,
+    ${id}Storage
+} from "./storage";`
+      : code`
+export {
+    get${id}Storage,
+    get${id}Storage as getObjectStorage,
+    ensure${id}BucketReady,
+    ensure${id}BucketReady as ensureBucketReady,
+    get${id}Client,
+    ${id}Storage
+} from "./storage";`
 
   // Driver-specific names stay available for direct access, aliased to the generic names that
   // the storage-agnostic consumers (templates/api/drive/*) actually import from "@/lib/storage".
-  return code`
+  return code`${driver}
 export {
-    get${objectStorage}Storage,
-    get${objectStorage}Storage as getObjectStorage,
-    ensure${objectStorage}BucketReady,
-    ensure${objectStorage}BucketReady as ensureBucketReady,
-    get${objectStorage}Client,
-    ${objectStorage}Storage
-} from "./storage";
-export {
-    get${objectStorage}Config,
-    get${objectStorage}Config as getStorageConfig
+    get${id}Config,
+    get${id}Config as getStorageConfig
 } from "./config"
 export {
     listFolderContents,
     listFolderContents as listStorageFolderContents
 } from "./contents"
 export {
-    list${objectStorage}FoldersFlat,
-    list${objectStorage}FoldersFlat as listStorageFoldersFlat,
-    create${objectStorage}Folder,
-    create${objectStorage}Folder as createStorageFolder,
-    delete${objectStorage}FolderRecursive,
-    delete${objectStorage}FolderRecursive as deleteStorageFolderRecursive
+    list${id}FoldersFlat,
+    list${id}FoldersFlat as listStorageFoldersFlat,
+    create${id}Folder,
+    create${id}Folder as createStorageFolder,
+    delete${id}FolderRecursive,
+    delete${id}FolderRecursive as deleteStorageFolderRecursive
 } from "./folders"
 
 export { normalizeFolderPrefix, sanitizeObjectName, sanitizeFolderSegment } from "./paths";

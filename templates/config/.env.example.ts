@@ -56,6 +56,10 @@ GCS_API_ENDPOINT=http://localhost:4443
 # (files matching *-service-account*.json are gitignored) or omit when running on GCP infra with
 # an attached service account.
 # GOOGLE_APPLICATION_CREDENTIALS=/absolute/path/to/acaraje-service-account.json
+
+# Vercel Blob — only read by panels generated with the "vercel-blob" storage provider.
+# The read-write token of your Blob store (Vercel dashboard > Storage > your store > .env.local).
+# BLOB_READ_WRITE_TOKEN=
 `;
 
 export default writeEnvExample;

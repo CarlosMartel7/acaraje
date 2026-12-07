@@ -15,6 +15,15 @@ export interface RawDriveFolder {
   webViewLink?: string;
 }
 
+/** Which storage provider the panel was generated for. */
+export function useStorageConfig() {
+  return ${useQuery}({
+    queryKey: ${queryKeys}.drive.storageConfig,
+    queryFn: () => ${apiGet}<Storage.StorageInfo>("/api/drive/storage-config"),
+    staleTime: Infinity,
+  });
+}
+
 export function useDriveFolders() {
   return ${useQuery}({
     queryKey: ${queryKeys}.drive.folders,

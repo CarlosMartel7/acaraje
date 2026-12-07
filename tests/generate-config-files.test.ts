@@ -204,6 +204,7 @@ describe("docker-compose.yml is built from parts based on the chosen database an
     ["mysql", "gcs"],
     ["sqlite", "minio"],
     ["sqlite", "gcs"],
+    ["postgresql", "vercel-blob"],
   ];
 
   for (const [dbProvider, storage] of combos) {
@@ -240,4 +241,26 @@ test("is idempotent — running twice doesn't throw and produces the same output
   expect(() => generateConfigFiles("Acaraje", "postgresql", "minio", true, "customadmin", "s3cr3t", "rest", dockerOutDir)).not.toThrow();
   const after = fs.readFileSync(filePath(dockerOutDir, "proxy.ts"), "utf-8");
   expect(after).toBe(before);
+});
+
+describe("Vercel Blob", () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-generate-config-files-blob-"));
+  generateConfigFiles("Acaraje", "postgresql", "vercel-blob", false, "admin", "password", "rest", outDir);
+  afterAll(() => fs.rmSync(outDir, { recursive: true, force: true }));
+
+  test("the .env asks for the store's read-write token, server-side only, with no MinIO or GCS settings", () => {
+    const env = fs.readFileSync(filePath(outDir, ".env"), "utf-8");
+    expect(env).toMatch(/^BLOB_READ_WRITE_TOKEN=$/m);
+    expect(env).not.toMatch(/^NEXT_PUBLIC_/m);
+    expect(env).not.toContain("MINIO_");
+    expect(env).not.toContain("GCS_");
+  });
+
+  test("package.json depends on the Vercel Blob SDK", () => {
+    expect(JSON.parse(fs.readFileSync(filePath(outDir, "package.json"), "utf-8")).dependencies["@vercel/blob"]).toBeDefined();
+  });
+
+  test(".env.example documents the token", () => {
+    expect(fs.readFileSync(filePath(outDir, ".env.example"), "utf-8")).toContain("BLOB_READ_WRITE_TOKEN");
+  });
 });

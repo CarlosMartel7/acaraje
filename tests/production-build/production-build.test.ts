@@ -54,7 +54,7 @@ function generatePanel(dir: string, api: ApiLayer): void {
 
   step("generate-folders").createFolderStructure("Acaraje", schema, api, dir);
   step("generate-crud").generateCRUD(schema, "pure-sql", api, dir);
-  step("generate-storage").generateStorage("minio", api, dir);
+  step("generate-storage").generateStorage({ provider: "minio" }, api, dir);
   step("generate-seeder").generateSeeder(schema, api, dir);
   step("generate-rest-of-api").generateRestOfApi(api, dir);
   step("generate-auth").generateAuth(dir);

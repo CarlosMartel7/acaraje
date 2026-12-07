@@ -124,6 +124,23 @@ describe("validateDesignConfig", () => {
     ]);
   });
 
+  test("makes a Vercel Blob store private unless public access is chosen explicitly", () => {
+    const privateStore = validateDesignConfig({ ...BASIC, STORAGE: { config: { provider: "vercel-blob" } } });
+    expect(privateStore.ok && privateStore.config.STORAGE.config).toEqual({ provider: "vercel-blob", access: "private" });
+
+    const publicStore = validateDesignConfig({ ...BASIC, STORAGE: { config: { provider: "vercel-blob", access: "public" } } });
+    expect(publicStore.ok && publicStore.config.STORAGE.config).toEqual({ provider: "vercel-blob", access: "public" });
+  });
+
+  test("rejects an unknown access mode, and access on providers other than Vercel Blob", () => {
+    expect(issuesOf({ ...BASIC, STORAGE: { config: { provider: "vercel-blob", access: "shared" } } })).toEqual([
+      expect.stringMatching(/^STORAGE\.config\.access: /),
+    ]);
+    expect(issuesOf({ ...BASIC, STORAGE: { config: { provider: "gcs", access: "public" } } })).toEqual([
+      'STORAGE.config.access: only applies to the "vercel-blob" provider',
+    ]);
+  });
+
   test("keeps storage enabled, since every panel currently ships it", () => {
     expect(issuesOf({ ...BASIC, STORAGE: { enable: false } })).toEqual([
       "STORAGE.enable: must be true: every generated panel currently includes storage",

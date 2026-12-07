@@ -15,33 +15,53 @@ import writeDriveDelete from '../../templates/api/drive/delete/route'
 import writeDriveFolders from '../../templates/api/drive/folders/route'
 import writeDriveStorageConfig from '../../templates/api/drive/storage-config/route'
 import writeDriveUpload from '../../templates/api/drive/upload/route'
+import writeVercelBlobConfig from '../../templates/lib/storage/vercel-blob/config'
+import writeVercelBlobStorage from '../../templates/lib/storage/vercel-blob/storage'
+import writeVercelBlobContents from '../../templates/lib/storage/vercel-blob/contents'
+import writeVercelBlobFolders from '../../templates/lib/storage/vercel-blob/folders'
 import writeDriveRouter from '../../templates/trpc/routers/drive'
 import { ApiLayer } from '../shared/api-layer'
+import { StorageSettings } from '../shared/storage'
 
-export function generateStorage(storage: "minio" | "gcs", api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
-  const libDir = path.join(baseDir, "lib", "storage")
-  const driveDir = path.join(baseDir, "app", "api", "drive")
+type GeneratedCode = { toString(): string }
 
-  fs.mkdirSync(libDir, { recursive: true })
-
-  const driverFiles =
-    storage === "minio"
-      ? {
+// The four provider-specific lib/storage files; the rest of the storage code is shared.
+function driverFiles(settings: StorageSettings): Record<string, GeneratedCode> {
+  switch (settings.provider) {
+    case "minio":
+      return {
         "config.ts": writeMinioConfig(),
         "storage.ts": writeMinioStorage(),
         "contents.ts": writeMinioContents(),
         "folders.ts": writeMinioFolders(),
       }
-      : {
+    case "gcs":
+      return {
         "config.ts": writeGcsConfig(),
         "storage.ts": writeGcsStorage(),
         "contents.ts": writeGcsContents(),
         "folders.ts": writeGcsFolders(),
       }
+    case "vercel-blob":
+      return {
+        "config.ts": writeVercelBlobConfig(settings.access),
+        "storage.ts": writeVercelBlobStorage(),
+        "contents.ts": writeVercelBlobContents(),
+        "folders.ts": writeVercelBlobFolders(),
+      }
+  }
+}
+
+export function generateStorage(settings: StorageSettings, api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
+  const storage = settings.provider
+  const libDir = path.join(baseDir, "lib", "storage")
+  const driveDir = path.join(baseDir, "app", "api", "drive")
+
+  fs.mkdirSync(libDir, { recursive: true })
 
   fs.writeFileSync(path.join(libDir, "index.ts"), writeStorageLibIndex(storage).toString())
   fs.writeFileSync(path.join(libDir, "paths.ts"), writeStoragePaths().toString())
-  for (const [fileName, code] of Object.entries(driverFiles)) {
+  for (const [fileName, code] of Object.entries(driverFiles(settings))) {
     fs.writeFileSync(path.join(libDir, fileName), code.toString())
   }
 

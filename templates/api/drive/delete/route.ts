@@ -1,10 +1,11 @@
 import { code, imp } from "ts-poet";
+import { StorageProvider, storageIdentifier } from "../../../../src/shared/storage";
 
 const NextResponse = imp("NextResponse@next/server")
 const NextRequest = imp("NextRequest@next/server")
 
-const writeDriveDelete = (storage: "minio" | "gcs") => {
-  const Storage = storage[0].toUpperCase() + storage.slice(1)
+const writeDriveDelete = (storage: StorageProvider) => {
+  const Storage = storageIdentifier(storage)
 
   const getStorage = imp(`get${Storage}Storage@@/lib/storage`)
   const deleteFolderRecursive = imp(`delete${Storage}FolderRecursive@@/lib/storage`)

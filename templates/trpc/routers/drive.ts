@@ -1,4 +1,5 @@
 import { code, imp } from "ts-poet";
+import { StorageProvider, storageIdentifier } from "../../../src/shared/storage";
 
 const z = imp("z@zod")
 const TRPCError = imp("TRPCError@@trpc/server")
@@ -11,8 +12,8 @@ const sanitizeObjectName = imp("sanitizeObjectName@@/lib/storage")
 
 // Mirrors templates/api/drive/{folders,contents,delete,upload,storage-config}/route.ts — keep
 // them in sync.
-export const writeDriveRouter = (storage: "minio" | "gcs") => {
-  const Storage = storage[0].toUpperCase() + storage.slice(1)
+export const writeDriveRouter = (storage: StorageProvider) => {
+  const Storage = storageIdentifier(storage)
 
   const getStorage = imp(`get${Storage}Storage@@/lib/storage`)
   const listFoldersFlat = imp(`list${Storage}FoldersFlat@@/lib/storage`)
@@ -21,7 +22,7 @@ export const writeDriveRouter = (storage: "minio" | "gcs") => {
 
   return code`
 export const driveRouter = ${router}({
-  storageConfig: ${protectedProcedure}.query(() => ({ driver: "${storage}" as const })),
+  storageConfig: ${protectedProcedure}.query((): Storage.StorageInfo => ({ driver: "${storage}" })),
 
   folders: ${protectedProcedure}.query(async () => {
     try {

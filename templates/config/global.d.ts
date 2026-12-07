@@ -18,9 +18,9 @@ declare namespace Auth {
   }
 }
 
-/** Drive — MinIO object browser UI */
+/** Drive — object browser UI for the panel's storage provider */
 declare namespace Drive {
-  type DriveType = "minio";
+  type DriveType = Storage.StorageDriver;
 
   interface SelectedFolder {
     folderId: string;
@@ -48,9 +48,17 @@ declare namespace Drive {
   }
 }
 
-/** Storage — MinIO / S3-compatible or Google Cloud Storage object storage */
+/** Storage — MinIO / S3-compatible, Google Cloud Storage or Vercel Blob object storage */
 declare namespace Storage {
-  type StorageDriver = "minio" | "gcs";
+  type StorageDriver = "minio" | "gcs" | "vercel-blob";
+
+  /** Vercel Blob store access: private files need the store's credentials to be read. */
+  type BlobAccess = "private" | "public";
+
+  /** The provider the panel was generated for, as /api/drive/storage-config reports it. */
+  interface StorageInfo {
+    driver: StorageDriver;
+  }
 
   interface MinioEnvConfig {
     endPoint: string;
@@ -66,6 +74,11 @@ declare namespace Storage {
     bucket: string;
     /** Emulator override only (e.g. fake-gcs-server: "http://localhost:4443"). Omit for real GCS. */
     apiEndpoint?: string;
+  }
+
+  /** Credentials come from the server environment (BLOB_READ_WRITE_TOKEN), never from here. */
+  interface VercelBlobConfig {
+    access: BlobAccess;
   }
 
   interface FolderRecord {

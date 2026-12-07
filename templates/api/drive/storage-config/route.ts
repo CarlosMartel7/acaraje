@@ -1,12 +1,14 @@
 import { code, imp } from "ts-poet";
+import { StorageProvider } from "../../../../src/shared/storage";
 
 const NextResponse = imp("NextResponse@next/server")
 
-const writeDriveStorageConfig = (storage: "minio" | "gcs") => {
+const writeDriveStorageConfig = (storage: StorageProvider) => {
 
   return code`
 export async function GET() {
-  return ${NextResponse}.json({ driver: "${storage}" as const });
+  const info: Storage.StorageInfo = { driver: "${storage}" };
+  return ${NextResponse}.json(info);
 }
   `
 

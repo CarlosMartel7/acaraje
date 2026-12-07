@@ -1,7 +1,8 @@
 import { code } from "ts-poet";
+import { StorageProvider } from "../../src/shared/storage";
 
 export type DbProvider = "postgresql" | "mysql" | "sqlite";
-export type StorageProvider = "minio" | "gcs";
+export type { StorageProvider };
 
 const POSTGRES_SERVICE = `  postgres:
     image: postgres:16-alpine
@@ -67,9 +68,11 @@ const DB_VOLUME: Record<DbProvider, string | null> = {
   sqlite: null,
 };
 
-const STORAGE_VOLUME: Record<StorageProvider, string> = {
-  minio: "minio_data",
-  gcs: "gcs_data",
+// The local service (and its data volume) for each storage provider that has one.
+const STORAGE_SERVICES: Record<StorageProvider, { service: string; volume: string } | null> = {
+  minio: { service: MINIO_SERVICE, volume: "minio_data" },
+  gcs: { service: GCS_SERVICE, volume: "gcs_data" },
+  "vercel-blob": null,
 };
 
 /**
@@ -81,9 +84,10 @@ export const writeDockerCompose = (dbProvider: DbProvider, storage: StorageProvi
   const services: string[] = [];
   if (dbProvider === "postgresql") services.push(POSTGRES_SERVICE);
   if (dbProvider === "mysql") services.push(MYSQL_SERVICE);
-  services.push(storage === "minio" ? MINIO_SERVICE : GCS_SERVICE);
+  const storageService = STORAGE_SERVICES[storage];
+  if (storageService) services.push(storageService.service);
 
-  const volumeNames = [DB_VOLUME[dbProvider], STORAGE_VOLUME[storage]].filter(
+  const volumeNames = [DB_VOLUME[dbProvider], storageService?.volume ?? null].filter(
     (v): v is string => v !== null,
   );
   const volumes = volumeNames.map((v) => `  ${v}:`).join("\n");
