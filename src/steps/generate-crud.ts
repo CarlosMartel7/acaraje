@@ -35,6 +35,7 @@ import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
 import writeKyselyCrudHandlers from '../../templates/trpc/routers/crud/sql'
 import { ApiLayer } from '../shared/api-layer'
+import { importLedgerCollision } from '../shared/import-ledger'
 
 export function generateCRUD(
   schema: PrismaSchema.ParsedSchema,
@@ -117,7 +118,8 @@ function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir:
   const importDir = path.join(baseDir, "lib", "import")
   fs.mkdirSync(importDir, { recursive: true })
   fs.writeFileSync(path.join(importDir, "metadata.ts"), writeImportMetadata().toString())
-  fs.writeFileSync(path.join(importDir, "import-schema.ts"), writeImportSchema().toString())
+  const client = orm === "prisma" ? "prisma" : "pure-sql"
+  fs.writeFileSync(path.join(importDir, "import-schema.ts"), writeImportSchema(importLedgerCollision(schema.models, client)).toString())
   fs.writeFileSync(path.join(importDir, "parse.ts"), writeImportParse().toString())
   fs.writeFileSync(path.join(importDir, "mapping.ts"), writeImportMapping().toString())
   fs.writeFileSync(path.join(importDir, "upload.ts"), writeImportUpload().toString())
@@ -126,7 +128,6 @@ function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir:
   fs.writeFileSync(path.join(importDir, "commit.ts"), writeImportCommit().toString())
   fs.writeFileSync(path.join(importDir, "client.ts"), writeImportClient().toString())
   const provider = schema.datasource?.provider ?? "unknown"
-  const client = orm === "prisma" ? "prisma" : "pure-sql"
   fs.writeFileSync(path.join(importDir, "store.ts"), writeImportStore(client, provider).toString())
   fs.writeFileSync(
     path.join(importDir, "ledger.ts"),

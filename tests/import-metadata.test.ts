@@ -12,7 +12,7 @@ import path from "path";
 import { generateCRUD } from "../src/steps/generate-crud";
 import { prismaParser } from "../src/steps/prisma-parser";
 import { sqlParser } from "../src/steps/sql-parser";
-import { IMPORT_LEDGER_TABLE, prismaLedgerModel } from "../src/shared/import-ledger";
+import { IMPORT_LEDGER_TABLE, importLedgerCollision, isPrismaImportLedger, isSqlImportLedger, prismaLedgerModel } from "../src/shared/import-ledger";
 import { loadGeneratedModule } from "./helpers/generated-module";
 
 const SAMPLE_DBS = path.join(__dirname, "sampleDBs");
@@ -264,10 +264,27 @@ describe("the import ledger is never a panel table", () => {
   test("the SQL parser leaves the ledger table out", () => {
     const text =
       fs.readFileSync(path.join(SAMPLE_DBS, "schema.sqlite.sql"), "utf-8") +
-      `\nCREATE TABLE IF NOT EXISTS "${IMPORT_LEDGER_TABLE}" (\n  "id" VARCHAR(64) PRIMARY KEY,\n  "outcome" TEXT NOT NULL\n);\n`;
+      `\nCREATE TABLE IF NOT EXISTS "${IMPORT_LEDGER_TABLE}" (\n  "id" VARCHAR(64) PRIMARY KEY,\n  "model" VARCHAR(255) NOT NULL,\n  "outcome" TEXT NOT NULL,\n  "created_at" VARCHAR(32) NOT NULL\n);\n`;
     const parsed = parseText(text, "Sqlite");
     expect(parsed.models.map((m) => m.name)).not.toContain(IMPORT_LEDGER_TABLE);
     expect(parsed.models).toHaveLength(6);
+  });
+
+  test("only the ledger's name, table and columns together make a model the ledger", () => {
+    const fields = ["id", "model", "outcome", "createdAt"];
+    expect(isPrismaImportLedger({ name: "AcarajeImportBatch", mapName: IMPORT_LEDGER_TABLE, fieldNames: [...fields].reverse() })).toBe(true);
+    expect(isPrismaImportLedger({ name: "AcarajeImportBatch", mapName: "customer_batches", fieldNames: fields })).toBe(false);
+    expect(isPrismaImportLedger({ name: "AcarajeImportBatch", mapName: IMPORT_LEDGER_TABLE, fieldNames: ["id", "label"] })).toBe(false);
+    expect(isPrismaImportLedger({ name: "Batch", mapName: IMPORT_LEDGER_TABLE, fieldNames: fields })).toBe(false);
+    expect(isSqlImportLedger({ name: "ACARAJE_IMPORT_BATCHES", columnNames: ["id", "model", "outcome", "created_at"] })).toBe(true);
+    expect(isSqlImportLedger({ name: IMPORT_LEDGER_TABLE, columnNames: ["id", "outcome"] })).toBe(false);
+  });
+
+  test("a kept model taking the ledger's model name or table is a collision, named in the reason", () => {
+    expect(importLedgerCollision([{ name: "User" }], "prisma")).toBeNull();
+    expect(importLedgerCollision([{ name: "AcarajeImportBatch", mapName: "customer_batches" }], "prisma")).toMatch(/^The schema's model AcarajeImportBatch isn't/);
+    expect(importLedgerCollision([{ name: "Batch", mapName: IMPORT_LEDGER_TABLE }], "prisma")).toMatch(/model Batch/);
+    expect(importLedgerCollision([{ name: IMPORT_LEDGER_TABLE }], "pure-sql")).toMatch(/^The schema's table acaraje_import_batches isn't .* Rename that table/);
   });
 
   test("the ledger model stores MySQL outcomes as MEDIUMTEXT", () => {

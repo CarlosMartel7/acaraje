@@ -25,6 +25,7 @@ import {
   SchemaSourceAnswers,
 } from "../shared/schema-prompts";
 import { ApiLayer, writeAcarajeConfig } from "../shared/api-layer";
+import { importLedgerCollision } from "../shared/import-ledger";
 import {
   DESIGN_FILE,
   DesignConfig,
@@ -229,6 +230,8 @@ const C = async (opts: InitOptions = {}) => {
   const schema = orm === "prisma"
     ? prismaParser(resolvedSchemaPath)
     : sqlParser(resolvedSchemaPath, SQL_DB_TYPES[prov!]);
+  const ledgerCollision = importLedgerCollision(schema.models, orm);
+  if (ledgerCollision) p.log.warn(`Data Import will be off in the panel. ${ledgerCollision}.`);
   createFolderStructure(name, schema, api)
 
   generateCRUD(schema, orm, api)
