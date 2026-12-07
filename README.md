@@ -30,6 +30,8 @@ The generated app comes with:
 - A **dashboard** summarizing your schema (model/field/relation counts, field-type distribution).
 - **CRUD** — a searchable, filterable, sortable table per model, plus create/edit forms with
   per-field-type inputs (relations render as a searchable picker, enums as a select, etc.).
+- **Data export** — download a table's current result as CSV, JSON or Excel (see
+  [Data Export](#data-export)).
 - A **schema viewer** (models, fields, enums) and a **relations** view grouping every
   one-to-one / one-to-many / many-to-one / many-to-many relation by model.
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
@@ -81,7 +83,8 @@ The first question is whether to use your `acaraje-design.json` (see
 
 - **No** — a basic installation. You answer the prompts below.
 - **Yes** — the installation is driven by `acaraje-design.json` in the current folder. Only the
-  admin username and password are asked, since secrets never go in that file. If the file is
+  admin username and password are asked, since secrets never go in that file (with
+  [Better Auth](#better-auth-optional), the first administrator's details instead). If the file is
   missing or invalid, init lists every problem and stops before generating anything.
 
 Either way, init writes the effective `acaraje-design.json` (your answers, or your file with
@@ -119,7 +122,7 @@ import hooks from `query/hooks/*`, and only what sits behind those hooks changes
 Acaraje then generates the app in place, runs `npm install` for you and, in Prisma mode,
 `prisma generate`
 
-**Note:** `Username` and `Password` are stored in the generated `.env` file rather than in the database, so they don't require fields that may be unnecessary for your database schema.
+**Note:** `Username` and `Password` are stored in the generated `.env` file rather than in the database, so they don't require fields that may be unnecessary for your database schema. To store accounts in your own database instead, use [Better Auth](#better-auth-optional).
 
 ### The design file (`acaraje-design.json`)
 
@@ -130,11 +133,13 @@ at runtime. Keep it in your project root, next to `package.json`.
 The file is made of UPPERCASE sections, and it is strict: an unknown section or key is an error,
 so a typo can't be silently ignored.
 
-- **Core sections** (`PANEL`, `DATABASE`) always apply, so they only have a `config` object.
+- **Core sections** (`PANEL`, `DATABASE`, `AUTH`) always apply, so they only have a `config` object.
 - **Feature sections** (`STORAGE`, and later ones such as auditing) have `enable` and, when the
   feature owns a database table, `table` at the top level. Every other option goes under `config`.
 - **No secrets.** Admin credentials, storage keys and database URLs stay in the generated `.env`.
-  A key that looks like a secret (`password`, `token`, `secret`, …) is rejected.
+  A key that looks like a secret (`password`, `token`, `secret`, …) is rejected. The only exception
+  is `AUTH.config.models.<model>.fields`, whose keys are Better Auth field names (`password`,
+  `token`, …) mapped to the columns that store them.
 
 | Section | Key | Values | Default |
 | --- | --- | --- | --- |
@@ -147,6 +152,12 @@ so a typo can't be silently ignored.
 | `DATABASE` | `config.schemaPath` | Folder holding the schema, starting with `/` | `/prisma` or `/database` |
 | `STORAGE` | `enable` | Can be left out. If given, it must be `true`: every panel currently includes the file browser | `true` |
 | `STORAGE` | `config.provider` | `minio` or `gcs` | `minio` |
+| `AUTH` | `config.mode` | `env` (one admin account configured in `.env`) or `better-auth` (accounts stored in your database through [Better Auth](https://www.better-auth.com), opt-in) | `env` |
+| `AUTH` *(better-auth)* | `config.signIn.identifiers` | What people sign in with: `["email"]`, `["username"]` or both | `["email"]` |
+| `AUTH` *(better-auth)* | `config.models.<user\|session\|account\|verification>.model` | The model (Prisma) or table (SQL) holding each of Better Auth's records | `User`, `Session`, `Account`, `Verification` |
+| `AUTH` *(better-auth)* | `config.models.<model>.fields.<field>` | The field (Prisma) or column (SQL) holding each Better Auth field. `user.fields.displayUsername` may be `null` | Better Auth's own field names |
+| `AUTH` *(better-auth)* | `config.hashing.algorithm` | Password hashing. Only `scrypt`, Better Auth's default, is supported | `scrypt` |
+| `AUTH` *(better-auth, required)* | `config.access` | `{ "field": "<user field>", "allowedValues": ["…"] }`: only users whose field holds exactly one of these values can use the panel | — |
 
 #### Example `acaraje-design.json`
 
@@ -210,7 +221,10 @@ npx acaraje design --init
 ```
 
 Inspects the current project (its schema folder, ORM, database provider, API layer, Docker and
-storage setup) and writes an `acaraje-design.json` with those settings, without asking anything.
+storage setup) and writes an `acaraje-design.json` with those settings. The only question is
+whether to use Better Auth for panel sign-in (default: No). Answering Yes writes a complete,
+editable `AUTH` section with Better Auth's standard model and field names, email sign-in, scrypt
+password hashing, and panel access for users whose `role` is `admin`; adjust it to your schema.
 No routes are protected at first, and the command warns about it. It never replaces an existing
 `acaraje-design.json`.
 
@@ -220,6 +234,118 @@ command-line flag (for example `--api`), then `acaraje-design.json`, then the de
 `acaraje update-schema` requires `acaraje-design.json` and reads the schema location, API layer and
 protected routes from it. A project generated before the design file existed gets one with
 `npx acaraje design --init`. `acaraje.config.json` is still written for older tooling.
+
+### Better Auth (optional)
+
+By default the panel has one admin account, configured in `.env`. With
+[Better Auth](https://www.better-auth.com) (1.7), accounts live in your own database tables and
+only users you allow can enter the panel. It's opt-in, set up through `acaraje-design.json`, and
+meant for new projects.
+
+#### Setting it up
+
+1. Add Better Auth's tables to your schema: a user, session, account and verification model (Prisma)
+   or table (SQL), plus a field that decides who may use the panel, such as `role`. The names can
+   be your own: you map them in the design file. A user model needs an `email` column even when
+   people sign in with a username, because Better Auth requires one on every account.
+2. Run `npx acaraje design --init` and answer **Yes** to Better Auth (or add an `AUTH` section by
+   hand, see [the design file](#the-design-file-acaraje-designjson)). Edit `AUTH.config` to match
+   your schema:
+
+   ```json
+   "AUTH": {
+     "config": {
+       "mode": "better-auth",
+       "signIn": { "identifiers": ["email", "username"] },
+       "models": {
+         "user": { "model": "Member", "fields": { "email": "mail" } },
+         "account": { "model": "Credential", "fields": { "password": "passwordHash" } }
+       },
+       "access": { "field": "role", "allowedValues": ["ADMIN"] }
+     }
+   }
+   ```
+
+   Every model and field left out uses Better Auth's standard name (`User`, `email`,
+   `emailVerified`, `createdAt`, ...). `access` has no default. Only users whose access field holds
+   exactly one of `allowedValues` can use the panel, so a missing value, any other value, or the same
+   value in another case is denied.
+3. Run `npx acaraje init` and answer **Yes** to using the design file.
+
+#### What `acaraje init` does
+
+1. **Checks the design against your schema** before asking anything else, and lists every problem
+   at once. It checks that every model and field exists with a suitable type, and that email,
+   username and the session token are unique. Fields Better Auth may leave empty must be optional,
+   and other required columns need a default. The ids must all be the same kind (text, UUID or
+   auto-increment). The access field must be a text or enum field outside Better Auth's own fields;
+   for an enum, the allowed values must be among its values.
+2. **Installs the project's dependencies** and **checks the live database** through Better Auth
+   itself (and, with Prisma, by reading every mapped column). The database comes from `DATABASE_URL`
+   in `.env`, which re-runs keep. Nothing is ever created or migrated: if a table or column is
+   missing, init lists them and stops. Create them yourself (for example with `npx prisma db push`,
+   or by running your SQL), then run `npx acaraje init` again. Better Auth panels never run
+   `prisma db push` for you.
+3. **Asks for the first administrator**:
+   - the email (always, since Better Auth requires one)
+   - the username, when it's a sign-in identifier
+   - a hidden password, typed twice
+   - the access value, when `allowedValues` has more than one
+
+   It creates the account through Better Auth, which hashes the password with scrypt. The password
+   only reaches the account script on stdin; it's never written to the design file, `.env` or
+   generated code. If the email or username already belongs to an account, init stops and leaves
+   that account untouched.
+4. **Generates the panel**, leaving Better Auth's own models out of the generic record pages. If that fails, init tells you the administrator already exists. Remove
+   it, or use another email and username, before running init again.
+
+#### What the panel gets
+
+- `lib/auth/better-auth.ts`, the Better Auth instance built from your design. Public sign-up is
+  disabled, and the access field is read-only to Better Auth's endpoints.
+- `lib/auth/access.ts`, the access rule. Better Auth refuses a session to any account without
+  access, even through its own `/api/auth/sign-in/*` endpoints.
+- A login page that asks for the email, the username, or either. With both, an identifier containing
+  `@` is treated as an email.
+- On every request, `proxy.ts` checks the session and the access rule against the database for each
+  panel page and each API call, REST and tRPC alike. tRPC procedures check again. With no session
+  (or an expired one) the answer is 401, without access it's 403, and pages redirect to `/login`. A
+  changed access value applies on the next request.
+- `scripts/acaraje-auth.ts`, which init runs with the project's own `tsx`:
+  `npx tsx scripts/acaraje-auth.ts check` re-checks the database at any time.
+- A `.env` with `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL`. Set `BETTER_AUTH_URL` to the panel's
+  public URL in production.
+
+To let people register, follow [`skills/public-registration.md`](skills/public-registration.md). It
+turns sign-up on without ever granting panel access to a registrant.
+
+#### Supported setups and limits
+
+- Prisma or raw SQL, on PostgreSQL, MySQL or SQLite, with REST or tRPC. `npm run test:better-auth`
+  checks all four combinations end to end on SQLite: init, the database check and the first
+  administrator, then a built, running panel's sign-in and access rules.
+- Ids are text (Better Auth's own random ids), UUID columns, or auto-incrementing integers, the same
+  kind in every Better Auth model.
+- Password hashing: `scrypt` only, Better Auth's default.
+- Node.js 20.12 or later, since `scripts/acaraje-auth.ts` loads `.env` with `process.loadEnvFile`.
+- New projects only: there's no migration from the `.env` account or from an existing identity system.
+- The access rule is one field and a list of exact values. Roles and permissions beyond that aren't
+  managed.
+- `acaraje update-schema` can't update Better Auth's sign-in yet. Before any question or migration,
+  it checks the schema against `AUTH.config` again, and compares both with the settings the
+  sign-in was generated for. Those are recorded on the `// acaraje-auth-config:` line at the top of
+  `lib/auth/better-auth.ts`; keep that line. If a mapped model or field was renamed, removed or no
+  longer fits, or if `AUTH.config` changed (even to match a renamed column), it stops and changes
+  nothing, since the generated sign-in would keep the old settings. Changes to the rest of the
+  schema update the panel as usual. A supported way to change authentication settings will come
+  later.
+- The generic panel leaves out the four mapped Better Auth models (user, session, account and
+  verification, whatever their names): no record pages, CRUD API (REST or tRPC), relation lookup,
+  stats or seeding for them, at init and through `update-schema`. Session tokens, password hashes
+  and verification values stay with Better Auth. A business field that references one of them (an
+  `ownerId` pointing at the user model, say) is shown as a plain value, without a lookup. Seeding a
+  model with a required reference to the user model can't pick a user for it. If a mapped model no
+  longer exists in the schema, `update-schema` stops before changing anything.
 
 ### Updating the panel after a schema change
 
@@ -283,6 +409,59 @@ that fails, the panel is restored so the next run redoes the update (a migration
 already changed the database, and you're told so). After a successful update, `dry-run.txt` is renamed to `old-dry-run.txt` (replacing
 the previous one). Running `update-schema` again changes nothing.
 
+### Data Export
+
+Each model's CRUD table has an **Export** button. It downloads every record matching the table's
+current filters, search and sort, across all pages, not just the one on screen. The download
+starts only once the whole file is ready.
+
+| Format | What you get |
+| --- | --- |
+| CSV | UTF-8 with a byte-order mark, a header row of column labels, one row per record. Nulls are empty cells; arrays and objects are compact JSON in one cell. Text starting with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'` so spreadsheet apps don't run it as a formula; numbers are left as they are. |
+| JSON | An array of objects keyed by field name. Nulls, arrays and objects stay native; big integers and decimals are strings, so no digit is lost. |
+| XLSX | One sheet with a bold, frozen header row. Numbers up to Excel's 15 significant digits, booleans, and dates (UTC or without a time zone, from March 1900 on) are native cells; everything else is text. A value longer than the 32,767 characters an Excel cell holds is refused, naming its column, with an offer to export as CSV or JSON instead. |
+
+Dates are ISO 8601 in CSV and JSON.
+
+The export dialog offers:
+
+- **Columns:** **Visible** exports the columns the table shows (the model's first 8 fields);
+  **All fields** exports every field of the model itself. Relation fields aren't included.
+  `passwordHash` is never exported, and an export can't filter, sort or search on it.
+- **Only the last characters of UUIDs?** (on by default): UUID columns keep only their last 8
+  characters. UUID columns are those the schema types as UUIDs (Prisma `@db.Uuid` or
+  `@default(uuid())`, SQL `UUID`) and the foreign keys that reference them. Different IDs can
+  end the same way, so uncheck it to export full UUIDs.
+
+An empty result asks for confirmation before downloading a file with only the header (or `[]`).
+
+Two server settings bound each export. Set them in the panel's `.env`:
+
+| Variable | Default | Limit |
+| --- | --- | --- |
+| `ACARAJE_EXPORT_MAX_ROWS` | `10000` | Most records one export may contain. |
+| `ACARAJE_EXPORT_MAX_BYTES` | `67108864` (64 MiB) | Most bytes one export may read and generate. Records are read in batches sized from the budget left, and each value is counted as it arrives, so reading stops at the batch that passes the budget. The file is counted as it is written too (the CSV or JSON text, or the XLSX sheet before compression). |
+
+An export over either limit is refused with a message to refine the filters or export fewer
+columns. It's never cut short. A value that isn't a positive whole number makes exports fail with
+an error naming the variable.
+
+The count and every batch run in one read-only snapshot transaction (repeatable read on
+PostgreSQL and MySQL; SQLite transactions are serializable), so records written during an export
+can't shift between batches. Batches follow the table's order completed by the model's primary key
+(or a unique field, or, for a table with neither, every sortable column).
+
+Any signed-in session can export, as it can read the tables. The dialog calls
+`POST /api/export/<Model>` (a plain route in REST and tRPC panels alike).
+
+**Panels generated before Data Export:** `update-schema` writes the export route
+(`app/api/export/[model]/route.ts`) and `lib/export/`, but it doesn't change `package.json` or
+regenerate components. So in an older panel:
+
+- install the Excel writer's dependency, or the build fails: `npm install fflate@^0.8.3`;
+- the **Export** button and dialog aren't added. Only panels created with `acaraje init` have them,
+  though the route works for any panel.
+
 ### Run it
 
 ```bash
@@ -290,7 +469,8 @@ docker compose up -d # If you opted to use docker for development
 npm run dev
 ```
 
-Visit `http://localhost:3000/login` and log in with the username/password you chose.
+Visit `http://localhost:3000/login` and log in with the username/password you chose (with Better
+Auth, the first administrator's email or username and password).
 
 ## Dashboard Technologies
 
@@ -306,7 +486,7 @@ The generated admin panel is a standalone app — none of this is a dependency o
 | ORM / DB access | Prisma **or** Kysely (raw SQL), depending on the ORM you chose |
 | File storage | MinIO (S3-compatible) or Google Cloud Storage |
 | Fake data | `@faker-js/faker` |
-| Auth | Signed session cookie, env-configured single admin account |
+| Auth | Signed session cookie with a single admin account in `.env`, or [Better Auth](#better-auth-optional) with accounts in your database |
 | Notifications | Sonner |
 | Testing | Vitest |
 

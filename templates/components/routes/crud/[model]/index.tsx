@@ -16,6 +16,7 @@ const AlertCircle = imp("AlertCircle@lucide-react")
 const Loader2 = imp("Loader2@lucide-react")
 const RefreshCw = imp("RefreshCw@lucide-react")
 const Copy = imp("Copy@lucide-react")
+const Download = imp("Download@lucide-react")
 const toast = imp("toast@sonner")
 const ColumnDef = imp("t:ColumnDef@@tanstack/react-table")
 const RowSelectionState = imp("t:RowSelectionState@@tanstack/react-table")
@@ -43,6 +44,7 @@ const fetchImportInfo = imp("fetchImportInfo@@/lib/import/client")
 const ImportInfo = imp("t:ImportInfo@@/lib/import/client")
 const CRUD_DELETE_ALL_SENTINEL = imp("CRUD_DELETE_ALL_SENTINEL@./delete-modal")
 const FilterBar = imp("FilterBar@./filter-bar")
+const ExportDialog = imp("ExportDialog=./export-dialog")
 const AcarajeCalls_crud = imp("AcarajeCalls_crud=./[[api-calls]]")
 
 export const writeCrudListContent = () => code`
@@ -112,6 +114,7 @@ export default function CrudListContent() {
   } = ${AcarajeCalls_crud}();
 
   const router = ${useRouter}();
+  const [exportOpen, setExportOpen] = ${useState}(false);
 
   // Data Import: whether this table takes imports (asked once per table), and the open dialog.
   const [importInfo, setImportInfo] = ${useState}<${ImportInfo} | null>(null);
@@ -180,13 +183,13 @@ export default function CrudListContent() {
     };
 
     const dataColumns: ${ColumnDef}<typeof tableFeatureSet, Crud.RecordRow, any>[] = columns.map((col) => ({
-      id: col,
-      accessorFn: (row) => row[col],
-      header: col,
+      id: col.key,
+      accessorFn: (row) => row[col.key],
+      header: col.label,
       cell: ({ row }) => (
         <div className="flex items-center gap-1.5 min-w-0">
-          <span className={${cn}("min-w-0 truncate whitespace-nowrap", col === "id" ? "text-muted-foreground/60" : "text-foreground")}>
-            {formatCell(row.original[col])}
+          <span className={${cn}("min-w-0 truncate whitespace-nowrap", col.key === "id" ? "text-muted-foreground/60" : "text-foreground")}>
+            {formatCell(row.original[col.key])}
           </span>
           <${Button}
             type="button"
@@ -197,7 +200,7 @@ export default function CrudListContent() {
             title="Copy to clipboard"
             onClick={(e) => {
               e.stopPropagation();
-              const text = serializeForClipboard(row.original[col]);
+              const text = serializeForClipboard(row.original[col.key]);
               void navigator.clipboard
                 .writeText(text)
                 .then(() => ${toast}.success("Copied"))
@@ -250,6 +253,14 @@ export default function CrudListContent() {
 
   return (
     <div className="p-8 space-y-6 animate-in">
+      {exportOpen && (
+        <${ExportDialog}
+          model={model}
+          list={{ filters, search: debouncedSearch, sortField, sortOrder }}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
+
       {deleteIds.length > 0 && (
         <${DeleteModal}
           ids={deleteIds}
@@ -297,6 +308,10 @@ export default function CrudListContent() {
             </${Button}>
             <${Button} variant="outline" size="icon" onClick={fetchData}>
               <${RefreshCw} className="w-4 h-4" />
+            </${Button}>
+            <${Button} variant="outline" onClick={() => setExportOpen(true)}>
+              <${Download} className="w-3.5 h-3.5" />
+              Export
             </${Button}>
             <${Button}
               variant="outline"

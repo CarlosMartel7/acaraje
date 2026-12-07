@@ -22,7 +22,7 @@ program
 program
   .command("design")
   .description("Manage the panel's acaraje-design.json")
-  .option("--init", "Create acaraje-design.json from the current project, without asking setup questions")
+  .option("--init", "Create acaraje-design.json from the current project, asking only whether to use Better Auth")
   .action(async (opts: DesignOptions) => AcarajeDesign(opts))
 
 const UPDATE_SCHEMA_DESCRIPTION =

@@ -48,4 +48,37 @@ ${storageEnv}
   return code`${body}`;
 };
 
+export type BetterAuthEnv = {
+  // Kept from an existing .env, so re-running init never points the panel at another database.
+  databaseUrl?: string;
+  // Signs Better Auth's cookies; kept from an existing .env so existing sessions stay valid.
+  secret: string;
+  // The panel's public URL, which Better Auth checks request origins against.
+  url?: string;
+};
+
+/**
+ * .env for a Better Auth panel. Accounts live in the database, so there are no admin credentials
+ * here: only Better Auth's signing secret and the panel's URL.
+ */
+export const writeBetterAuthEnvFile = (dbProvider: DbProvider, storage: StorageProvider, auth: BetterAuthEnv) => {
+  const storageEnv = storage === "minio" ? MINIO_ENV : GCS_ENV;
+  const databaseUrl = auth.databaseUrl ?? `"${DATABASE_URLS[dbProvider]}"`;
+
+  const body = `DATABASE_PROVIDER=${dbProvider}
+
+DATABASE_URL=${databaseUrl}
+
+NODE_ENV=development
+
+# Better Auth: accounts are stored in your database (see acaraje-design.json's AUTH section).
+BETTER_AUTH_SECRET=${auth.secret}
+BETTER_AUTH_URL=${auth.url ?? "http://localhost:3000"}
+
+${storageEnv}
+`;
+
+  return code`${body}`;
+};
+
 export default writeEnvFile;

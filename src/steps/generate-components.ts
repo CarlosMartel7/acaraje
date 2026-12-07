@@ -19,6 +19,7 @@ import writeDynamicForm from '../../templates/components/routes/crud/dynamic-for
 import writeCrudListApiCalls from '../../templates/components/routes/crud/[model]/[[api-calls]]'
 import writeCrudListContent from '../../templates/components/routes/crud/[model]/index'
 import writeDeleteModal from '../../templates/components/routes/crud/[model]/delete-modal'
+import writeExportDialog from '../../templates/components/routes/crud/[model]/export-dialog'
 import writeImportDialog from '../../templates/components/routes/crud/[model]/import-dialog'
 import writeFilterBar from '../../templates/components/routes/crud/[model]/filter-bar'
 import writeCrudNewApiCalls from '../../templates/components/routes/crud/[model]/new/[[api-calls]]'
@@ -42,7 +43,7 @@ import writeFolderBreadcrumbs from '../../templates/components/routes/drive/view
 import writeFolderContentsTable from '../../templates/components/routes/drive/view/folder-contents-table'
 import writeDriveFolderBrowser from '../../templates/components/routes/drive/view/index'
 
-import writeLoginForm from '../../templates/components/routes/login/login-form'
+import writeLoginForm, { LoginField } from '../../templates/components/routes/login/login-form'
 
 import writeRelationsApiCalls from '../../templates/components/routes/relations/[[api-calls]]'
 import writeRelationsContent from '../../templates/components/routes/relations/index'
@@ -85,6 +86,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/[[api-calls]].tsx': writeCrudListApiCalls,
   'routes/crud/[model]/index.tsx': writeCrudListContent,
   'routes/crud/[model]/delete-modal.tsx': writeDeleteModal,
+  'routes/crud/[model]/export-dialog.tsx': writeExportDialog,
   'routes/crud/[model]/import-dialog.tsx': writeImportDialog,
   'routes/crud/[model]/filter-bar.tsx': writeFilterBar,
   'routes/crud/[model]/new/[[api-calls]].tsx': writeCrudNewApiCalls,
@@ -145,10 +147,20 @@ const QUERY_PROVIDER_FILES: Record<ApiLayer, () => { toString(): string }> = {
   trpc: writeTrpcQueryProviderComponent,
 }
 
-export function generateComponents(name: string, api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
+export function generateComponents(
+  name: string,
+  api: ApiLayer = "rest",
+  baseDir: string = process.cwd(),
+  // A Better Auth panel's login field (its sign-in identifiers); the .env admin's username otherwise.
+  loginField?: LoginField,
+): void {
   const componentsDir = path.join(baseDir, "components")
 
-  const componentFiles = { ...COMPONENT_FILES, 'providers/query-provider.tsx': QUERY_PROVIDER_FILES[api] }
+  const componentFiles = {
+    ...COMPONENT_FILES,
+    'providers/query-provider.tsx': QUERY_PROVIDER_FILES[api],
+    'routes/login/login-form.tsx': () => writeLoginForm(loginField),
+  }
   for (const [relativePath, write] of Object.entries(componentFiles)) {
     const outPath = path.join(componentsDir, relativePath)
     fs.mkdirSync(path.dirname(outPath), { recursive: true })
