@@ -60,7 +60,7 @@ const VERIFIED: Triggers.ParsedTriggers = {
 function panel(api: ApiLayer, state: Triggers.ParsedTriggers = VERIFIED): string {
   const dir = generatedProject({ orm: "pure-sql", api });
   generateRestOfApi(api, dir);
-  generateTriggers("sqlite", "pure-sql", dir);
+  generateTriggers("Acaraje", "sqlite", "pure-sql", dir);
   writeParsedTriggersFile(state, dir);
   return dir;
 }
@@ -133,7 +133,10 @@ describe("tRPC router", () => {
   const procedureRecorder = {
     router: (procedures: unknown) => procedures,
     protectedProcedure: {
-      input: (schema: any) => ({ query: (handler: unknown) => ({ schema, handler }) }),
+      input: (schema: any) => ({
+        query: (handler: unknown) => ({ schema, handler }),
+        mutation: (handler: unknown) => ({ schema, handler }),
+      }),
     },
   };
 

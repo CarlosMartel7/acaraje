@@ -379,7 +379,7 @@ function generatePanel({ name, schema, orm, api, storage, provider, betterAuth }
   generateComponents(name, api, process.cwd(), betterAuth && betterAuthLoginField(betterAuth.resolved.config.signIn.identifiers))
   generateFrontEnd(name)
   generateQuery(api)
-  generateTriggers(provider, orm)
+  generateTriggers(name, provider, orm)
 }
 
 // The trigger catalog is read once the project can reach its database. A failure doesn't stop

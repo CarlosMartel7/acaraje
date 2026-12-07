@@ -77,7 +77,7 @@ async function runGeneratedScript(dir: string, stubs: Record<string, unknown>): 
 describe("scripts/acaraje-triggers.ts", () => {
   test("a pure-SQL panel reads the SQLite catalog through its Kysely client", async () => {
     const dir = tmp();
-    generateTriggers("sqlite", "pure-sql", dir);
+    generateTriggers("Acaraje", "sqlite", "pure-sql", dir);
     const { db } = createSqliteKysely(`
 CREATE TABLE "User" (id INTEGER PRIMARY KEY, email TEXT);
 CREATE TRIGGER audit_user AFTER INSERT ON "User" BEGIN /* ${managedTriggerMarker("audit", 1)} */ SELECT 1; END;
@@ -92,7 +92,7 @@ CREATE TRIGGER audit_user AFTER INSERT ON "User" BEGIN /* ${managedTriggerMarker
 
   test.each(TRIGGER_DIALECTS)("a Prisma %s panel runs only the catalog SELECT, and converts BigInt", async (dialect) => {
     const dir = tmp();
-    generateTriggers(dialect, "prisma", dir);
+    generateTriggers("Acaraje", dialect, "prisma", dir);
     const prisma = {
       $queryRawUnsafe: jest.fn(async () => [{ name: "t", table_name: "User", type_bits: BigInt(7) }]),
       $disconnect: jest.fn(async () => undefined),
@@ -107,7 +107,7 @@ CREATE TRIGGER audit_user AFTER INSERT ON "User" BEGIN /* ${managedTriggerMarker
 
   test("reports a failed read without the database URL or URL credentials", async () => {
     const dir = tmp();
-    generateTriggers("postgresql", "prisma", dir);
+    generateTriggers("Acaraje", "postgresql", "prisma", dir);
     const url = "postgresql://admin:s3cret@db.internal:5432/app";
     const previous = process.env.DATABASE_URL;
     process.env.DATABASE_URL = url;
@@ -159,7 +159,7 @@ describe("refreshParsedTriggers", () => {
 
   test("without a verified file, says why the triggers are unavailable", () => {
     const dir = withTsx();
-    generateTriggers("mysql", "pure-sql", dir);
+    generateTriggers("Acaraje", "mysql", "pure-sql", dir);
     expect(readParsedTriggers(dir)).toEqual({ status: "unavailable", reason: NOT_INSPECTED_REASON });
 
     const result = refreshParsedTriggers("mysql", { baseDir: dir, run: answer({ ok: false, error: "Access denied" }) });
@@ -203,14 +203,14 @@ describe("generateTriggers", () => {
     };
     writeParsedTriggersFile(verified, dir);
 
-    generateTriggers("sqlite", "pure-sql", dir);
+    generateTriggers("Acaraje", "sqlite", "pure-sql", dir);
 
     expect(readParsedTriggers(dir)).toEqual(verified);
   });
 
   test.each([["prisma"], ["pure-sql"]] as const)("the %s files type-check in the panel", (orm) => {
     const dir = generatedProject({ orm });
-    generateTriggers("sqlite", orm, dir);
+    generateTriggers("Acaraje", "sqlite", orm, dir);
     expect(typeCheckPanel(dir)).toBe("");
     writeParsedTriggersFile({
       status: "verified",

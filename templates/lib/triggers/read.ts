@@ -12,6 +12,11 @@ export function isTriggerScope(value: unknown): value is Triggers.Scope {
   return (TRIGGER_SCOPES as readonly unknown[]).includes(value);
 }
 
+/** Trigger changes are prepared only by a server started with next dev, never by a deployed panel. */
+export function triggerChangesAllowed(): boolean {
+  return process.env.NODE_ENV === "development";
+}
+
 /** Managed audit triggers are recognised by their ownership marker, never by their name. */
 export function isAuditTrigger(trigger: Triggers.InstalledTrigger): boolean {
   return trigger.ownership.managed && trigger.ownership.kind === "audit";
@@ -35,6 +40,7 @@ export function triggerList(scope: Triggers.Scope, state: Triggers.ParsedTrigger
     capabilities: catalog.capabilities,
     unidentified: catalog.unidentified,
     triggers: catalog.triggers.filter((trigger) => inScope(trigger, scope)).map(summary),
+    changesAllowed: triggerChangesAllowed(),
   };
 }
 

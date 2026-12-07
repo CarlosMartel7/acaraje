@@ -231,8 +231,61 @@ declare namespace Triggers {
         capabilities: string[];
         unidentified: number;
         triggers: TriggerSummary[];
+        /** Whether this server may prepare trigger changes (local development only). */
+        changesAllowed: boolean;
       }
     | { status: "unavailable"; reason: string };
+
+  /** Where a proposal applies, without credentials: host, port and database, or the SQLite file. */
+  interface ProposalTarget {
+    dialect: Dialect;
+    database: string;
+  }
+
+  interface ProposalTriggerName {
+    schema: string | null;
+    table: string;
+    name: string;
+  }
+
+  /** A PostgreSQL function the change creates, replaces, drops or deliberately keeps. */
+  interface ProposalDependency {
+    kind: "function";
+    schema: string | null;
+    name: string;
+    action: "create-or-replace" | "drop" | "keep";
+    /** Other installed triggers that execute the same function. */
+    usedBy: string[];
+  }
+
+  /** A reviewed trigger change, as the panel writes it to .acaraje/trigger-proposals/<id>.json. */
+  interface Proposal {
+    format: 1;
+    /** The first 16 hex digits of the SHA-256 of the rest of the proposal, as canonical JSON. */
+    id: string;
+    project: string;
+    target: ProposalTarget;
+    operation: "create" | "edit" | "remove";
+    trigger: ProposalTriggerName;
+    /** The installed state the proposal was reviewed against; null for a new trigger. */
+    installed: { inspectedAt: string; definition: string | null; functionDefinition: string | null } | null;
+    proposed: { definition: string; functionDefinition: string | null } | null;
+    /** The statements the change runs, in order. */
+    statements: string[];
+    dependencies: ProposalDependency[];
+    notes: string[];
+  }
+
+  type ProposalInput =
+    | { operation: "create"; sql: string; functionSql?: string }
+    | { operation: "edit"; id: string; sql: string; functionSql?: string }
+    | { operation: "remove"; id: string; dropFunction?: boolean };
+
+  interface ProposalReview {
+    proposal: Proposal;
+    /** Set once the proposal was saved for the CLI. */
+    saved: { file: string; command: string } | null;
+  }
 }
 
 /** Dashboard — stats overview */
