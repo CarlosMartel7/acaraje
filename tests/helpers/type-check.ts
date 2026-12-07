@@ -35,6 +35,16 @@ export declare class NextResponse extends Response {
   // generated Prisma client. Prisma's delegates are reached by model name, hence the index type.
   fs.writeFileSync(path.join(stubs, "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
   fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: Record<string, any>;\n`);
+  // The Prisma REST routes type the request body with the generated client's input types, which
+  // exist once per model; declare them for every model the panel has routes for.
+  const crudDir = path.join(dir, "app", "api", "crud");
+  const models = fs.existsSync(crudDir) ? fs.readdirSync(crudDir).filter((name) => fs.statSync(path.join(crudDir, name)).isDirectory()) : [];
+  fs.writeFileSync(
+    path.join(stubs, "prisma-client.d.ts"),
+    `export declare namespace Prisma {\n${models
+      .map((model) => `  type ${model}UncheckedCreateInput = Record<string, unknown>;\n  type ${model}UncheckedUpdateInput = Record<string, unknown>;\n`)
+      .join("")}}\n`,
+  );
   fs.writeFileSync(
     path.join(stubs, "trpc-server.d.ts"),
     `export declare class TRPCError extends Error {
@@ -83,6 +93,7 @@ export declare function internalError(err: unknown, fallback: string): never;
         paths: {
           "@/lib/db": ["./db.d.ts"],
           "@/lib/prisma": ["./prisma.d.ts"],
+          "@prisma/client": ["./prisma-client.d.ts"],
           "@/server/trpc/init": ["./trpc-init.d.ts"],
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],

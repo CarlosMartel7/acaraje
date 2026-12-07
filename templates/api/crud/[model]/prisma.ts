@@ -1,4 +1,5 @@
 import { code, imp } from "ts-poet";
+import { RecordIdKind } from "../../../lib/crud/record-ids";
 
 // Ts-poet imports
 const NextRequest = imp("NextRequest@next/server");
@@ -8,6 +9,8 @@ const resolveListQuery = imp("resolveListQuery@@/lib/crud/resolve-filters");
 const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
 const buildPrismaListArgs = imp("buildPrismaListArgs@@/lib/crud/prisma-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
+const parseRecordIds = imp("parseRecordIds@@/lib/crud/record-ids");
+const Prisma = imp("Prisma@@prisma/client");
 
 export function writeReadFoo(
   model: PrismaSchema.PrismaModel,
@@ -76,8 +79,11 @@ export function writeReadFoo(
   return body;
 }
 
+// The panel's forms send the model's own columns (foreign keys included), which is Prisma's
+// "unchecked" input shape. The body is only cast to it: Prisma validates the values at runtime.
 export const writeCreateFoo = (
-  prisma: string
+  prisma: string,
+  modelName: string,
 ) => {
 
   const body = code`
@@ -85,7 +91,7 @@ export const writeCreateFoo = (
 
   try {
     const body = await req.json();
-    const sanitized = ${sanitizeInput}(body);
+    const sanitized = ${sanitizeInput}(body) as ${Prisma}.${modelName}UncheckedCreateInput;
 
     const record = await ${prisma}.create({ data: sanitized });
 
@@ -100,7 +106,8 @@ export const writeCreateFoo = (
 }
 
 export const writeDeleteFoo = (
-  prisma: string
+  prisma: string,
+  idKind: RecordIdKind,
 ) => {
 
   const body = code`
@@ -115,9 +122,13 @@ export async function DELETE(
       return ${NextResponse}.json({ success: true, deleted: result.count });
     }
 
-    const ids = Array.isArray(body.ids) ? body.ids : [body.id].filter(Boolean);
-    if (ids.length === 0) {
+    const rawIds: unknown[] = Array.isArray(body.ids) ? body.ids : [body.id].filter(Boolean);
+    if (rawIds.length === 0) {
       return ${NextResponse}.json({ error: "No ids provided" }, { status: 400 });
+    }
+    const ids = ${parseRecordIds}(rawIds, ${JSON.stringify(idKind)});
+    if (!ids) {
+      return ${NextResponse}.json({ error: "Invalid id" }, { status: 400 });
     }
 
     const result = await ${prisma}.deleteMany({ where: { id: { in: ids } } });

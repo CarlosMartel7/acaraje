@@ -320,11 +320,8 @@ turns sign-up on without ever granting panel access to a registrant.
 #### Supported setups and limits
 
 - Prisma or raw SQL, on PostgreSQL, MySQL or SQLite, with REST or tRPC. `npm run test:better-auth`
-  checks them end to end on SQLite: init, the database check and the first administrator for all
-  four, and a built, running panel for Prisma + tRPC, raw SQL + REST and raw SQL + tRPC. Prisma +
-  REST panels don't pass `next build` yet in either sign-in mode, because their generated CRUD routes
-  don't type-check against the Prisma client. That's a known CRUD generator issue, not a Better Auth
-  one.
+  checks all four combinations end to end on SQLite: init, the database check and the first
+  administrator, then a built, running panel's sign-in and access rules.
 - Ids are text (Better Auth's own random ids), UUID columns, or auto-incrementing integers, the same
   kind in every Better Auth model.
 - Password hashing: `scrypt` only, Better Auth's default.

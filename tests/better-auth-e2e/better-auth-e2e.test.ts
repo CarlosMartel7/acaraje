@@ -14,9 +14,6 @@
  * email and by username, a member account without access is refused at sign-in, unauthenticated
  * and revoked sessions are rejected by REST or tRPC, logout ends the session, and public sign-up
  * stays closed. The environment-based mode is checked the same way.
- *
- * Prisma + REST is checked up to the first administrator only: its generated CRUD routes don't
- * type-check under `next build` yet (see the note in the test).
  */
 import { execFileSync, spawn, ChildProcess } from "child_process";
 import fs from "fs";
@@ -315,11 +312,6 @@ const COMBINATIONS: [Orm, Api][] = [
     expect(again).toContain(`${AUTH_SCRIPT_RESULT_MARKER}{"ok":false,"conflicts":`);
 
     createMember(dir);
-    // Prisma + REST panels don't pass `next build` yet, whatever the sign-in mode: the generated
-    // Prisma CRUD routes (app/api/crud/*) hand Prisma the request body as Record<string, any> and
-    // integer ids as strings. That's a CRUD generator bug outside Better Auth, so this combination
-    // stops here. Prisma + tRPC covers Prisma's sign-in over HTTP, raw SQL + REST covers REST's.
-    if (orm === "prisma" && api === "rest") return;
     run(path.join(dir, "node_modules", ".bin", "next"), ["build"], dir);
 
     const { base, stop } = await startPanel(dir);

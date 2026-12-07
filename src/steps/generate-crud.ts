@@ -12,6 +12,7 @@ import writePrismaFilters from '../../templates/lib/crud/prisma-filters'
 import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
 import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
+import writeRecordIds, { recordIdKind } from '../../templates/lib/crud/record-ids'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -72,6 +73,8 @@ export function generateCRUD(
   if (orm === "prisma") {
     generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
+    // The REST routes convert ids to each model's id type through it.
+    fs.writeFileSync(path.join(libCrudDir, "record-ids.ts"), writeRecordIds().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
     // sql-parser.ts only ever sets datasource.provider to one of postgresql/mysql/sqlite
@@ -145,24 +148,26 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
   const modelVar = currModel.name.charAt(0).toLowerCase() + currModel.name.slice(1);
   const prisma = `prisma.${modelVar}`;
 
+  const idKind = recordIdKind(currModel);
+
   const indexCode = code`
     import { prisma } from "@/lib/prisma";
 
-    ${P.writeCreateFoo(prisma)}
+    ${P.writeCreateFoo(prisma, currModel.name)}
 
     ${P.writeReadFoo(currModel, prisma, caseInsensitive)}
 
-    ${P.writeDeleteFoo(prisma)}
+    ${P.writeDeleteFoo(prisma, idKind)}
   `
 
   const idCode = code`
     import { prisma } from "@/lib/prisma";
 
-    ${P_id.writeReadFoo(prisma)}
+    ${P_id.writeReadFoo(prisma, idKind)}
 
-    ${P_id.writeUpdateFoo(prisma)}
+    ${P_id.writeUpdateFoo(prisma, idKind, currModel.name)}
 
-    ${P_id.writeDeleteFoo(prisma)}
+    ${P_id.writeDeleteFoo(prisma, idKind)}
   `
 
   const optionsCode = code`
