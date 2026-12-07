@@ -26,6 +26,7 @@ import {
 } from "../shared/schema-prompts";
 import { ApiLayer, writeAcarajeConfig } from "../shared/api-layer";
 import { ResolvedBetterAuth, validateBetterAuth } from "../auth/validate";
+import { withoutAuthModels } from "../auth/panel-schema";
 import { AuthScriptResult, FoundationOptions, runAuthScript, writeBetterAuthFoundation } from "../auth/foundation";
 import { adminLabel, askFirstAdmin } from "../auth/first-admin";
 import {
@@ -328,8 +329,13 @@ const C = async (opts: InitOptions = {}) => {
   prepareBetterAuthOrExit({ resolved, orm, api, storage }, resolvedSchemaPath);
   const admin = await createFirstAdminOrExit(design.AUTH.config);
 
+  // The mapped authentication models stay out of the generic panel. The validation above already
+  // resolved all four, so this can't fail.
+  const panel = withoutAuthModels(schema, resolved.config);
+  if (!panel.ok) throw new Error(panel.issues.join("\n"));
+
   try {
-    generatePanel({ name, schema, orm, api, storage, betterAuth: { resolved, orm } });
+    generatePanel({ name, schema: panel.schema, orm, api, storage, betterAuth: { resolved, orm } });
     generateConfigFiles(name, resolved.provider, storage, docker, "", "", api, process.cwd(), resolved);
     recordDesign(design, api);
     installNodeModules();

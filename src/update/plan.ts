@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { prismaParser } from "../steps/prisma-parser";
 import { sqlParser } from "../steps/sql-parser";
+import { panelSchema } from "../auth/panel-schema";
 import { UpdateConfig } from "./config";
 import { readGeneratedSchema } from "./generated-state";
 import { RoutePlan, planRoutes } from "./routes";
@@ -23,6 +24,9 @@ export function parseCurrentSchema(config: UpdateConfig): PrismaSchema.ParsedSch
   return config.orm === "prisma" ? prismaParser(config.schemaFile) : sqlParser(config.schemaFile, config.sqlDialect!);
 }
 
+// The current schema as the generic panel sees it: in a Better Auth panel, without the mapped
+// authentication models (see src/auth/panel-schema.ts), exactly as init generated it.
+
 export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.cwd()): UpdatePlanResult {
   if (!fs.existsSync(config.schemaFile)) {
     return { ok: false, message: `The schema file ${config.schemaFile} was not found (DATABASE.config.schemaPath in acaraje-design.json).` };
@@ -31,7 +35,17 @@ export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.
   const generated = readGeneratedSchema(baseDir);
   if (!generated.ok) return { ok: false, message: generated.message };
 
-  const currentSchema = parseCurrentSchema(config);
+  const panel = panelSchema(parseCurrentSchema(config), config.design);
+  if (!panel.ok) {
+    return {
+      ok: false,
+      message:
+        "The Better Auth models in acaraje-design.json don't match the schema, so they can't be kept out of the panel:\n" +
+        panel.issues.map((issue) => `  - ${issue}`).join("\n") +
+        "\nUpdate AUTH.config.models to the schema's names. Nothing was changed.",
+    };
+  }
+  const currentSchema = panel.schema;
   const changeSet = diffSchemas(generated.schema, currentSchema);
   const routes = planRoutes({
     changeSet,

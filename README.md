@@ -294,7 +294,7 @@ meant for new projects.
    only reaches the account script on stdin; it's never written to the design file, `.env` or
    generated code. If the email or username already belongs to an account, init stops and leaves
    that account untouched.
-4. **Generates the panel.** If that fails, init tells you the administrator already exists. Remove
+4. **Generates the panel**, leaving Better Auth's own models out of the generic record pages. If that fails, init tells you the administrator already exists. Remove
    it, or use another email and username, before running init again.
 
 #### What the panel gets
@@ -335,9 +335,13 @@ turns sign-up on without ever granting panel access to a registrant.
 - How `acaraje update-schema` should treat Better Auth's files and models isn't decided yet.
   `update-schema` regenerates CRUD routes as usual. Re-run init or check the auth files yourself
   after changing Better Auth's models.
-- The generated CRUD pages include Better Auth's tables, like any other model. Session tokens and
-  password hashes are visible there to administrators. Protect those routes or remove them if
-  that's not acceptable.
+- The generic panel leaves out the four mapped Better Auth models (user, session, account and
+  verification, whatever their names): no record pages, CRUD API (REST or tRPC), relation lookup,
+  stats or seeding for them, at init and through `update-schema`. Session tokens, password hashes
+  and verification values stay with Better Auth. A business field that references one of them (an
+  `ownerId` pointing at the user model, say) is shown as a plain value, without a lookup. Seeding a
+  model with a required reference to the user model can't pick a user for it. If a mapped model no
+  longer exists in the schema, `update-schema` stops before changing anything.
 
 ### Updating the panel after a schema change
 
