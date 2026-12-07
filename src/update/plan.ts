@@ -3,6 +3,8 @@ import path from "path";
 import { prismaParser } from "../steps/prisma-parser";
 import { sqlParser } from "../steps/sql-parser";
 import { panelSchema } from "../auth/panel-schema";
+import { validateBetterAuth } from "../auth/validate";
+import { isBetterAuth } from "../shared/design-config";
 import { UpdateConfig } from "./config";
 import { readGeneratedSchema } from "./generated-state";
 import { RoutePlan, planRoutes } from "./routes";
@@ -24,6 +26,16 @@ export function parseCurrentSchema(config: UpdateConfig): PrismaSchema.ParsedSch
   return config.orm === "prisma" ? prismaParser(config.schemaFile) : sqlParser(config.schemaFile, config.sqlDialect!);
 }
 
+// A Better Auth panel signs in through lib/auth/better-auth.ts, which init generated for the mapped
+// models and fields. There is no supported way to update it yet, so a schema that no longer fits
+// the mapping (a renamed, removed or retyped mapped field or model) stops the update before any
+// question or migration: migrating the database would leave sign-in on the old columns.
+function betterAuthIssues(config: UpdateConfig, schema: PrismaSchema.ParsedSchema): string[] {
+  if (!isBetterAuth(config.design)) return [];
+  const result = validateBetterAuth(config.design.AUTH.config, schema, config.design.DATABASE.config);
+  return result.ok ? [] : result.issues;
+}
+
 // The current schema as the generic panel sees it: in a Better Auth panel, without the mapped
 // authentication models (see src/auth/panel-schema.ts), exactly as init generated it.
 
@@ -35,16 +47,22 @@ export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.
   const generated = readGeneratedSchema(baseDir);
   if (!generated.ok) return { ok: false, message: generated.message };
 
-  const panel = panelSchema(parseCurrentSchema(config), config.design);
-  if (!panel.ok) {
+  const parsed = parseCurrentSchema(config);
+  const authIssues = betterAuthIssues(config, parsed);
+  if (authIssues.length) {
     return {
       ok: false,
       message:
-        "The Better Auth models in acaraje-design.json don't match the schema, so they can't be kept out of the panel:\n" +
-        panel.issues.map((issue) => `  - ${issue}`).join("\n") +
-        "\nUpdate AUTH.config.models to the schema's names. Nothing was changed.",
+        "The schema no longer matches the Better Auth configuration in acaraje-design.json:\n" +
+        authIssues.map((issue) => `  - ${issue}`).join("\n") +
+        "\nThe panel's sign-in (lib/auth/better-auth.ts) was generated for the mapped models and fields, and " +
+        "update-schema can't update it yet. Revert the change to those models and fields, then run the update " +
+        "again. Nothing was changed and no migration ran.",
     };
   }
+  const panel = panelSchema(parsed, config.design);
+  // Every mapped model resolved above, so this only fails on a bug.
+  if (!panel.ok) return { ok: false, message: panel.issues.join("\n") };
   const currentSchema = panel.schema;
   const changeSet = diffSchemas(generated.schema, currentSchema);
   const routes = planRoutes({

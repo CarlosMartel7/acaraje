@@ -1,9 +1,9 @@
 import fs from "fs";
-import os from "os";
 import path from "path";
 
 import { AUTH_SCRIPT_RESULT_MARKER } from "../../templates/scripts/acaraje-auth";
-import { installFakePrismaCli, read, snapshot } from "../helpers/generated-project";
+import { AUTH_MODELS, SCHEMA, cleanupBetterAuthProjects, initProject } from "../helpers/better-auth-project";
+import { read, snapshot } from "../helpers/generated-project";
 import { runCommand } from "../helpers/run-command";
 
 // Regression (PR #17 audit, finding 1): a Better Auth panel generated generic record screens, APIs
@@ -22,124 +22,7 @@ jest.mock("child_process", () => ({
   })),
 }));
 
-const tmpDirs: string[] = [];
-afterAll(() => {
-  for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true });
-});
-
-const AUTH_MODELS = ["Member", "LoginSession", "LoginAccount", "LoginVerification"];
-
-const SCHEMA = `datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
-}
-
-model Member {
-  id            String         @id
-  name          String
-  mail          String         @unique
-  emailVerified Boolean        @default(false)
-  image         String?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  role          String?
-  sessions      LoginSession[]
-  accounts      LoginAccount[]
-  products      Product[]
-}
-
-model LoginSession {
-  id         String   @id
-  expiresAt  DateTime
-  sessionKey String   @unique
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  ipAddress  String?
-  userAgent  String?
-  memberId   String
-  member     Member   @relation(fields: [memberId], references: [id])
-}
-
-model LoginAccount {
-  id                    String    @id
-  accountId             String
-  providerId            String
-  memberId              String
-  member                Member    @relation(fields: [memberId], references: [id])
-  accessToken           String?
-  refreshToken          String?
-  idToken               String?
-  accessTokenExpiresAt  DateTime?
-  refreshTokenExpiresAt DateTime?
-  scope                 String?
-  credentialHash        String?
-  createdAt             DateTime  @default(now())
-  updatedAt             DateTime  @updatedAt
-}
-
-model LoginVerification {
-  id               String   @id
-  identifier       String
-  verificationCode String
-  expiresAt        DateTime
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-}
-
-model Product {
-  id      String  @id @default(uuid())
-  name    String
-  ownerId String?
-  owner   Member? @relation(fields: [ownerId], references: [id])
-}
-`;
-
-const DESIGN = (api: "rest" | "trpc") => ({
-  PANEL: { config: { api } },
-  DATABASE: { config: { orm: "prisma" } },
-  AUTH: {
-    config: {
-      mode: "better-auth",
-      models: {
-        user: { model: "Member", fields: { email: "mail" } },
-        session: { model: "LoginSession", fields: { token: "sessionKey", userId: "memberId" } },
-        account: { model: "LoginAccount", fields: { password: "credentialHash", userId: "memberId" } },
-        verification: { model: "LoginVerification", fields: { value: "verificationCode" } },
-      },
-      access: { field: "role", allowedValues: ["ADMIN"] },
-    },
-  },
-});
-
-// A project as init leaves it: the schema, the design, and the CLIs npm install would provide.
-async function initProject(api: "rest" | "trpc"): Promise<string> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-ba-panel-models-"));
-  tmpDirs.push(dir);
-  fs.mkdirSync(path.join(dir, "prisma"));
-  fs.writeFileSync(path.join(dir, "prisma", "schema.prisma"), SCHEMA);
-  fs.writeFileSync(path.join(dir, "acaraje-design.json"), JSON.stringify(DESIGN(api)));
-  installFakePrismaCli(dir);
-  fs.mkdirSync(path.join(dir, "node_modules", "tsx", "dist"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "node_modules", "tsx", "package.json"), JSON.stringify({ bin: { tsx: "./dist/cli.mjs" } }));
-  fs.writeFileSync(path.join(dir, "node_modules", "tsx", "dist", "cli.mjs"), "");
-
-  jest.resetModules();
-  jest.doMock("@clack/prompts", () => ({
-    group: async () => ({ useDesignFile: true, email: "root@example.com", password: "correct horse", confirmation: "correct horse" }),
-    intro: jest.fn(),
-    outro: jest.fn(),
-    cancel: jest.fn(),
-    log: { step: jest.fn(), success: jest.fn(), info: jest.fn(), warn: jest.fn() },
-  }));
-  const cwd = process.cwd();
-  process.chdir(dir);
-  try {
-    await require("../../src/commands/init").default({});
-  } finally {
-    process.chdir(cwd);
-  }
-  return dir;
-}
+afterAll(cleanupBetterAuthProjects);
 
 // Every place the generic panel names a model: routes, tRPC handlers, page folders, the parsed
 // schema the pages, relation lookups, stats and seeder read.

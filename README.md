@@ -332,9 +332,11 @@ turns sign-up on without ever granting panel access to a registrant.
 - New projects only: there's no migration from the `.env` account or from an existing identity system.
 - The access rule is one field and a list of exact values. Roles and permissions beyond that aren't
   managed.
-- How `acaraje update-schema` should treat Better Auth's files and models isn't decided yet.
-  `update-schema` regenerates CRUD routes as usual. Re-run init or check the auth files yourself
-  after changing Better Auth's models.
+- `acaraje update-schema` can't update Better Auth's sign-in yet. Before any question or migration,
+  it checks the schema against `AUTH.config` again. If a mapped model or field was renamed, removed
+  or no longer fits, it stops and changes nothing, since migrating the database would leave
+  `lib/auth/better-auth.ts` on the old columns. Changes to the rest of the schema update the panel
+  as usual. A supported way to change authentication models will come later.
 - The generic panel leaves out the four mapped Better Auth models (user, session, account and
   verification, whatever their names): no record pages, CRUD API (REST or tRPC), relation lookup,
   stats or seeding for them, at init and through `update-schema`. Session tokens, password hashes
