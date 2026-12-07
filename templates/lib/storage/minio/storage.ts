@@ -82,22 +82,28 @@ export class MinioStorage implements Storage.ObjectStorage {
   }
 
   async openFile(key: string): Promise<Storage.OpenedFile | null> {
-    let stat;
+    // One GET, whose own headers describe its body. A metadata read followed by a download could
+    // see two different revisions on a bucket without versioning.
+    let response;
     try {
-      stat = await getMinioClient().statObject(this.bucket, key);
+      response = await getMinioClient().makeRequestAsync({ method: "GET", bucketName: this.bucket, objectName: key }, "", [200]);
     } catch (err) {
       const code = (err as { code?: string }).code;
       if (code === "NotFound" || code === "NoSuchKey") return null;
       throw err;
     }
-    // Pinned to the version just read, so the headers always describe the bytes served.
-    const stream = await getMinioClient().getObject(this.bucket, key, stat.versionId ? { versionId: stat.versionId } : undefined);
+    const header = (name: string) => {
+      const value = response.headers[name];
+      return Array.isArray(value) ? value[0] : value;
+    };
+    const length = Number(header("content-length"));
+    const modified = header("last-modified");
     return {
-      body: ${ReadableStream}.toWeb(stream) as ReadableStream<Uint8Array>,
-      size: stat.size,
-      contentType: String(stat.metaData?.["content-type"] ?? "application/octet-stream"),
-      version: stat.etag,
-      lastModified: stat.lastModified,
+      body: ${ReadableStream}.toWeb(response) as ReadableStream<Uint8Array>,
+      size: Number.isSafeInteger(length) && length >= 0 ? length : null,
+      contentType: header("content-type") || "application/octet-stream",
+      version: String(header("etag") ?? "").replace(/^"|"$/g, ""),
+      lastModified: modified ? new Date(modified) : new Date(),
     };
   }
 
