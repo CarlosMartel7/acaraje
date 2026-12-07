@@ -220,6 +220,19 @@ async function resolveRelations(
   }
 }
 
+/** How many of the other rows sharing a value a rejection names; the rest are counted. */
+const MAX_OTHER_ROWS = 3;
+
+/**
+ * The other rows sharing a value with \`row\`: "3, 4", or "3, 4, 5 and 1,996 more". Bounded, so a
+ * file of many duplicates gets short messages instead of one listing every row per row.
+ */
+function otherRows(rows: number[], row: number): string {
+  const named = rows.slice(0, MAX_OTHER_ROWS + 1).filter((r) => r !== row).slice(0, MAX_OTHER_ROWS);
+  const more = rows.length - 1 - named.length;
+  return more > 0 ? \`\${named.join(", ")} and \${more.toLocaleString("en-US")} more\` : named.join(", ");
+}
+
 async function checkUnique(
   set: string[],
   model: string,
@@ -250,8 +263,7 @@ async function checkUnique(
   for (const { rows, values } of byKey.values()) {
     if (rows.length < 2) continue;
     for (const row of rows) {
-      const others = rows.filter((r) => r !== row).join(", ");
-      addIssue(row, { field, message: \`\${label} "\${shown(values)}" is also in \${rowsWord} \${others} of this file\` });
+      addIssue(row, { field, message: \`\${label} "\${shown(values)}" is also in \${rowsWord} \${otherRows(rows, row)} of this file\` });
     }
   }
 
