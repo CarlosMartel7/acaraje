@@ -35,7 +35,9 @@ export type ToastOutcome = ToastMessage | { kind: ToastKind; title: string; desc
 export type TrackMessages<T> = {
   loading: string;
   success: ToastOutcome | ((result: T) => ToastOutcome);
-  error: ToastMessage | ((error: unknown) => ToastMessage);
+  // null: the screen shows the error where the user acts on it, so no Error toast; a Loading toast
+  // already showing just closes.
+  error: ToastMessage | ((error: unknown) => ToastMessage) | null;
 };
 
 export const TOAST_LIMIT = 3;
@@ -171,7 +173,11 @@ export const notify = {
       return result;
     } catch (err) {
       clearTimeout(delay);
-      settle(id, shown(typeof messages.error === "function" ? messages.error(err) : messages.error, "error"));
+      if (messages.error === null) {
+        if (id !== undefined) notify.close(id);
+      } else {
+        settle(id, shown(typeof messages.error === "function" ? messages.error(err) : messages.error, "error"));
+      }
       throw err;
     }
   },
