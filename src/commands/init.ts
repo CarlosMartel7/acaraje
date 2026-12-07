@@ -349,7 +349,7 @@ const C = async (opts: InitOptions = {}) => {
   // Better Auth: check the design against the schema, then the database, then create the first
   // administrator, and only then generate the panel. Nothing creates or migrates a table.
   const resolved = checkBetterAuthOrExit(design.AUTH.config, schema, database);
-  prepareBetterAuthOrExit({ resolved, orm, api, storage }, resolvedSchemaPath);
+  prepareBetterAuthOrExit({ resolved, orm, api, storage: { provider: storage, docker } }, resolvedSchemaPath);
   const admin = await createFirstAdminOrExit(design.AUTH.config);
 
   // The mapped authentication models stay out of the generic panel. The validation above already

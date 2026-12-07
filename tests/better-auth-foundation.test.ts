@@ -39,7 +39,7 @@ function resolve(orm: "prisma" | "pure-sql", overrides: Record<string, unknown> 
 
 function foundation(orm: "prisma" | "pure-sql", overrides: Record<string, unknown> = {}, files: Record<string, string> = {}) {
   const dir = tmp(files);
-  writeBetterAuthFoundation({ resolved: resolve(orm, overrides), orm, api: "rest", storage: "minio" }, dir);
+  writeBetterAuthFoundation({ resolved: resolve(orm, overrides), orm, api: "rest", storage: { provider: "minio", docker: false } }, dir);
   return dir;
 }
 
