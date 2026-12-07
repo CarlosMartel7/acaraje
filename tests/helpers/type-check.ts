@@ -11,7 +11,8 @@ const STUBS_DIR = ".acaraje-type-check";
 /**
  * Type-checks the schema-dependent code `acaraje init` and `acaraje update-schema` generate in a
  * panel (`dir`): the CRUD routes (REST) or crud router and handlers (tRPC), the seed endpoints and
- * the lib/seeder code they use, lib/crud, lib/export, lib/import, the export and import routes and lib/parsed-schema.ts. Compiled with the repository's own `tsc` in strict mode against the real
+ * the lib/seeder code they use, lib/crud, lib/export, lib/import, the export and import routes, lib/parsed-schema.ts
+ * and, when present, lib/parsed-triggers.ts and scripts/acaraje-triggers.ts. Compiled with the repository's own `tsc` in strict mode against the real
  * Kysely, zod and fflate types; only what the CLI repository doesn't install — Next.js, tRPC and the
  * database clients — is stubbed, by its public shape. Returns "" when the compiler exits cleanly,
  * its diagnostics (or a note about the exit code) when it fails, and throws when it can't start.
@@ -127,6 +128,10 @@ export declare function internalError(err: unknown, fallback: string): never;
         // lib/seeder and lib/model-store.
         "../app/api/seed/**/*.ts",
         "../server/trpc/routers/seed.ts",
+        // Trigger inspection, when the panel has it: the catalog state the panel reads and the
+        // script the CLI runs through the panel's database client.
+        "../lib/parsed-triggers.ts",
+        "../scripts/acaraje-triggers.ts",
       ],
     }),
   );

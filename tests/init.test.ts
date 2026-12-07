@@ -4,6 +4,7 @@ import path from "path";
 
 import { writeLog } from "./logger";
 import { AUTH_SCRIPT_RESULT_MARKER } from "../templates/scripts/acaraje-auth";
+import { readParsedTriggers } from "../src/triggers/parsed-triggers";
 import { PRISMA_STANDARD } from "./helpers/better-auth-fixtures";
 import { installFakePrismaCli } from "./helpers/generated-project";
 
@@ -596,7 +597,11 @@ describe("design-driven installation that cannot proceed", () => {
           "scripts/acaraje-auth.ts check",
           "scripts/acaraje-auth.ts create-admin",
           "generate --schema prisma/schema.prisma",
+          // Read-only: lists the installed triggers for lib/parsed-triggers.ts.
+          "scripts/acaraje-triggers.ts inspect",
         ]);
+        // The stubbed script printed no catalog, so the panel says why its triggers are unavailable.
+        expect(readParsedTriggers(outDir)).toEqual({ status: "unavailable", reason: expect.stringContaining("scripts/acaraje-triggers.ts inspect exited") });
         const { outro } = require("@clack/prompts") as { outro: jest.Mock };
         expect(outro).toHaveBeenCalledWith(expect.stringContaining("sign in at /login as root@example.com"));
       } finally {
