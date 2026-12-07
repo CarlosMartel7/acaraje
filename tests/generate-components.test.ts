@@ -11,6 +11,9 @@ const COMPONENT_PATHS = [
   "topbar.tsx",
 
   "providers/query-provider.tsx",
+  "routes/crud/[model]/[[api-calls]].tsx",
+  "routes/crud/[model]/duplicate-modal.tsx",
+  "routes/crud/[model]/index.tsx",
   "routes/dashboard/[[api-calls]].tsx",
   "routes/dashboard/index.tsx",
   "routes/dashboard/models.tsx",
@@ -48,6 +51,7 @@ const COMPONENT_PATHS = [
   "ui/sonner.tsx",
   "ui/table.tsx",
   "ui/tabs.tsx",
+  "ui/tooltip.tsx",
 ];
 
 function componentPath(outDir: string, relative: string) {
@@ -161,6 +165,24 @@ test("ui components import their real dependencies (radix, cva, cn)", () => {
   expect(files["ui/button.tsx"]).toMatch(/from "@radix-ui\/react-slot"/);
   expect(files["ui/button.tsx"]).toMatch(/from "class-variance-authority"/);
   expect(files["ui/tabs.tsx"]).toMatch(/from "@radix-ui\/react-tabs"/);
+  expect(files["ui/tooltip.tsx"]).toMatch(/from "@radix-ui\/react-tooltip"/);
+  expect(files["ui/tooltip.tsx"]).toMatch(/^"use client";\nimport /);
+});
+
+test("the record table wires duplication: the shared policy, the duplicate hook, the Tooltip and the Edit before modal", () => {
+  const calls = files["routes/crud/[model]/[[api-calls]].tsx"];
+  expect(calls).toMatch(/useCrudDuplicate[^;]*from "@\/query\/hooks\/use-crud"/);
+  expect(calls).toMatch(/planDuplication[^;]*from "@\/lib\/crud\/duplication"/);
+
+  const table = files["routes/crud/[model]/index.tsx"];
+  expect(table).toMatch(/directDuplicationIssues[^;]*from "@\/lib\/crud\/duplication"/);
+  expect(table).toMatch(/from "@\/components\/ui\/tooltip"/);
+  expect(table).toMatch(/import DuplicateModal from "\.\/duplicate-modal"/);
+  expect(table).toContain("Edit before");
+
+  const modal = files["routes/crud/[model]/duplicate-modal.tsx"];
+  expect(modal).toMatch(/^"use client";\nimport /);
+  expect(modal).toMatch(/buildDuplicatePrefill[^;]*from "@\/lib\/crud\/duplication"/);
 });
 
 test("query-provider.tsx wires up TanStack Query's client provider", () => {

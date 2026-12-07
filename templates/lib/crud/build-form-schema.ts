@@ -2,13 +2,15 @@ import { code, imp } from "ts-poet";
 
 const z = imp("z@zod")
 const getEnumValues = imp("getEnumValues@@/lib/enum-values")
+const isGeneratedField = imp("isGeneratedField@@/lib/crud/duplication")
 
 export const writeBuildFormSchema = () => code`
 /** Same eligibility rules DynamicForm has always used: skip list back-relations, auto ids,
- *  timestamps, and relation fields with no FK column to write through. */
+ *  timestamps, and relation fields with no FK column to write through. A key is "auto" when it
+ *  has a default or the database generates it (AUTOINCREMENT, SERIAL, IDENTITY, ...). */
 export function isEditableField(field: Schema.Field): boolean {
   if (field.isList) return false;
-  if (field.isId && field.hasDefault) return false;
+  if (field.isId && (field.hasDefault || ${isGeneratedField}(field))) return false;
   if (["createdAt", "updatedAt"].includes(field.name)) return false;
   if (field.isRelation && (!field.relationFields || field.relationFields.length === 0)) return false;
   return true;

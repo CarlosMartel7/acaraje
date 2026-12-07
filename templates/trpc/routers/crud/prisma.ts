@@ -8,6 +8,8 @@ const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
 const resolveListQuery = imp("resolveListQuery@@/lib/crud/resolve-filters");
 const buildPrismaListArgs = imp("buildPrismaListArgs@@/lib/crud/prisma-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
+const duplicatePrismaRecord = imp("duplicatePrismaRecord@@/lib/crud/prisma-duplication");
+const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -117,6 +119,22 @@ export const handlers: ${CrudHandlers} = {
       return { success: true, deleted: result.count };
     } catch (err) {
       ${internalError}(err, "Failed to delete records");
+    }
+  },
+
+  async duplicate(id, request) {
+    try {
+      return await ${duplicatePrismaRecord}(${prismaClient}, {
+        model: MODEL,
+        delegate: ${JSON.stringify(modelVar)},
+        sourceId: id,
+        request,
+      });
+    } catch (err) {
+      if (err instanceof ${DuplicationError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });
+      // Unexpected: the driver's message can carry hosts, credentials or row values, so it stays in the server log.
+      console.error("Failed to duplicate record", err);
+      throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "Failed to duplicate record" });
     }
   },
 

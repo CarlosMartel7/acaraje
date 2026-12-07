@@ -6,15 +6,25 @@ const useMemo = imp("useMemo@react")
 const useState = imp("useState@react")
 const useCrudDelete = imp("useCrudDelete@@/query/hooks/use-crud")
 const useCrudList = imp("useCrudList@@/query/hooks/use-crud")
+const useCrudDuplicate = imp("useCrudDuplicate@@/query/hooks/use-crud")
+const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
+const planDuplication = imp("planDuplication@@/lib/crud/duplication")
+const recordVersion = imp("recordVersion@@/lib/crud/duplication")
 const emptyFilterGroup = imp("emptyFilterGroup@@/lib/crud/resolve-filters")
 const toFilterGroup = imp("toFilterGroup@@/lib/crud/resolve-filters")
-const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
 const buildExportSchema = imp("buildExportSchema@@/lib/export/columns")
 const findExportSource = imp("findExportSource@@/lib/export/columns")
 const selectExportColumns = imp("selectExportColumns@@/lib/export/columns")
 const ExportColumn = imp("t:ExportColumn@@/lib/export/columns")
 
 export const writeCrudListApiCalls = () => code`
+/** A duplication in progress on one row: the inline confirmation, or the Edit before modal. */
+export interface DuplicationState {
+  row: Crud.RecordRow;
+  copies: string;
+  editing: boolean;
+}
+
 export default function AcarajeCalls_crud() {
   const params = ${useParams}();
   const searchParams = ${useSearchParams}();
@@ -45,10 +55,45 @@ export default function AcarajeCalls_crud() {
     refetch,
   } = ${useCrudList}(model, { page, pageSize: 20, search: debouncedSearch, filters, sortField, sortOrder });
   const deleteMutation = ${useCrudDelete}(model);
+  const duplicateMutation = ${useCrudDuplicate}(model);
+  const { data: schemaData } = ${useSchemas}();
+
+  const modelDef = ${useMemo}(
+    () => schemaData?.models?.find((m) => m.name.toLowerCase() === model.toLowerCase()) ?? null,
+    [schemaData, model],
+  );
+
+  // Null while the schema loads. "unavailable" explains why rows can't be duplicated at all.
+  const duplication = ${useMemo}(() => {
+    if (!schemaData || !modelDef) return null;
+    const plan = ${planDuplication}(schemaData, modelDef.name);
+    const unavailable = plan ? null : "This model can't be duplicated";
+    return { plan, unavailable, fields: modelDef.fields, enums: schemaData.enums };
+  }, [schemaData, modelDef]);
+
+  const [duplicating, setDuplicating] = ${useState}<DuplicationState | null>(null);
+
+  const startDuplicate = (row: Crud.RecordRow) => {
+    duplicateMutation.reset();
+    setDuplicating({ row, copies: "1", editing: false });
+  };
+
+  /** Creates the copies: from the prefill when values is absent (✓), from the edited form otherwise.
+   *  The controls stay disabled while the request runs, so one confirmation sends one batch. */
+  const confirmDuplicate = async (copies: number, values?: Record<string, unknown>) => {
+    if (!duplicating) throw new Error("No duplication in progress");
+    const outcome = await duplicateMutation.mutateAsync({
+      id: String(duplicating.row.id),
+      copies,
+      sourceVersion: ${recordVersion}(duplicating.row),
+      ...(values ? { values } : {}),
+    });
+    setDuplicating(null);
+    return outcome;
+  };
 
   // The table's columns are the model's visible export columns (lib/export/columns.ts), so the
   // columns an export calls "visible" are exactly the ones shown here.
-  const { data: schemaData } = ${useSchemas}();
   const columns: ${ExportColumn}[] = ${useMemo}(() => {
     if (!schemaData) return [];
     const source = ${findExportSource}(${buildExportSchema}(schemaData), model);
@@ -82,6 +127,13 @@ export default function AcarajeCalls_crud() {
     filters,
     sortField,
     sortOrder,
+    duplication,
+    duplicating,
+    setDuplicating,
+    startDuplicate,
+    confirmDuplicate,
+    duplicateLoading: duplicateMutation.isPending,
+    duplicateError: duplicateMutation.error ? (duplicateMutation.error as Error).message : null,
   };
 }
 `.toString({ prefix: '"use client";' });
