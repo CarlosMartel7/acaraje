@@ -20,6 +20,7 @@ import writeCrudListApiCalls from '../../templates/components/routes/crud/[model
 import writeCrudListContent from '../../templates/components/routes/crud/[model]/index'
 import writeDeleteModal from '../../templates/components/routes/crud/[model]/delete-modal'
 import writeExportDialog from '../../templates/components/routes/crud/[model]/export-dialog'
+import writeImportDialog from '../../templates/components/routes/crud/[model]/import-dialog'
 import writeFilterBar from '../../templates/components/routes/crud/[model]/filter-bar'
 import writeCrudNewApiCalls from '../../templates/components/routes/crud/[model]/new/[[api-calls]]'
 import writeCrudNewContent from '../../templates/components/routes/crud/[model]/new/index'
@@ -86,6 +87,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/index.tsx': writeCrudListContent,
   'routes/crud/[model]/delete-modal.tsx': writeDeleteModal,
   'routes/crud/[model]/export-dialog.tsx': writeExportDialog,
+  'routes/crud/[model]/import-dialog.tsx': writeImportDialog,
   'routes/crud/[model]/filter-bar.tsx': writeFilterBar,
   'routes/crud/[model]/new/[[api-calls]].tsx': writeCrudNewApiCalls,
   'routes/crud/[model]/new/index.tsx': writeCrudNewContent,

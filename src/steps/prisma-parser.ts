@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { isPrismaImportLedger } from "../shared/import-ledger";
 
 /** Built-in Prisma scalar types (field type is not another model/enum). */
 const PRISMA_SCALAR_TYPES = new Set([
@@ -134,6 +135,18 @@ function extractPrismaBlock(content: string, keyword: "model" | "enum"): { name:
   return results;
 }
 
+function blockMapName(lines: string[]): string | undefined {
+  return lines.join("\n").match(/@@map\("([^"]+)"\)/)?.[1];
+}
+
+/** The field names a model block declares (every line that isn't blank, a comment or a block attribute). */
+function blockFieldNames(lines: string[]): string[] {
+  return lines
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("//") && !line.startsWith("@@"))
+    .map((line) => line.split(/\s+/)[0]);
+}
+
 function inferRelations(models: PrismaSchema.PrismaModel[]): PrismaSchema.PrismaRelation[] {
   const relations: PrismaSchema.PrismaRelation[] = [];
   const modelNames = new Set(models.map((m) => m.name));
@@ -188,7 +201,11 @@ export function prismaParser(schemaPath?: string): PrismaSchema.ParsedSchema {
 
   const rawContent = fs.readFileSync(filePath, "utf-8");
 
-  const modelBlocks = extractPrismaBlock(rawContent, "model");
+  // The Data Import ledger model is the panel's own bookkeeping, never a table it manages. A
+  // project model that only shares its name is kept (see importLedgerCollision).
+  const modelBlocks = extractPrismaBlock(rawContent, "model").filter(
+    (b) => !isPrismaImportLedger({ name: b.name, mapName: blockMapName(b.lines), fieldNames: blockFieldNames(b.lines) }),
+  );
   const enumBlocks = extractPrismaBlock(rawContent, "enum");
 
   const modelNames = new Set(modelBlocks.map((b) => b.name));
@@ -196,12 +213,12 @@ export function prismaParser(schemaPath?: string): PrismaSchema.ParsedSchema {
 
   // Parse models
   const models: PrismaSchema.PrismaModel[] = modelBlocks.map(({ name, lines }) => {
-    const mapMatch = lines.join("\n").match(/@@map\("([^"]+)"\)/);
+    const mapName = blockMapName(lines);
     const indexMatches = [...lines.join("\n").matchAll(/@@\w+\([^)]*\)/g)].map((m) => m[0]);
     return {
       name,
       fields: parseFields(lines, modelNames, enumNames),
-      mapName: mapMatch?.[1],
+      mapName,
       indexes: indexMatches,
     };
   });

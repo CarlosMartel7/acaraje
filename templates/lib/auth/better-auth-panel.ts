@@ -40,6 +40,8 @@ import { auth } from "./better-auth";
 /** The signed-in user as the panel uses it. */
 export interface PanelSession {
   userId: string;
+  /** Better Auth's id for this sign-in: a new one each time the user signs in. */
+  sessionId: string;
   /** What the topbar shows: the identifier the user signs in with. */
   username: string;
   /** Whether the user's access field holds an allowed value right now (read on every request). */
@@ -59,7 +61,12 @@ export function displayName(user: AuthUser): string {
 export async function getSessionFromHeaders(requestHeaders: Headers): Promise<PanelSession | null> {
   const result = await auth.api.getSession({ headers: requestHeaders });
   if (!result) return null;
-  return { userId: String(result.user.id), username: displayName(result.user), hasAccess: hasPanelAccess(result.user) };
+  return {
+    userId: String(result.user.id),
+    sessionId: String(result.session.id),
+    username: displayName(result.user),
+    hasAccess: hasPanelAccess(result.user),
+  };
 }
 
 /** Server Components / Route Handlers: the current request's session. */

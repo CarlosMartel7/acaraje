@@ -25,6 +25,7 @@ import {
   SchemaSourceAnswers,
 } from "../shared/schema-prompts";
 import { ApiLayer, writeAcarajeConfig } from "../shared/api-layer";
+import { importLedgerCollision } from "../shared/import-ledger";
 import { ResolvedBetterAuth, validateBetterAuth } from "../auth/validate";
 import { withoutAuthModels } from "../auth/panel-schema";
 import { AuthScriptResult, FoundationOptions, runAuthScript, writeBetterAuthFoundation } from "../auth/foundation";
@@ -305,6 +306,8 @@ const C = async (opts: InitOptions = {}) => {
   const schema = orm === "prisma"
     ? prismaParser(resolvedSchemaPath)
     : sqlParser(resolvedSchemaPath, SQL_DB_TYPES[prov!]);
+  const ledgerCollision = importLedgerCollision(schema.models, orm);
+  if (ledgerCollision) p.log.warn(`Data Import will be off in the panel. ${ledgerCollision}.`);
 
   if (!isBetterAuth(design)) {
     generatePanel({ name, schema, orm, api, storage });

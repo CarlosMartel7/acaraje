@@ -30,11 +30,26 @@ import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
 import writeEnumValues from '../../templates/lib/enum-values'
+import writeImportMetadata from '../../templates/lib/import/metadata'
+import writeImportSchema from '../../templates/lib/import/import-schema'
+import writeImportLedger from '../../templates/lib/import/ledger'
+import writeImportParse from '../../templates/lib/import/parse'
+import writeImportMapping from '../../templates/lib/import/mapping'
+import writeImportUpload from '../../templates/lib/import/upload'
+import writeImportValues from '../../templates/lib/import/values'
+import writeImportValidate from '../../templates/lib/import/validate'
+import writeImportStore from '../../templates/lib/import/store'
+import writeImportCommit from '../../templates/lib/import/commit'
+import writeImportClient from '../../templates/lib/import/client'
+import writeImportPreviewRoute from '../../templates/api/import/[model]/preview/route'
+import writeImportCommitRoute from '../../templates/api/import/[model]/commit/route'
+import writeImportInfoRoute from '../../templates/api/import/[model]/route'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
 import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
 import writeKyselyCrudHandlers from '../../templates/trpc/routers/crud/sql'
 import { ApiLayer } from '../shared/api-layer'
+import { importLedgerCollision } from '../shared/import-ledger'
 
 // The project's database client singleton: lib/prisma.ts, or lib/db.ts built for the SQL provider.
 // Better Auth panels also need it before the rest of the panel exists, to check the database.
@@ -123,6 +138,8 @@ export function generateCRUD(
     writeExportRoute(orm, schema.datasource?.provider ?? "postgresql").toString(),
   )
 
+  generateImport(schema, orm, baseDir)
+
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)
     return
@@ -146,6 +163,40 @@ export function generateCRUD(
     fs.writeFileSync(path.join(idDir, "route.ts"), idCode.toString())
     fs.writeFileSync(path.join(optionsDir, "route.ts"), optionsCode.toString())
   }
+}
+
+// Data Import's server code. Under lib/import/: the per-model import metadata (derived from
+// lib/parsed-schema.ts like lib/crud/filter-schema.ts), file parsing within the configured limits,
+// column mapping, the bounded upload reader, value reading, row validation and confirmation, and,
+// for the client the project uses, the store that reads and creates records and the ledger that
+// commits each confirmed import exactly once. Its routes are plain HTTP in both API layers (a file upload isn't a tRPC call), one
+// per action serving every model, so update-schema never adds or removes them per model.
+function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir: string) {
+  const importDir = path.join(baseDir, "lib", "import")
+  fs.mkdirSync(importDir, { recursive: true })
+  fs.writeFileSync(path.join(importDir, "metadata.ts"), writeImportMetadata().toString())
+  const client = orm === "prisma" ? "prisma" : "pure-sql"
+  fs.writeFileSync(path.join(importDir, "import-schema.ts"), writeImportSchema(importLedgerCollision(schema.models, client)).toString())
+  fs.writeFileSync(path.join(importDir, "parse.ts"), writeImportParse().toString())
+  fs.writeFileSync(path.join(importDir, "mapping.ts"), writeImportMapping().toString())
+  fs.writeFileSync(path.join(importDir, "upload.ts"), writeImportUpload().toString())
+  fs.writeFileSync(path.join(importDir, "values.ts"), writeImportValues().toString())
+  fs.writeFileSync(path.join(importDir, "validate.ts"), writeImportValidate().toString())
+  fs.writeFileSync(path.join(importDir, "commit.ts"), writeImportCommit().toString())
+  fs.writeFileSync(path.join(importDir, "client.ts"), writeImportClient().toString())
+  const provider = schema.datasource?.provider ?? "unknown"
+  fs.writeFileSync(path.join(importDir, "store.ts"), writeImportStore(client, provider).toString())
+  fs.writeFileSync(
+    path.join(importDir, "ledger.ts"),
+    writeImportLedger(client, provider).toString(),
+  )
+
+  const routesDir = path.join(baseDir, "app", "api", "import", "[model]")
+  fs.mkdirSync(path.join(routesDir, "preview"), { recursive: true })
+  fs.writeFileSync(path.join(routesDir, "route.ts"), writeImportInfoRoute().toString())
+  fs.writeFileSync(path.join(routesDir, "preview", "route.ts"), writeImportPreviewRoute().toString())
+  fs.mkdirSync(path.join(routesDir, "commit"), { recursive: true })
+  fs.writeFileSync(path.join(routesDir, "commit", "route.ts"), writeImportCommitRoute().toString())
 }
 
 // One crud router (server/trpc/routers/crud/index.ts) dispatching on input.model to per-model
