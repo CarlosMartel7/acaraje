@@ -57,6 +57,8 @@ export interface DuplicationColumn {
   omitReason?: DuplicationOmitReason;
   /** A value is required and nothing (default, generator) supplies one when it is omitted. */
   needsValue: boolean;
+  /** The column accepts NULL. */
+  nullable: boolean;
   /** No two records may share a value: a single primary key or an individually unique column. */
   unique: boolean;
   /** Set for a foreign-key column: the model and column it references (when known) and whether
@@ -218,6 +220,7 @@ export function planDuplication(schema: DuplicationSchemaLike, modelName: string
       copy: omitReason === undefined,
       ...(omitReason ? { omitReason } : {}),
       needsValue: field.isRequired && !field.hasDefault && !generated,
+      nullable: !field.isRequired,
       unique: unique || (field.isId && !compositeKeyColumns.has(field.name)),
       ...(target !== undefined || isSqlForeignKey(field) ? { reference: { ...(target ?? {}), exclusive: unique } } : {}),
     });
@@ -239,38 +242,61 @@ export function parseCopies(raw: unknown): { ok: true; value: number } | { ok: f
   return { ok: true, value };
 }
 
-function isEmpty(value: unknown): boolean {
-  return value === undefined || value === null || value === "";
+/** No value at all. An empty string is a value: the database stores it, and it can collide in a
+ *  unique constraint, while NULLs never do. */
+function isAbsent(value: unknown): boolean {
+  return value === undefined || value === null;
 }
 
 function sameValue(a: unknown, b: unknown): boolean {
-  if (isEmpty(a) || isEmpty(b)) return false;
+  if (isAbsent(a) || isAbsent(b)) return false;
   const text = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
   return text(a) === text(b);
 }
 
 /**
  * The values a copy starts from, keyed like the create form: the source's value for every copied
- * column it has a value for. Direct duplication sends exactly this; Edit before opens the create
- * form with it. Omitted columns are left to the create flow (defaults, generators) or the user.
+ * column, including an explicit NULL or empty string, so the database doesn't replace it with the
+ * column's default. Direct duplication sends exactly this; Edit before opens the create form with
+ * it. Omitted columns are left to the create flow (defaults, generators) or the user.
  */
 export function buildDuplicatePrefill(plan: DuplicationPlan, source: Record<string, unknown>): Record<string, unknown> {
   const values: Record<string, unknown> = {};
   for (const column of plan.columns) {
-    if (column.copy && !isEmpty(source[column.key])) values[column.key] = source[column.key];
+    if (column.copy && source[column.key] !== undefined) values[column.key] = source[column.key];
   }
   return values;
 }
 
-/** Keeps only the columns a copy can write, so a request can't reach anything else. */
+/** Keeps only the columns a copy can write, so a request can't reach anything else. Explicit NULL
+ *  and empty strings are kept: they are values to store, not a request for the default. */
 export function pickDuplicateColumns(plan: DuplicationPlan, values: Record<string, unknown>): Record<string, unknown> {
   const picked: Record<string, unknown> = {};
   for (const column of plan.columns) {
-    if (Object.prototype.hasOwnProperty.call(values, column.key) && !isEmpty(values[column.key])) {
+    if (Object.prototype.hasOwnProperty.call(values, column.key) && values[column.key] !== undefined) {
       picked[column.key] = values[column.key];
     }
   }
   return picked;
+}
+
+/**
+ * Edit before's submitted values, with the blanks made explicit. The create form leaves a blank
+ * optional field out, so the database fills in its default; in a copy a blank ordinary field
+ * means empty. Each copied nullable column the form left out gets the source's empty string if
+ * that is what the source holds, and NULL otherwise.
+ */
+export function withExplicitBlanks(
+  plan: DuplicationPlan,
+  values: Record<string, unknown>,
+  source: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = { ...values };
+  for (const column of plan.columns) {
+    if (!column.copy || !column.nullable || out[column.key] !== undefined) continue;
+    out[column.key] = source[column.key] === "" ? "" : null;
+  }
+  return out;
 }
 
 /**
@@ -309,7 +335,7 @@ export function duplicationIssues(
   const issues: DuplicationIssue[] = [];
 
   for (const column of plan.columns) {
-    if (!column.needsValue || !isEmpty(values[column.key])) continue;
+    if (!column.needsValue || !isAbsent(values[column.key])) continue;
     issues.push({
       kind: "missing",
       columns: [column.key],
@@ -329,7 +355,7 @@ export function duplicationIssues(
 
   if (copies > 1) {
     for (const column of plan.columns) {
-      if (!column.unique || isEmpty(values[column.key])) continue;
+      if (!column.unique || isAbsent(values[column.key])) continue;
       issues.push({
         kind: "repeat",
         columns: [column.key],
@@ -337,7 +363,7 @@ export function duplicationIssues(
       });
     }
     for (const group of plan.compositeUniques) {
-      if (group.some((key) => isEmpty(values[key]))) continue;
+      if (group.some((key) => isAbsent(values[key]))) continue;
       issues.push({
         kind: "repeat",
         columns: group,

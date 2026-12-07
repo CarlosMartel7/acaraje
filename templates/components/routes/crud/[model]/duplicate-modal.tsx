@@ -16,6 +16,7 @@ const MIN_COPIES = imp("MIN_COPIES@@/lib/crud/duplication")
 const buildDuplicatePrefill = imp("buildDuplicatePrefill@@/lib/crud/duplication")
 const duplicationIssues = imp("duplicationIssues@@/lib/crud/duplication")
 const parseCopies = imp("parseCopies@@/lib/crud/duplication")
+const withExplicitBlanks = imp("withExplicitBlanks@@/lib/crud/duplication")
 
 // "Edit before": the model's create form, prefilled from the source with the shared duplication
 // rules, whose submitted values apply to every copy of the batch.
@@ -55,7 +56,9 @@ export default function DuplicateModal({
   // constraint repeating the source, and unique values several copies would share.
   const validateValues = (values: Record<string, unknown>): ${FormIssue}[] => {
     if (!copies.ok) return [{ message: copies.error, columns: [] }];
-    return ${duplicationIssues}(plan, values, copies.value, source).filter((issue) => issue.kind !== "missing");
+    return ${duplicationIssues}(plan, ${withExplicitBlanks}(plan, values, source), copies.value, source).filter(
+      (issue) => issue.kind !== "missing",
+    );
   };
 
   const count = copies.ok ? copies.value : 0;
@@ -90,7 +93,8 @@ export default function DuplicateModal({
           submitLabel={count === 1 ? "Create 1 copy" : count > 1 ? \`Create \${count} copies\` : "Create copies"}
           validateValues={validateValues}
           onSubmit={async (values) => {
-            if (copies.ok) await onSubmit(values, copies.value);
+            // A blank ordinary field means empty in a copy, not the column's default.
+            if (copies.ok) await onSubmit(${withExplicitBlanks}(plan, values, source), copies.value);
           }}
           onCancel={onCancel}
           extra={

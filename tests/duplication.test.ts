@@ -102,6 +102,7 @@ describe("planDuplication on the sample schemas", () => {
       key: "seller_id",
       copy: true,
       needsValue: true,
+      nullable: false,
       unique: false,
       reference: { target: "user", targetColumn: "id", exclusive: false },
     });
@@ -289,19 +290,22 @@ describe("prefill", () => {
     });
   });
 
-  test("leaves empty source values to the create flow", () => {
+  test("copies an explicit NULL as it is, and leaves absent values to the create flow", () => {
     const review = duplication.planDuplication(prismaSample, "Review");
     expect(duplication.buildDuplicatePrefill(review, { id: "r1", productId: "p1", authorId: "u1", rating: 5, comment: null })).toEqual({
       productId: "p1",
       authorId: "u1",
       rating: 5,
+      comment: null,
     });
+    expect(duplication.buildDuplicatePrefill(review, { id: "r1", productId: "p1", authorId: "u1", rating: 5 })).not.toHaveProperty("comment");
   });
 
   test("a request can only write the plan's columns", () => {
     expect(duplication.pickDuplicateColumns(product, { name: "Desk", createdAt: "x", bogus: 1, stock: "" })).toEqual({
       name: "Desk",
       createdAt: "x",
+      stock: "",
     });
     // createdAt is a column (generated), so an edited value is applied like in the create form.
   });
