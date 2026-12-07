@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 
-import { writeDockerCompose } from "../templates/config/docker-compose.yml";
+import { VERCEL_BLOB_EMULATOR_IMAGE, writeDockerCompose } from "../templates/config/docker-compose.yml";
 import { writeEnvFile } from "../templates/config/.env";
 
 // The README's Vercel Blob setup must match what a generated panel actually gets, so following it
@@ -19,9 +19,8 @@ test("the documented emulator .env lines are the ones the panel is generated wit
 });
 
 test("the documented docker run uses the image, port and volume of the generated compose service", () => {
-  const image = compose.match(/image: (ghcr\.io\/payloadcms\/vercel-blob-emulator:[\w.]+)@sha256:/)?.[1];
-  expect(image).toBeDefined();
-  expect(readme).toContain(`-v vercel_blob_data:/data ${image}`);
+  expect(compose).toContain(`image: ${VERCEL_BLOB_EMULATOR_IMAGE}\n`);
+  expect(readme).toContain(`-v vercel_blob_data:/data \\\n  ${VERCEL_BLOB_EMULATOR_IMAGE}\n`);
   expect(compose).toContain('"127.0.0.1:3100:3000"');
   expect(readme).toContain("-p 127.0.0.1:3100:3000 -e EMULATOR_BASE_URL=http://localhost:3100");
   expect(compose).toContain("vercel_blob_data:/data");

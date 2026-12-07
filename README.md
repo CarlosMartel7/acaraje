@@ -529,7 +529,8 @@ yourself and add the `VERCEL_BLOB_API_URL` line above:
 
 ```bash
 docker run -d -p 127.0.0.1:3100:3000 -e EMULATOR_BASE_URL=http://localhost:3100 \
-  -v vercel_blob_data:/data ghcr.io/payloadcms/vercel-blob-emulator:1.0.2
+  -v vercel_blob_data:/data \
+  ghcr.io/payloadcms/vercel-blob-emulator:1.0.2@sha256:d46bfcb8d9023ac02409b5e647c07e95e939a83ac22721ae606cdb135e61342a
 ```
 
 **Switching a generated panel from the emulator to a hosted store** takes only `.env`; no code

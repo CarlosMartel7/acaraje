@@ -67,10 +67,14 @@ const GCS_SERVICE = `  # GCS emulator for local testing. No init container neede
 const VERCEL_BLOB_EMULATOR_PORT = 3100;
 export const VERCEL_BLOB_EMULATOR_API_URL = `http://localhost:${VERCEL_BLOB_EMULATOR_PORT}/api/blob`;
 
+/** The emulator image, pinned by digest so every panel (and this repo's tests) runs the same build. */
+export const VERCEL_BLOB_EMULATOR_IMAGE =
+  "ghcr.io/payloadcms/vercel-blob-emulator:1.0.2@sha256:d46bfcb8d9023ac02409b5e647c07e95e939a83ac22721ae606cdb135e61342a";
+
 const VERCEL_BLOB_SERVICE = `  # Vercel Blob emulator for local development only: no authentication, no access control.
   # Files persist in the vercel_blob_data volume across restarts.
   vercel-blob:
-    image: ghcr.io/payloadcms/vercel-blob-emulator:1.0.2@sha256:d46bfcb8d9023ac02409b5e647c07e95e939a83ac22721ae606cdb135e61342a
+    image: ${VERCEL_BLOB_EMULATOR_IMAGE}
     ports:
       - "127.0.0.1:${VERCEL_BLOB_EMULATOR_PORT}:3000"
     environment:

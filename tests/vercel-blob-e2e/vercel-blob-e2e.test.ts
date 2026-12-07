@@ -20,7 +20,7 @@
  * doesn't enforce, the store's own refusal of a replace that raced, and rejected credentials.
  * Files they create are deleted afterwards.
  *
- * Emulator fidelity gaps these checks account for (ghcr.io/payloadcms/vercel-blob-emulator:1.0.2):
+ * Emulator fidelity gaps these checks account for (VERCEL_BLOB_EMULATOR_IMAGE, the image generated panels pin):
  * it serves private files without credentials, ignores ifMatch (so panels refuse to replace files
  * on it), reports a taken path on a no-overwrite put as an unknown error, and streams downloads
  * without Content-Length.
@@ -32,6 +32,7 @@ import os from "os";
 import path from "path";
 
 import { generateStorage } from "../../src/steps/generate-storage";
+import { VERCEL_BLOB_EMULATOR_IMAGE } from "../../templates/config/docker-compose.yml";
 import { BlobAccess } from "../../src/shared/storage";
 import { loadGeneratedModule } from "../helpers/generated-module";
 
@@ -363,7 +364,7 @@ const COMBINATIONS: [Orm, Api, BlobAccess][] = [
       // Pointing VERCEL_BLOB_API_URL at another store, and restarting, is all a switch takes.
       const other = await freePort();
       const otherName = `${project}-other`;
-      run("docker", ["run", "-d", "--name", otherName, "-p", `127.0.0.1:${other}:3000`, "-e", `EMULATOR_BASE_URL=http://localhost:${other}`, "ghcr.io/payloadcms/vercel-blob-emulator:1.0.2"], dir);
+      run("docker", ["run", "-d", "--name", otherName, "-p", `127.0.0.1:${other}:3000`, "-e", `EMULATOR_BASE_URL=http://localhost:${other}`, VERCEL_BLOB_EMULATOR_IMAGE], dir);
       try {
         await waitFor(`http://localhost:${other}`, "the second emulator");
         await panel.stop();
