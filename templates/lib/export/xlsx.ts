@@ -75,9 +75,12 @@ function xmlText(text: string): string {
   return out;
 }
 
-/** Whether decimal text fits an Excel number exactly: plain notation, at most 15 significant digits. */
+/**
+ * Whether a number's text fits an Excel number exactly: at most 15 significant digits, in plain or
+ * exponent notation. The one rule for JavaScript numbers and decimal text alike.
+ */
 function fitsExcelNumber(text: string): boolean {
-  const match = /^-?(\\d+)(?:\\.(\\d+))?$/.exec(text);
+  const match = /^-?(\\d+)(?:\\.(\\d+))?(?:e[-+]?\\d+)?$/i.exec(text);
   if (!match) return false;
   const digits = (match[1] + (match[2] ?? "")).replace(/^0+/, "").replace(/0+$/, "");
   return digits.length <= EXCEL_DIGITS && Number.isFinite(Number(text));
@@ -111,10 +114,9 @@ function cellFor(column: ${ExportColumn}, value: ${ExportValue}): Cell | null {
   if (typeof value === "object") return { kind: "text", text: ${compactJson}(value.json) };
   if (typeof value === "boolean") return { kind: "boolean", value };
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) return { kind: "text", text: String(value) };
-    // Excel numbers are doubles too, but integers past 2^53 have already lost digits.
-    if (Number.isInteger(value) && !Number.isSafeInteger(value)) return { kind: "text", text: String(value) };
-    return { kind: "number", value: String(value) };
+    // Excel shows 15 significant digits; a number with more would lose some, so it stays text.
+    const text = String(value);
+    return fitsExcelNumber(text) ? { kind: "number", value: text } : { kind: "text", text };
   }
   switch (column.type) {
     case "integer":
