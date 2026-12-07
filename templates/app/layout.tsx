@@ -3,7 +3,7 @@ import { code, imp } from "ts-poet";
 const Metadata = imp("t:Metadata@next")
 const DM_Mono = imp("DM_Mono@next/font/google")
 const Inter = imp("Inter@next/font/google")
-const Toaster = imp("Toaster@@/components/ui/sonner")
+const Toaster = imp("Toaster@@/components/ui/toast")
 const QueryProvider = imp("QueryProvider@@/components/providers/query-provider")
 const cn = imp("cn@@/lib/utils")
 

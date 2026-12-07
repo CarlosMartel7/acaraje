@@ -2,7 +2,8 @@ import { code, imp } from "ts-poet";
 
 const useEffect = imp("useEffect@react")
 const useState = imp("useState@react")
-const toast = imp("toast@sonner")
+const notify = imp("notify@@/lib/notify")
+const errorMessage = imp("errorMessage@@/lib/notify")
 const useDeleteDriveSelection = imp("useDeleteDriveSelection@@/query/hooks/use-drive")
 const useDriveContents = imp("useDriveContents@@/query/hooks/use-drive")
 
@@ -30,10 +31,10 @@ export default function AcarajeCalls_drive_view() {
     if (selectedItems.folders.length === 0 && selectedItems.files.length === 0) return;
     try {
       await deleteSelection.mutateAsync({ folders: selectedItems.folders, files: selectedItems.files });
-      ${toast}.success(\`Deleted \${selectedItems.folders.length + selectedItems.files.length} item(s)\`);
+      ${notify}.success(\`Deleted \${selectedItems.folders.length + selectedItems.files.length} item(s)\`);
       setSelectedItems({ folders: [], files: [] });
     } catch (err) {
-      ${toast}.error(err instanceof Error ? err.message : "Failed to delete");
+      ${notify}.error(${errorMessage}(err, "Failed to delete"));
     }
   };
 

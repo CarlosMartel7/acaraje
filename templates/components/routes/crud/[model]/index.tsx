@@ -17,7 +17,7 @@ const Loader2 = imp("Loader2@lucide-react")
 const RefreshCw = imp("RefreshCw@lucide-react")
 const Copy = imp("Copy@lucide-react")
 const Download = imp("Download@lucide-react")
-const toast = imp("toast@sonner")
+const notify = imp("notify@@/lib/notify")
 const ColumnDef = imp("t:ColumnDef@@tanstack/react-table")
 const RowSelectionState = imp("t:RowSelectionState@@tanstack/react-table")
 const flexRender = imp("flexRender@@tanstack/react-table")
@@ -203,8 +203,8 @@ export default function CrudListContent() {
               const text = serializeForClipboard(row.original[col.key]);
               void navigator.clipboard
                 .writeText(text)
-                .then(() => ${toast}.success("Copied"))
-                .catch(() => ${toast}.error("Could not copy"));
+                .then(() => ${notify}.success("Copied"))
+                .catch(() => ${notify}.error("Could not copy"));
             }}
           >
             <${Copy} className="w-3 h-3" />

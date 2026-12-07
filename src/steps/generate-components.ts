@@ -4,6 +4,7 @@ import { sanitizeProjectName } from './generate-folders'
 import { ApiLayer } from '../shared/api-layer'
 
 import writeUtils from '../../templates/lib/utils'
+import writeNotify from '../../templates/lib/notify'
 import writeAcarajeRoutes from '../../templates/lib/acaraje-routes'
 
 import writeConnectionBadgeComponent from '../../templates/components/connection-badge'
@@ -68,9 +69,9 @@ import writeCheckboxComponent from '../../templates/components/ui/checkbox'
 import writeInputComponent from '../../templates/components/ui/input'
 import writeSelectComponent from '../../templates/components/ui/select'
 import writeSkeletonComponent from '../../templates/components/ui/skeleton'
-import writeSonnerComponent from '../../templates/components/ui/sonner'
 import writeTableComponent from '../../templates/components/ui/table'
 import writeTabsComponent from '../../templates/components/ui/tabs'
+import writeToastComponent from '../../templates/components/ui/toast'
 
 // Relative output path (under components/) -> the write function producing that file's content.
 // Mirrors templates/components/ 1:1, dropping the "templates/" prefix.
@@ -135,9 +136,9 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'ui/input.tsx': writeInputComponent,
   'ui/select.tsx': writeSelectComponent,
   'ui/skeleton.tsx': writeSkeletonComponent,
-  'ui/sonner.tsx': writeSonnerComponent,
   'ui/table.tsx': writeTableComponent,
   'ui/tabs.tsx': writeTabsComponent,
+  'ui/toast.tsx': writeToastComponent,
 }
 
 // Same output path and export name (QueryProvider) in both flavors, so app/layout.tsx is shared.
@@ -174,6 +175,8 @@ export function generateComponents(
   const libDir = path.join(baseDir, "lib")
   fs.mkdirSync(libDir, { recursive: true })
   fs.writeFileSync(path.join(libDir, "utils.ts"), writeUtils().toString())
+  // The notification API components/ui/toast.tsx renders and every action flow reports through.
+  fs.writeFileSync(path.join(libDir, "notify.ts"), writeNotify().toString())
   // acarajePath must resolve under the same app/<projectName>/... folder the pages actually get
   // generated under (see generate-front-end.ts) — never hardcoded to "acaraje".
   fs.writeFileSync(path.join(libDir, "acaraje-routes.ts"), writeAcarajeRoutes(sanitizeProjectName(name)).toString())

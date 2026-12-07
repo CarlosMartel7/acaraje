@@ -45,9 +45,9 @@ const COMPONENT_PATHS = [
   "ui/input.tsx",
   "ui/select.tsx",
   "ui/skeleton.tsx",
-  "ui/sonner.tsx",
   "ui/table.tsx",
   "ui/tabs.tsx",
+  "ui/toast.tsx",
 ];
 
 function componentPath(outDir: string, relative: string) {
