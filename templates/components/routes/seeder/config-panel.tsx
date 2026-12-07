@@ -28,6 +28,7 @@ const isValidFieldRule = imp("isValidFieldRule@@/lib/seeder/field-generators")
 const OVERRIDE_TYPE_OPTIONS = imp("OVERRIDE_TYPE_OPTIONS@@/lib/seeder/field-generators")
 const sanitizeFieldRule = imp("sanitizeFieldRule@@/lib/seeder/field-generators")
 const useSaveSeederConfig = imp("useSaveSeederConfig@@/query/hooks/use-seed")
+const notify = imp("notify@@/lib/notify")
 
 export const writeSeederConfigPanelComponent = () => code`
 function GeneratorKindSelect({
@@ -377,11 +378,17 @@ export function SeederConfigPanel({
     });
   };
 
+  // A failure stays inline, next to the rules the user has to fix, so it gets no toast.
   const handleSave = async () => {
     setSaving(true);
     setError(null);
     try {
-      onSaved(await saveConfig.mutateAsync(draft));
+      const saved = await ${notify}.track(saveConfig.mutateAsync(draft), {
+        loading: "Saving generation rules…",
+        success: \`Generation rules saved for \${modelName}\`,
+        error: null,
+      });
+      onSaved(saved);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
