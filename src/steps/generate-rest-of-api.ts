@@ -9,6 +9,7 @@ import writeRelationsRouter from '../../templates/trpc/routers/relations'
 import writeStatsRouter from '../../templates/trpc/routers/stats'
 import writeTriggersRoute from '../../templates/api/triggers/route'
 import writeTriggerDetailRoute from '../../templates/api/triggers/detail/route'
+import writeTriggerProposalRoute from '../../templates/api/triggers/proposal/route'
 import writeTriggersRouter from '../../templates/trpc/routers/triggers'
 
 export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
@@ -36,6 +37,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
     stats: writeStatsRoute,
     triggers: writeTriggersRoute,
     "triggers/detail": writeTriggerDetailRoute,
+    "triggers/proposal": writeTriggerProposalRoute,
   }
 
   for (const [routeName, write] of Object.entries(routeFiles)) {

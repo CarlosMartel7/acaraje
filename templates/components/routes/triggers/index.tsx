@@ -19,10 +19,15 @@ const useTriggers = imp("useTriggers@@/query/hooks/use-triggers")
 const TriggerDetail = imp("TriggerDetail@./detail")
 const OwnershipBadge = imp("OwnershipBadge@./detail")
 const NotAvailable = imp("NotAvailable@./detail")
+const TriggerEditor = imp("TriggerEditor@./editor")
+const TriggerChange = imp("t:TriggerChange@./editor")
+const Button = imp("Button@@/components/ui/button")
+const Plus = imp("Plus@lucide-react")
 
 // The Triggers and Audit Triggers pages: one component, scoped by the page. Lists what the last
 // verified catalog (lib/parsed-triggers.ts) holds, with name search and table and event filters.
-// SQL is fetched only for the selected trigger, by the detail view.
+// SQL is fetched only for the selected trigger, by the detail view. A server in local development
+// also offers creating, editing and removing general triggers (see ./editor).
 export const writeTriggersContent = () => code`
 const ALL = "__all__";
 const EVENTS: Triggers.Event[] = ["INSERT", "UPDATE", "DELETE", "TRUNCATE"];
@@ -141,6 +146,7 @@ export function TriggersContent({ scope }: { scope: Triggers.Scope }) {
   const [table, setTable] = ${useState}(ALL);
   const [event, setEvent] = ${useState}(ALL);
   const [selectedId, setSelectedId] = ${useState}<string | null>(null);
+  const [change, setChange] = ${useState}<${TriggerChange} | null>(null);
   const copy = COPY[scope];
 
   const triggers = data?.status === "verified" ? data.triggers : [];
@@ -157,7 +163,18 @@ export function TriggersContent({ scope }: { scope: Triggers.Scope }) {
 
   return (
     <div className="space-y-5 p-6 animate-in">
-      <${PageHeader} title={copy.title} description={copy.description} />
+      <${PageHeader}
+        title={copy.title}
+        description={copy.description}
+        actions={
+          scope === "general" && data?.status === "verified" && data.changesAllowed ? (
+            <${Button} type="button" size="sm" onClick={() => setChange({ operation: "create" })}>
+              <${Plus} className="h-3.5 w-3.5" />
+              New trigger
+            </${Button}>
+          ) : undefined
+        }
+      />
 
       {isLoading ? (
         <${Card} className="space-y-2 p-4">
@@ -223,7 +240,14 @@ export function TriggersContent({ scope }: { scope: Triggers.Scope }) {
               )}
             </${Card}>
 
-            <${TriggerDetail} id={selectedId} />
+            {change ? (
+              <${TriggerEditor} key={change.operation + (change.operation === "create" ? "" : change.trigger.id)} change={change} dialect={data.dialect} onClose={() => setChange(null)} />
+            ) : (
+              <${TriggerDetail}
+                id={selectedId}
+                onChange={scope === "general" && data.changesAllowed ? setChange : undefined}
+              />
+            )}
           </div>
         </>
       )}

@@ -3,6 +3,8 @@ import { code, imp } from "ts-poet";
 const Card = imp("Card@@/components/ui/card")
 const Skeleton = imp("Skeleton@@/components/ui/skeleton")
 const useTriggerDetail = imp("useTriggerDetail@@/query/hooks/use-triggers")
+const Button = imp("Button@@/components/ui/button")
+const TriggerChange = imp("t:TriggerChange@./editor")
 
 // The selected trigger's detail: its metadata, what the catalog didn't provide, how ownership was
 // established and its SQL, fetched from the protected detail endpoint.
@@ -62,7 +64,8 @@ function Sql({ label, sql }: { label: string; sql: string | null }) {
   );
 }
 
-export function TriggerDetail({ id }: { id: string | null }) {
+/** \`onChange\` is given only where trigger changes may be prepared (a general trigger, local development). */
+export function TriggerDetail({ id, onChange }: { id: string | null; onChange?: (change: ${TriggerChange}) => void }) {
   const { data: trigger, error, isLoading } = ${useTriggerDetail}(id);
 
   if (!id) {
@@ -92,6 +95,17 @@ export function TriggerDetail({ id }: { id: string | null }) {
         <h2 className="font-mono text-sm font-semibold">{trigger.name}</h2>
         <OwnershipBadge ownership={trigger.ownership} />
       </div>
+
+      {onChange && (
+        <div className="flex gap-2">
+          <${Button} type="button" size="sm" variant="outline" onClick={() => onChange({ operation: "edit", trigger })}>
+            Edit
+          </${Button}>
+          <${Button} type="button" size="sm" variant="outline" onClick={() => onChange({ operation: "remove", trigger })}>
+            Remove
+          </${Button}>
+        </div>
+      )}
 
       <div>
         <Field label="Table">{trigger.schema ? trigger.schema + "." + trigger.table : trigger.table}</Field>

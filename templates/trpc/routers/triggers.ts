@@ -7,10 +7,15 @@ const protectedProcedure = imp("protectedProcedure@@/server/trpc/init");
 const TRIGGER_SCOPES = imp("TRIGGER_SCOPES@@/lib/triggers/read");
 const triggerList = imp("triggerList@@/lib/triggers/read");
 const triggerDetail = imp("triggerDetail@@/lib/triggers/read");
+const proposalRequestSchema = imp("proposalRequestSchema@@/lib/triggers/proposal-store");
+const prepareTriggerProposal = imp("prepareTriggerProposal@@/lib/triggers/proposal-store");
 
-// Mirrors templates/api/triggers/route.ts and templates/api/triggers/detail/route.ts — keep them in
-// sync. protectedProcedure checks the session on every call.
+// Mirrors templates/api/triggers/route.ts, templates/api/triggers/detail/route.ts and
+// templates/api/triggers/proposal/route.ts — keep them in sync. protectedProcedure checks the
+// session on every call; propose also refuses outside local development (lib/triggers/proposal-store.ts).
 export const writeTriggersRouter = () => code`
+const ERROR_CODES = { 400: "BAD_REQUEST", 403: "FORBIDDEN", 409: "CONFLICT", 500: "INTERNAL_SERVER_ERROR" } as const;
+
 export const triggersRouter = ${router}({
   list: ${protectedProcedure}
     .input(${z}.object({ scope: ${z}.enum(${TRIGGER_SCOPES}) }))
@@ -23,6 +28,15 @@ export const triggersRouter = ${router}({
         throw new ${TRPCError}({ code: "NOT_FOUND", message: "No installed trigger has this id in the last verified catalog" });
       }
       return trigger;
+    }),
+  propose: ${protectedProcedure}
+    .input(${proposalRequestSchema})
+    .mutation(({ input }): Triggers.ProposalReview => {
+      const outcome = ${prepareTriggerProposal}(input);
+      if (!outcome.ok) {
+        throw new ${TRPCError}({ code: ERROR_CODES[outcome.status], message: outcome.errors.join(" ") });
+      }
+      return outcome.review;
     }),
 });
 `;
