@@ -188,7 +188,7 @@ describe("generateComponents", () => {
 });
 
 describe("generateStorage / generateSeeder / generateRestOfApi (trpc)", () => {
-  test("storage writes one drive router (upload included) and no REST drive routes", () => {
+  test("storage writes one drive router (upload included) and only the file download route", () => {
     const outDir = tmp("storage-trpc");
     generateStorage({ provider: "gcs" }, "trpc", outDir);
     const drive = read(outDir, "server", "trpc", "routers", "drive.ts");
@@ -196,7 +196,7 @@ describe("generateStorage / generateSeeder / generateRestOfApi (trpc)", () => {
     expect(drive).toContain("z.instanceof(FormData)");
     expect(drive).toContain("uploadDriveFile");
     expect(read(outDir, "lib", "storage", "upload.ts")).toContain("getGcsStorage");
-    expect(exists(outDir, "app", "api", "drive")).toBe(false);
+    expect(fs.readdirSync(path.join(outDir, "app", "api", "drive"))).toEqual(["file"]);
     expect(exists(outDir, "lib", "storage", "index.ts")).toBe(true);
   });
 

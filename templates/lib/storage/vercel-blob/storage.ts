@@ -145,6 +145,41 @@ export class VercelBlobStorage implements Storage.ObjectStorage {
     }
   }
 
+  async openFile(key: string): Promise<Storage.OpenedFile | null> {
+    let meta;
+    try {
+      meta = await blobRequest((abortSignal) => ${head}(key, { abortSignal }));
+    } catch (err) {
+      if (err instanceof ${BlobNotFoundError}) return null;
+      throw err;
+    }
+    // The time limit covers getting the response; the body then streams for as long as it takes.
+    const result = await blobRequest((abortSignal) => ${get}(meta.url, { access: this.access, useCache: false, abortSignal }));
+    if (!result || result.statusCode !== 200 || !result.stream) return null;
+    // The SDK reports size 0 when the response has no Content-Length (the emulator streams
+    // without one), so the size comes from head() when both calls saw the same version.
+    const sameVersion = !result.blob.etag || result.blob.etag === meta.etag;
+    return {
+      body: result.stream,
+      size: sameVersion ? meta.size : result.blob.size || null,
+      contentType: result.blob.contentType || meta.contentType || "application/octet-stream",
+      version: result.blob.etag || meta.etag,
+      lastModified: meta.uploadedAt,
+    };
+  }
+
+  /** A public store's file URL: stable for the file's path, with no credentials in it. Private
+   *  stores have none; their files are served by the panel. */
+  async publicUrl(key: string): Promise<string | null> {
+    if (this.access !== "public") return null;
+    try {
+      return (await blobRequest((abortSignal) => ${head}(key, { abortSignal }))).url;
+    } catch (err) {
+      if (err instanceof ${BlobNotFoundError}) return null;
+      throw err;
+    }
+  }
+
   async writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<Storage.FileVersion> {
     // Hosted Blob enforces both conditions atomically: allowOverwrite: false refuses a taken path,
     // ifMatch refuses another version. The check before the write also catches a changed file on

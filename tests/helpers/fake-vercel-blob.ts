@@ -44,10 +44,10 @@ export function fakeVercelBlob(options: { pageSize?: number; enforceIfMatch?: bo
     },
     async get(blobUrl: string) {
       check("get", blobUrl);
-      const pathname = new URL(blobUrl).pathname.slice(1);
+      const pathname = decodeURIComponent(new URL(blobUrl).pathname.slice(1));
       const blob = objects.get(pathname);
       if (!blob) return null;
-      return { statusCode: 200, stream: new Response(new Uint8Array(blob.body)).body, headers: new Headers(), blob: { url: blobUrl, pathname, contentType: blob.contentType, size: blob.body.length, etag: blob.etag } };
+      return { statusCode: 200, stream: new Response(new Uint8Array(blob.body)).body, headers: new Headers(), blob: { url: blobUrl, pathname, contentType: blob.contentType, size: 0, etag: blob.etag } }; // size 0: no Content-Length, like the emulator
     },
     async del(pathnames: string | string[]) {
       check("del", pathnames);

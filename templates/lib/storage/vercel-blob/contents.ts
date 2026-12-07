@@ -4,6 +4,7 @@ const list = imp("list@@vercel/blob");
 
 export const writeVercelBlobContents = () => code`
 import { blobRequest } from "./storage";
+import { VERCEL_BLOB_ACCESS } from "./config";
 
 export async function listFolderContents(
   prefix: string,
@@ -26,7 +27,15 @@ export async function listFolderContents(
       const name = blob.pathname.split("/").pop() ?? blob.pathname;
       // ".keep" only marks an empty folder as existing; it isn't one of the folder's files.
       if (!name || name === ".keep") continue;
-      files.push({ key: blob.pathname, name, size: blob.size, lastModified: blob.uploadedAt });
+      files.push({
+        key: blob.pathname,
+        name,
+        size: blob.size,
+        lastModified: blob.uploadedAt,
+        // A public file's URL is derived from its path (no random suffix), so it stays the same
+        // when the file is replaced. Private URLs need credentials and are never handed out.
+        ...(VERCEL_BLOB_ACCESS === "public" ? { publicUrl: blob.url } : {}),
+      });
     }
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);

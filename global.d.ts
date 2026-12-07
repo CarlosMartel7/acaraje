@@ -123,6 +123,19 @@ declare namespace Storage {
     name: string;
     size: number;
     lastModified: Date;
+    /** The file's direct URL, which anyone can open, on a public Vercel Blob store; absent on
+     *  private stores, whose files are served by the panel at /api/drive/file. */
+    publicUrl?: string;
+  }
+
+  /** A stored file opened for reading. */
+  interface OpenedFile {
+    body: ReadableStream<Uint8Array>;
+    /** Length in bytes, or null when the store didn't say. */
+    size: number | null;
+    contentType: string;
+    version: string;
+    lastModified: Date;
   }
 
   interface FolderContentsResult {
@@ -148,6 +161,10 @@ declare namespace Storage {
     listFiles(prefix?: string): Promise<StorageFileEntry[]>;
     /** The file's current version, or null when nothing is stored at `key`. */
     statFile(key: string): Promise<FileVersion | null>;
+    /** The file's contents as a stream, or null when nothing is stored at `key`. */
+    openFile(key: string): Promise<OpenedFile | null>;
+    /** The file's direct URL on a public store (no credentials in it), or null on a private one. */
+    publicUrl(key: string): Promise<string | null>;
     /**
      * Writes `key` only if it is still in the state the caller saw: absent (`ifVersion: null`) or
      * at that version. Throws StorageConflictError, carrying what is there now, otherwise.

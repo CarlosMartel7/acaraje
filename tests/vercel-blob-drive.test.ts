@@ -322,3 +322,114 @@ describe("uploads", () => {
     expect((await rest(store).storageConfig()).status).toBe(503);
   });
 });
+
+describe("file delivery", () => {
+  const publicDir = (() => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-blob-drive-public-"));
+    dirs.push(dir);
+    generateStorage({ provider: "vercel-blob", access: "public" }, "trpc", dir);
+    return dir;
+  })();
+
+  const signedIn = { requireAuthResponse: async () => ({ session: { user: "admin" } }) };
+  const signedOut = { requireAuthResponse: async () => ({ error: { status: 401, body: { error: "Unauthorized" } } }) };
+
+  const fileRoute = (dir: string, store: ReturnType<typeof fakeVercelBlob>, auth: { requireAuthResponse: () => Promise<unknown> } = signedIn) => (query: string) => {
+    const url = new URL(`http://panel/api/drive/file?${query}`);
+    return loadGeneratedModule(dir, "app/api/drive/file/route.ts", {
+      "next/server": nextServerStub,
+      "@vercel/blob": store.sdk,
+      "@/lib/auth": auth,
+    }).GET(Object.assign(new Request(url), { nextUrl: url }));
+  };
+  const lib = (dir: string, store: ReturnType<typeof fakeVercelBlob>) => loadGeneratedModule(dir, "lib/storage/index.ts", { "@vercel/blob": store.sdk });
+
+  test("a signed-in admin gets a private file's bytes, displayed inline for a safe type", async () => {
+    const store = fakeVercelBlob();
+    store.seed("docs/notes.txt");
+
+    const response: Response = await fileRoute(restDir, store)("key=docs%2Fnotes.txt");
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("docs/notes.txt");
+    expect(response.headers.get("content-type")).toBe("text/plain");
+    expect(response.headers.get("content-disposition")).toBe(`inline; filename="notes.txt"; filename*=UTF-8''notes.txt`);
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("content-length")).toBe(String("docs/notes.txt".length));
+  });
+
+  test("download=1 sends the file as an attachment, with a non-ASCII name kept", async () => {
+    const store = fakeVercelBlob();
+    store.seed("docs/relatório.txt");
+
+    const response: Response = await fileRoute(restDir, store)(`key=${encodeURIComponent("docs/relatório.txt")}&download=1`);
+
+    expect(response.headers.get("content-disposition")).toBe(`attachment; filename="relat_rio.txt"; filename*=UTF-8''relat%C3%B3rio.txt`);
+  });
+
+  test("HTML is always a download, so an uploaded page never runs in the panel's origin", async () => {
+    const store = fakeVercelBlob();
+    await store.sdk.put("docs/page.html", Buffer.from("<script>alert(1)</script>"), { contentType: "text/html" });
+
+    const response: Response = await fileRoute(restDir, store)("key=docs%2Fpage.html");
+
+    expect(response.headers.get("content-disposition")).toMatch(/^attachment;/);
+  });
+
+  test("without a session the route answers 401 and never reads the store, in tRPC panels too", async () => {
+    for (const dir of [restDir, trpcDir]) {
+      const store = fakeVercelBlob();
+      store.seed("docs/notes.txt");
+
+      const response = await fileRoute(dir, store, signedOut)("key=docs%2Fnotes.txt");
+
+      expect(response.status).toBe(401);
+      expect(store.calls).toEqual([]);
+    }
+  });
+
+  test("a missing file is 404, and a folder or empty key is refused with 400", async () => {
+    const store = fakeVercelBlob();
+    expect((await fileRoute(restDir, store)("key=docs%2Fnone.txt")).status).toBe(404);
+    expect((await fileRoute(restDir, store)("key=docs%2F")).status).toBe(400);
+    expect((await fileRoute(restDir, store)("key=")).status).toBe(400);
+  });
+
+  test("a private store's listing hands out no file URLs, and files resolve to the panel route", async () => {
+    const store = fakeVercelBlob();
+    store.seed("docs/a.txt");
+
+    const response = await rest(store).contents("docs");
+
+    expect(response.body.files[0].publicUrl).toBeUndefined();
+    expect(await lib(restDir, store).resolveFileUrl("docs/a.txt")).toBe("/api/drive/file?key=docs%2Fa.txt");
+    expect(lib(restDir, store).driveFileUrl("docs/a b.txt", { download: true })).toBe("/api/drive/file?key=docs%2Fa+b.txt&download=1");
+  });
+
+  test("a public store lists each file's direct URL, which has no token and survives a replace", async () => {
+    const store = fakeVercelBlob();
+    store.seed("docs/a.txt");
+    const router = loadGeneratedModule(publicDir, "server/trpc/routers/drive.ts", {
+      "@/server/trpc/init": trpcRouterStub(),
+      "@trpc/server": { TRPCError: TRPCErrorStub },
+      "@vercel/blob": store.sdk,
+    }).driveRouter;
+
+    const before = (await router.contents.call({ prefix: "docs" })).files[0].publicUrl;
+    store.overwrite("docs/a.txt", "replaced");
+    const after = (await router.contents.call({ prefix: "docs" })).files[0].publicUrl;
+
+    expect(before).toBe("http://blob.test/docs/a.txt");
+    expect(after).toBe(before);
+    expect(before).not.toMatch(/[?#]|token/i);
+    expect(await lib(publicDir, store).resolveFileUrl("docs/a.txt")).toBe(before);
+    // The panel route still serves public files too, e.g. for downloads.
+    expect((await fileRoute(publicDir, store)("key=docs%2Fa.txt&download=1")).status).toBe(200);
+  });
+
+  test("isPrivateStorage tells server features whether files need the signed-in panel", () => {
+    expect(lib(restDir, fakeVercelBlob()).isPrivateStorage()).toBe(true);
+    expect(lib(publicDir, fakeVercelBlob()).isPrivateStorage()).toBe(false);
+  });
+});

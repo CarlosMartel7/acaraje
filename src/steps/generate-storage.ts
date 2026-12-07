@@ -6,6 +6,9 @@ import writeStorageErrors from '../../templates/lib/storage/errors'
 import writeStorageInfo from '../../templates/lib/storage/info'
 import writeStorageDelete from '../../templates/lib/storage/delete'
 import writeStorageUpload from '../../templates/lib/storage/upload'
+import writeStorageDelivery from '../../templates/lib/storage/delivery'
+import writeStorageFileUrl from '../../templates/lib/storage/file-url'
+import writeDriveFile from '../../templates/api/drive/file/route'
 import writeMinioConfig from '../../templates/lib/storage/minio/config'
 import writeMinioStorage from '../../templates/lib/storage/minio/storage'
 import writeMinioContents from '../../templates/lib/storage/minio/contents'
@@ -69,12 +72,22 @@ export function generateStorage(settings: StorageSettings, api: ApiLayer = "rest
   fs.writeFileSync(path.join(libDir, "info.ts"), writeStorageInfo(settings).toString())
   fs.writeFileSync(path.join(libDir, "delete.ts"), writeStorageDelete(storage).toString())
   fs.writeFileSync(path.join(libDir, "upload.ts"), writeStorageUpload(storage).toString())
+  fs.writeFileSync(path.join(libDir, "delivery.ts"), writeStorageDelivery(storage).toString())
+  fs.writeFileSync(path.join(libDir, "file-url.ts"), writeStorageFileUrl().toString())
   for (const [fileName, code] of Object.entries(driverFiles(settings))) {
     fs.writeFileSync(path.join(libDir, fileName), code.toString())
   }
 
-  // Every drive endpoint (upload included — it takes FormData as its input) lives in one tRPC
-  // "drive" router in that flavor.
+  // Files are served by a route in both flavors: a tRPC procedure can't stream a file.
+  const writeRoute = (routeName: string, code: { toString(): string }) => {
+    const routeDir = path.join(driveDir, routeName)
+    fs.mkdirSync(routeDir, { recursive: true })
+    fs.writeFileSync(path.join(routeDir, "route.ts"), code.toString())
+  }
+  writeRoute("file", writeDriveFile())
+
+  // Every other drive endpoint (upload included — it takes FormData as its input) lives in one
+  // tRPC "drive" router in that flavor.
   if (api === "trpc") {
     const routersDir = path.join(baseDir, "server", "trpc", "routers")
     fs.mkdirSync(routersDir, { recursive: true })
@@ -90,9 +103,5 @@ export function generateStorage(settings: StorageSettings, api: ApiLayer = "rest
     upload: writeDriveUpload(),
   }
 
-  for (const [routeName, code] of Object.entries(routeFiles)) {
-    const routeDir = path.join(driveDir, routeName)
-    fs.mkdirSync(routeDir, { recursive: true })
-    fs.writeFileSync(path.join(routeDir, "route.ts"), code.toString())
-  }
+  for (const [routeName, code] of Object.entries(routeFiles)) writeRoute(routeName, code)
 }

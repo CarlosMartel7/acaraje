@@ -2,6 +2,7 @@ import { code, imp } from "ts-poet";
 
 const Minio = imp("Minio*minio");
 const Readable = imp("t:Readable@stream");
+const ReadableStream = imp("Readable:NodeReadable@stream");
 
 export const writeMinioStorage = () => code`
 import { getMinioConfig } from "./config";
@@ -78,6 +79,31 @@ export class MinioStorage implements Storage.ObjectStorage {
       if (code === "NotFound" || code === "NoSuchKey") return null;
       throw err;
     }
+  }
+
+  async openFile(key: string): Promise<Storage.OpenedFile | null> {
+    let stat;
+    try {
+      stat = await getMinioClient().statObject(this.bucket, key);
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code === "NotFound" || code === "NoSuchKey") return null;
+      throw err;
+    }
+    // Pinned to the version just read, so the headers always describe the bytes served.
+    const stream = await getMinioClient().getObject(this.bucket, key, stat.versionId ? { versionId: stat.versionId } : undefined);
+    return {
+      body: ${ReadableStream}.toWeb(stream) as ReadableStream<Uint8Array>,
+      size: stat.size,
+      contentType: String(stat.metaData?.["content-type"] ?? "application/octet-stream"),
+      version: stat.etag,
+      lastModified: stat.lastModified,
+    };
+  }
+
+  /** The bucket is reached only through the panel's server, so there are no direct URLs. */
+  async publicUrl(_key: string): Promise<string | null> {
+    return null;
   }
 
   async writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<Storage.FileVersion> {

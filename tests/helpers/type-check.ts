@@ -79,6 +79,11 @@ export declare function internalError(err: unknown, fallback: string): never;
   // The seeder's value generators only call into faker by preset path.
   fs.writeFileSync(path.join(stubs, "faker.d.ts"), `export declare const faker: any;\n`);
 
+  // The file route checks the session through lib/auth, which isn't part of the storage code.
+  fs.writeFileSync(
+    path.join(stubs, "lib-auth.d.ts"),
+    `export declare function requireAuthResponse(): Promise<{ session: unknown; error?: undefined } | { session?: undefined; error: Response }>;\n`,
+  );
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -100,6 +105,7 @@ export declare function internalError(err: unknown, fallback: string): never;
           "@/lib/prisma": ["./prisma.d.ts"],
           "@prisma/client": ["./prisma-client.d.ts"],
           "@/server/trpc/init": ["./trpc-init.d.ts"],
+          "@/lib/auth": ["./lib-auth.d.ts"],
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
           "next/headers": ["./next-headers.d.ts"],
@@ -167,6 +173,11 @@ export declare class NextResponse extends Response {
 `,
   );
   fs.writeFileSync(path.join(stubs, "next-headers.d.ts"), `export declare function headers(): Promise<Headers>;\n`);
+  // The file route checks the session through lib/auth, which isn't part of the storage code.
+  fs.writeFileSync(
+    path.join(stubs, "lib-auth.d.ts"),
+    `export declare function requireAuthResponse(): Promise<{ session: unknown; error?: undefined } | { session?: undefined; error: Response }>;\n`,
+  );
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -213,8 +224,8 @@ export declare class NextResponse extends Response {
 }
 
 /**
- * Type-checks a panel's storage code in `dir`: lib/storage, the REST drive routes and the tRPC
- * drive router, against the real MinIO, Google Cloud Storage, Vercel Blob and zod types
+ * Type-checks a panel's storage code in `dir`: lib/storage, the drive routes and the tRPC drive
+ * router, against the real MinIO, Google Cloud Storage, Vercel Blob and zod types
  * (devDependencies of the CLI repository). Next.js and tRPC aren't installed here, so they are
  * stubbed by the shape these files use. Same result contract as typeCheckPanel.
  */
@@ -260,6 +271,11 @@ export declare const protectedProcedure: Procedure;
 export declare function internalError(err: unknown, fallback: string): never;
 `,
   );
+  // The file route checks the session through lib/auth, which isn't part of the storage code.
+  fs.writeFileSync(
+    path.join(stubs, "lib-auth.d.ts"),
+    `export declare function requireAuthResponse(): Promise<{ session: unknown; error?: undefined } | { session?: undefined; error: Response }>;\n`,
+  );
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -276,6 +292,7 @@ export declare function internalError(err: unknown, fallback: string): never;
         typeRoots: [path.join(ROOT, "node_modules", "@types")],
         paths: {
           "@/server/trpc/init": ["./trpc-init.d.ts"],
+          "@/lib/auth": ["./lib-auth.d.ts"],
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
           "next/headers": ["./next-headers.d.ts"],

@@ -239,9 +239,10 @@ describe("prisma + trpc (via the --api flag)", () => {
     }
   });
 
-  test("writes no REST data routes — only auth and the export download stay REST", () => {
+  test("writes no REST data routes — only auth and the file downloads stay REST", () => {
     // A file download is a plain HTTP response, not a tRPC procedure.
-    expect(fs.readdirSync(path.join(outDir, "app", "api")).sort()).toEqual(["auth", "export", "trpc"]);
+    expect(fs.readdirSync(path.join(outDir, "app", "api")).sort()).toEqual(["auth", "drive", "export", "trpc"]);
+    expect(fs.readdirSync(path.join(outDir, "app", "api", "drive"))).toEqual(["file"]);
   });
 
   test("adds the tRPC packages to package.json", () => {
