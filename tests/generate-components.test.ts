@@ -172,8 +172,7 @@ test("ui components import their real dependencies (radix, cva, cn)", () => {
 test("the record table wires duplication: the shared policy, the duplicate hook, the Tooltip and the Edit before modal", () => {
   const calls = files["routes/crud/[model]/[[api-calls]].tsx"];
   expect(calls).toMatch(/useCrudDuplicate[^;]*from "@\/query\/hooks\/use-crud"/);
-  expect(calls).toMatch(/duplicationLedgerModel[^;]*from "@\/lib\/crud\/duplication"/);
-  expect(calls).toContain("crypto.randomUUID()");
+  expect(calls).toMatch(/planDuplication[^;]*from "@\/lib\/crud\/duplication"/);
 
   const table = files["routes/crud/[model]/index.tsx"];
   expect(table).toMatch(/directDuplicationIssues[^;]*from "@\/lib\/crud\/duplication"/);

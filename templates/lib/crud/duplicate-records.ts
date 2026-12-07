@@ -10,18 +10,13 @@ const DuplicationPlan = imp("t:DuplicationPlan@@/lib/crud/duplication");
 const DuplicationIssue = imp("t:DuplicationIssue@@/lib/crud/duplication");
 const parsedSchema = imp("parsedSchema@@/lib/parsed-schema");
 
-/** The table that records each confirmed duplication, so a retried confirmation returns its outcome. */
-export const DUPLICATION_LEDGER_TABLE = "AcarajeDuplications";
-
 // Written to lib/crud/duplicate-records.ts: the duplication workflow both ORMs run, against the
 // small store each adapter (lib/crud/prisma-duplication.ts or kysely-duplication.ts) provides
 // inside one transaction. Server-only in practice, but free of Node and ORM imports.
 const writeDuplicateRecords = () => code`
 
-/** What a duplicate request carries: one confirmation of one batch. */
+/** What a duplicate request carries: one batch of copies of one record. */
 export interface DuplicateRequest {
-  /** Chosen by the browser when duplication starts; the same confirmation never creates twice. */
-  confirmation: string;
   copies: number;
   /** recordVersion() of the source as the user saw it. */
   sourceVersion: string;
@@ -35,64 +30,43 @@ export interface DuplicateOutcome {
   copies: number;
   /** Primary keys of the copies, when the database reports them. */
   ids: unknown[];
-  /** True when this confirmation had already been committed and its original outcome is returned. */
-  replayed: boolean;
 }
 
 /** A duplication that can't go ahead, with the HTTP status and tRPC code to report it with. */
 export class DuplicationError extends Error {
-  readonly status: 400 | 404 | 409 | 412;
-  readonly trpcCode: "BAD_REQUEST" | "NOT_FOUND" | "CONFLICT" | "PRECONDITION_FAILED";
+  readonly status: 400 | 404 | 409;
+  readonly trpcCode: "BAD_REQUEST" | "NOT_FOUND" | "CONFLICT";
   readonly issues: ${DuplicationIssue}[];
 
-  constructor(status: 400 | 404 | 409 | 412, message: string, issues: ${DuplicationIssue}[] = []) {
+  constructor(status: 400 | 404 | 409, message: string, issues: ${DuplicationIssue}[] = []) {
     super(message);
     this.name = "DuplicationError";
     this.status = status;
-    this.trpcCode = ({ 400: "BAD_REQUEST", 404: "NOT_FOUND", 409: "CONFLICT", 412: "PRECONDITION_FAILED" } as const)[status];
+    this.trpcCode = ({ 400: "BAD_REQUEST", 404: "NOT_FOUND", 409: "CONFLICT" } as const)[status];
     this.issues = issues;
   }
 }
 
-export interface StoredDuplication {
-  model: string;
-  sourceId: string;
-  outcome: string;
-}
-
 /** What one adapter does inside the duplication's transaction. */
 export interface DuplicateStore {
-  findOutcome(confirmation: string): Promise<StoredDuplication | null>;
   readSource(keyColumn: string, id: string): Promise<Record<string, unknown> | null>;
   referenceExists(model: string, column: string, value: unknown): Promise<boolean>;
   /** Creates one copy through the ordinary insert; returns the created row (at least its key, when known). */
   insert(values: Record<string, unknown>, keyColumn: string): Promise<Record<string, unknown>>;
-  saveOutcome(confirmation: string, record: StoredDuplication): Promise<void>;
 }
 
 export interface DuplicateRecordOptions {
   model: string;
   sourceId: string;
   request: unknown;
-  /** Null when the project has no ${DUPLICATION_LEDGER_TABLE} table: duplication then can't promise a safe retry. */
-  ledger: { model: string } | null;
   /** Runs the work in one database transaction, rolled back if it throws. */
   transaction<T>(work: (store: DuplicateStore) => Promise<T>): Promise<T>;
-  /** Reads a committed outcome outside the transaction (after a conflicting concurrent commit). */
-  findOutcome(confirmation: string): Promise<StoredDuplication | null>;
   /** Classifies a database error, so constraint failures get an actionable message. */
   describeError(err: unknown): { kind: "unique" | "reference"; detail?: string } | null;
 }
 
-export const DUPLICATION_SETUP_MESSAGE =
-  "Duplication needs the ${DUPLICATION_LEDGER_TABLE} table, which records each confirmed batch so a retry can't create it twice. " +
-  "Add it to your schema (see the Acaraje README, \\"Record duplication\\"), apply the migration, and run acaraje update-schema.";
-
 export function parseDuplicateRequest(input: unknown): DuplicateRequest {
   const body = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  if (typeof body.confirmation !== "string" || body.confirmation.trim() === "" || body.confirmation.length > 100) {
-    throw new DuplicationError(400, "A duplication needs a confirmation id (at most 100 characters)");
-  }
   const copies = ${parseCopies}(body.copies);
   if (!copies.ok) throw new DuplicationError(400, copies.error);
   if (typeof body.sourceVersion !== "string" || body.sourceVersion === "") {
@@ -102,7 +76,6 @@ export function parseDuplicateRequest(input: unknown): DuplicateRequest {
     throw new DuplicationError(400, "values must be an object of column values");
   }
   return {
-    confirmation: body.confirmation,
     copies: copies.value,
     sourceVersion: body.sourceVersion,
     ...(body.values !== undefined ? { values: body.values as Record<string, unknown> } : {}),
@@ -113,37 +86,26 @@ function keyColumnOf(plan: ${DuplicationPlan}): string {
   return plan.columns.find((c) => c.omitReason === "primary-key")?.key ?? "id";
 }
 
-function replay(stored: StoredDuplication, model: string, sourceId: string): DuplicateOutcome {
-  if (stored.model !== model || stored.sourceId !== sourceId) {
-    throw new DuplicationError(409, "This confirmation was already used for another duplication. Start the duplication again.");
-  }
-  return { ...(JSON.parse(stored.outcome) as Omit<DuplicateOutcome, "replayed">), replayed: true };
-}
-
 /**
- * Duplicates one record into a confirmed batch, all or nothing. Inside one transaction it returns
- * the original outcome if this confirmation was already committed, rereads the source and stops if
- * it changed since the user opened duplication, builds the values (the prefill for direct
- * duplication, the submitted form for Edit before), validates the batch and every reference, creates
- * each copy through the ordinary insert (so defaults and generators run per copy), and records the
- * outcome under the confirmation. Any failure rolls back every copy.
+ * Duplicates one record into a batch of copies, all or nothing. Inside one transaction it rereads
+ * the source and stops if it changed since the user started duplicating, builds the values (the
+ * prefill for direct duplication, the submitted form for Edit before), validates the batch and
+ * every reference, and creates each copy through the ordinary insert, so defaults and generators
+ * run per copy. Any failure rolls back every copy.
+ *
+ * A request is not idempotent: sending it twice creates two batches. Retry protection needs a
+ * durable record of completed batches, which is left for later rather than adding a table to the
+ * project's schema.
  */
 export async function duplicateRecord(options: DuplicateRecordOptions): Promise<DuplicateOutcome> {
   const { model, sourceId } = options;
   const request = parseDuplicateRequest(options.request);
-  if (!options.ledger) throw new DuplicationError(412, DUPLICATION_SETUP_MESSAGE);
-  if (model === options.ledger.model) {
-    throw new DuplicationError(400, "${DUPLICATION_LEDGER_TABLE} records the duplications themselves and can't be duplicated");
-  }
   const plan = ${planDuplication}(${parsedSchema}, model);
   if (!plan) throw new DuplicationError(404, "Unknown model " + model);
   const keyColumn = keyColumnOf(plan);
 
   try {
     return await options.transaction(async (store) => {
-      const stored = await store.findOutcome(request.confirmation);
-      if (stored) return replay(stored, model, sourceId);
-
       const source = await store.readSource(keyColumn, sourceId);
       if (!source) throw new DuplicationError(404, "The " + model + " record to duplicate no longer exists");
       if (${recordVersion}(source) !== request.sourceVersion) {
@@ -168,17 +130,12 @@ export async function duplicateRecord(options: DuplicateRecordOptions): Promise<
         if (created[keyColumn] !== undefined) ids.push(created[keyColumn]);
       }
 
-      const outcome = { model, sourceId, copies: request.copies, ids };
-      await store.saveOutcome(request.confirmation, { model, sourceId, outcome: JSON.stringify(outcome) });
-      return { ...outcome, replayed: false };
+      return { model, sourceId, copies: request.copies, ids };
     });
   } catch (err) {
     if (err instanceof DuplicationError) throw err;
     const described = options.describeError(err);
     if (described?.kind === "unique") {
-      // A concurrent request with the same confirmation may have committed first; its outcome is ours.
-      const stored = await options.findOutcome(request.confirmation);
-      if (stored) return replay(stored, model, sourceId);
       throw new DuplicationError(
         409,
         "A copy would repeat a unique value" + (described.detail ? " (" + described.detail + ")" : "") + ". Change it with Edit before, or reduce Copies to 1.",

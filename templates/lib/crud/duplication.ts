@@ -1,7 +1,5 @@
 import { code } from "ts-poet";
 
-import { DUPLICATION_LEDGER_TABLE } from "./duplicate-records";
-
 // Written to lib/crud/duplication.ts. Pure, no Node or ORM imports, so the duplicate handlers
 // (REST and tRPC, Prisma and Kysely) and the table's duplication controls share one policy.
 const writeDuplication = () => code`
@@ -228,23 +226,7 @@ export function planDuplication(schema: DuplicationSchemaLike, modelName: string
   return { model: model.name, columns: [...columns.values()], compositeUniques };
 }
 
-/** The table that records each confirmed duplication (see lib/crud/duplicate-records.ts). */
-export const DUPLICATION_LEDGER = "${DUPLICATION_LEDGER_TABLE}";
-
-/**
- * The model behind the AcarajeDuplications table, or null when the project hasn't declared it
- * (with these columns): the panel can't duplicate without it. Mirrors the generator's
- * findDuplicationLedger, so the table's controls and the generated handlers agree.
- */
-export function duplicationLedgerModel(schema: { models: { name: string; mapName?: string; fields: { name: string; isId: boolean }[] }[] }): string | null {
-  const model = schema.models.find((m) => (m.mapName ?? m.name) === DUPLICATION_LEDGER);
-  if (!model) return null;
-  const names = new Set(model.fields.map((f) => f.name));
-  const keyed = model.fields.some((f) => f.name === "confirmation" && f.isId);
-  return keyed && ["model", "sourceId", "outcome"].every((c) => names.has(c)) ? model.name : null;
-}
-
-/** How many copies one confirmation may create. */
+/** How many copies one duplication may create. */
 export const MIN_COPIES = 1;
 export const MAX_COPIES = 100;
 

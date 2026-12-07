@@ -106,10 +106,9 @@ export function useCrudUpdate(model: string, id: string) {
   });
 }
 
-/** One confirmed duplication: see lib/crud/duplicate-records.ts. */
+/** One duplication: see lib/crud/duplicate-records.ts. */
 export interface CrudDuplicateInput {
   id: string;
-  confirmation: string;
   copies: number;
   sourceVersion: string;
   values?: Record<string, unknown>;

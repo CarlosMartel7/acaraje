@@ -320,74 +320,15 @@ to cancel, and Edit before. ✓ is disabled while the copies couldn't be created
 required unique value, a multi-column unique constraint, or more than one copy); hovering it lists
 the reasons. Edit before opens the create form, prefilled with what a copy would carry over, and
 highlights what has to change; its values apply to every copy. After the batch is created, the
-list refreshes with its filters and sorting unchanged. Confirming twice, or retrying after a lost
-response, never creates the batch twice. Duplicate is disabled, with an explanation, until the
-duplication table below exists.
+list refreshes with its filters and sorting unchanged. The controls stay disabled while the batch
+is being created, so one confirmation sends one request.
 
-### The duplication table
+Duplication needs nothing added to your schema. It doesn't protect against retries, though: if the
+response is lost and you duplicate again, a second batch is created. Check the list before trying
+again.
 
-Each confirmed batch is recorded under its confirmation id in an `AcarajeDuplications` table, in
-the same transaction as the copies. If the response is lost and the confirmation is sent again,
-the panel returns the original outcome instead of creating the batch twice. Add the table to
-your schema and apply the migration. Then run `npx acaraje update-schema`, or generate the panel
-after the table exists. Until then, duplication explains how to set it up and creates nothing.
-Its columns must keep these names.
-
-Prisma (on MySQL, write `outcome String @db.Text`):
-
-```prisma
-model AcarajeDuplication {
-  confirmation String   @id
-  model        String
-  sourceId     String
-  outcome      String
-  createdAt    DateTime @default(now())
-
-  @@map("AcarajeDuplications")
-}
-```
-
-PostgreSQL:
-
-```sql
-CREATE TABLE "AcarajeDuplications" (
-  "confirmation" TEXT PRIMARY KEY,
-  "model" TEXT NOT NULL,
-  "sourceId" TEXT NOT NULL,
-  "outcome" TEXT NOT NULL,
-  "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-```
-
-MySQL:
-
-```sql
-CREATE TABLE `AcarajeDuplications` (
-  `confirmation` VARCHAR(100) NOT NULL PRIMARY KEY,
-  `model` VARCHAR(255) NOT NULL,
-  `sourceId` VARCHAR(255) NOT NULL,
-  `outcome` TEXT NOT NULL,
-  `createdAt` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
-) ENGINE=InnoDB;
-```
-
-SQLite:
-
-```sql
-CREATE TABLE "AcarajeDuplications" (
-  "confirmation" TEXT PRIMARY KEY,
-  "model" TEXT NOT NULL,
-  "sourceId" TEXT NOT NULL,
-  "outcome" TEXT NOT NULL,
-  "createdAt" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-```
-
-A row only matters while a retry of that confirmation can still arrive. You own retention, so
-rows older than a day can be deleted at any time. The table shows up in the panel like any other,
-but it can't be duplicated. A route protected in `acaraje-design.json` keeps its code, so a model
-whose `[id]` route (REST) or handlers (tRPC) are protected doesn't get duplication until you
-adopt the regenerated code.
+A route protected in `acaraje-design.json` keeps its code, so a model whose `[id]` route (REST) or
+handlers (tRPC) are protected doesn't get duplication until you adopt the regenerated code.
 
 ## Dashboard Technologies
 

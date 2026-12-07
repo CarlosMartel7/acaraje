@@ -4,7 +4,6 @@ const Kysely = imp("t:Kysely@kysely");
 const duplicateRecord = imp("duplicateRecord@@/lib/crud/duplicate-records");
 const DuplicateOutcome = imp("t:DuplicateOutcome@@/lib/crud/duplicate-records");
 const DuplicateStore = imp("t:DuplicateStore@@/lib/crud/duplicate-records");
-const StoredDuplication = imp("t:StoredDuplication@@/lib/crud/duplicate-records");
 
 // Written to lib/crud/kysely-duplication.ts for orm "pure-sql": the duplication workflow
 // (lib/crud/duplicate-records.ts) over Kysely, in one transaction.
@@ -16,13 +15,7 @@ export interface KyselyDuplicationOptions {
   model: string;
   sourceId: string;
   request: unknown;
-  /** The AcarajeDuplications table, or null when the schema doesn't declare it. */
-  ledger: { model: string; table: string } | null;
   dialect: DuplicationDialect;
-}
-
-function toStored(row: any): ${StoredDuplication} | null {
-  return row ? { model: String(row.model), sourceId: String(row.sourceId), outcome: String(row.outcome) } : null;
 }
 
 function isPlainObject(value: unknown): boolean {
@@ -58,18 +51,8 @@ export function describeKyselyError(err: unknown): { kind: "unique" | "reference
 }
 
 export function duplicateKyselyRecord(db: ${Kysely}<any>, options: KyselyDuplicationOptions): Promise<${DuplicateOutcome}> {
-  const { ledger, dialect, model } = options;
-  const readOutcome = async (conn: ${Kysely}<any>, confirmation: string) =>
-    toStored(
-      await conn
-        .selectFrom(ledger!.table)
-        .select(["model", "sourceId", "outcome"])
-        .where("confirmation", "=", confirmation)
-        .executeTakeFirst(),
-    );
-
+  const { dialect, model } = options;
   const storeFor = (trx: ${Kysely}<any>): ${DuplicateStore} => ({
-    findOutcome: (confirmation) => readOutcome(trx, confirmation),
     readSource: async (keyColumn, id) =>
       ((await trx.selectFrom(model).selectAll().where(keyColumn, "=", id).executeTakeFirst()) as Record<string, unknown> | undefined) ?? null,
     referenceExists: async (target, column, value) =>
@@ -84,18 +67,13 @@ export function duplicateKyselyRecord(db: ${Kysely}<any>, options: KyselyDuplica
       const insertId = Number(result.insertId ?? 0);
       return insertId > 0 ? { [keyColumn]: insertId } : {};
     },
-    saveOutcome: async (confirmation, record) => {
-      await trx.insertInto(ledger!.table).values({ confirmation, ...record }).execute();
-    },
   });
 
   return ${duplicateRecord}({
     model,
     sourceId: options.sourceId,
     request: options.request,
-    ledger,
     transaction: (work) => db.transaction().execute((trx) => work(storeFor(trx))),
-    findOutcome: (confirmation) => readOutcome(db, confirmation),
     describeError: describeKyselyError,
   });
 }

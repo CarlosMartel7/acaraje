@@ -1,7 +1,7 @@
 /**
  * Record duplication end to end, in generated panels, for every supported combination of schema
  * input (Prisma, raw SQL on SQLite) and API layer (REST, tRPC): direct and edited batches, a source
- * that changed, shared file references, atomic rollback and retries, first in a fresh panel and
+ * that changed, shared file references and atomic rollback, first in a fresh panel and
  * then after `update-schema` applied a schema change around a protected route. The panel's own
  * generated files run: the [id] routes, the tRPC router and handlers, lib/parsed-schema.ts, and
  * the proxy that guards every /api route.
@@ -37,35 +37,14 @@ afterAll(cleanupProjects);
 
 type Orm = "prisma" | "pure-sql";
 
-const SQL_LEDGER = `
-CREATE TABLE "AcarajeDuplications" (
-  "confirmation" TEXT PRIMARY KEY,
-  "model" TEXT NOT NULL,
-  "sourceId" TEXT NOT NULL,
-  "outcome" TEXT NOT NULL,
-  "createdAt" TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-`;
-const PRISMA_LEDGER = `
-model AcarajeDuplication {
-  confirmation String   @id
-  model        String
-  sourceId     String
-  outcome      String
-  createdAt    DateTime @default(now())
-
-  @@map("AcarajeDuplications")
-}
-`;
-
 const IMAGE = "https://cdn.example.com/products/lamp.png";
 
-// The sample schema with a stored-file column on Product, plus the duplication ledger.
+// The sample schema with a stored-file column on Product. Duplication needs nothing else in it.
 function initialSchema(orm: Orm): string {
   if (orm === "prisma") {
-    return sampleSchema("prisma").replace(/(model Product \{\n[^\n]*\n\s*name\s+String\n)/, "$1  imageUrl   String?\n") + PRISMA_LEDGER;
+    return sampleSchema("prisma").replace(/(model Product \{\n[^\n]*\n\s*name\s+String\n)/, "$1  imageUrl   String?\n");
   }
-  return sampleSchema("pure-sql").replace(/(CREATE TABLE "Product" \(\n[^\n]*\n\s*"name" TEXT NOT NULL,\n)/, '$1  "imageUrl" TEXT,\n') + SQL_LEDGER;
+  return sampleSchema("pure-sql").replace(/(CREATE TABLE "Product" \(\n[^\n]*\n\s*"name" TEXT NOT NULL,\n)/, '$1  "imageUrl" TEXT,\n');
 }
 
 // The developer's edit: Product gains a column, and a new model appears.
@@ -115,7 +94,7 @@ function openPanel(dir: string, orm: Orm, api: ApiLayer, options: { failOnProduc
   let ids: { product: unknown; seller: unknown; category: unknown };
 
   if (orm === "prisma") {
-    const prisma = fakePrisma(["user", "category", "product", "order", "orderItem", "review", "manufacturer", "acarajeDuplication"], {
+    const prisma = fakePrisma(["user", "category", "product", "order", "orderItem", "review", "manufacturer"], {
       user: ["email"],
       category: ["name"],
     });
@@ -133,7 +112,7 @@ function openPanel(dir: string, orm: Orm, api: ApiLayer, options: { failOnProduc
       };
     }
     stubs = { "@/lib/prisma": { prisma } };
-    const delegates: Record<string, string> = { Product: "product", Manufacturer: "manufacturer", AcarajeDuplications: "acarajeDuplication" };
+    const delegates: Record<string, string> = { Product: "product", Manufacturer: "manufacturer" };
     rows = async (model) => prisma.tables()[delegates[model]].map((r: any) => ({ ...r }));
     ids = { product: "p1", seller: "u1", category: "c1" };
   } else {
@@ -148,7 +127,7 @@ function openPanel(dir: string, orm: Orm, api: ApiLayer, options: { failOnProduc
         VALUES ('Lamp', '${IMAGE}', 19.9, 4, 'PUBLISHED', 1, 1${updated ? ", 2.5" : ""});
       ${trigger}`);
     stubs = { "@/lib/db": { db } };
-    rows = (model) => db.selectFrom(model).selectAll().orderBy(model === "AcarajeDuplications" ? "confirmation" : "id").execute();
+    rows = (model) => db.selectFrom(model).selectAll().orderBy("id").execute();
     ids = { product: 1, seller: 1, category: 1 };
   }
   stubs = { ...stubs, "next/server": nextServerStub, "@/server/trpc/init": trpcInit(), "@trpc/server": { TRPCError: TRPCErrorStub } };
@@ -157,10 +136,10 @@ function openPanel(dir: string, orm: Orm, api: ApiLayer, options: { failOnProduc
   const router = api === "trpc" ? loadGeneratedModule(dir, "server/trpc/routers/crud/index.ts", stubs).crudRouter : null;
   const params = (id: unknown) => ({ params: Promise.resolve({ id: String(id) }) });
 
-  async function viaTrpc(call: () => Promise<any>, created = (out: any) => (out?.replayed ? 200 : 201)): Promise<Result> {
+  async function viaTrpc(call: () => Promise<any>, status = 201): Promise<Result> {
     try {
       const out = await call();
-      return { status: created(out), body: out };
+      return { status, body: out };
     } catch (err: any) {
       return { status: TRPC_STATUS[err.code] ?? 500, body: { error: err.message } };
     }
@@ -177,7 +156,7 @@ function openPanel(dir: string, orm: Orm, api: ApiLayer, options: { failOnProduc
       return loadGeneratedModule(dir, `app/api/crud/${model}/[id]/route.ts`, stubs).POST({ json: async () => body }, params(id));
     },
     remove: (model: string, id: unknown): Promise<Result> => {
-      if (router) return viaTrpc(() => router.delete.call({ model, id: String(id) }), () => 200);
+      if (router) return viaTrpc(() => router.delete.call({ model, id: String(id) }), 200);
       return loadGeneratedModule(dir, `app/api/crud/${model}/[id]/route.ts`, stubs).DELETE({}, params(id));
     },
   };
@@ -225,10 +204,10 @@ describe.each([
       const panel = openPanel(dir, orm, api);
       const source = await panel.row("Product", panel.ids.product);
 
-      const res = await panel.duplicate("Product", panel.ids.product, { confirmation: "direct", copies: 3, sourceVersion: panel.version(source) });
+      const res = await panel.duplicate("Product", panel.ids.product, { copies: 3, sourceVersion: panel.version(source) });
 
       expect(res.status).toBe(201);
-      expect(res.body).toMatchObject({ model: "Product", copies: 3, replayed: false });
+      expect(res.body).toMatchObject({ model: "Product", copies: 3 });
       const products = await panel.rows("Product");
       expect(products).toHaveLength(4);
       expect(new Set(products.map((p) => p.id)).size).toBe(4);
@@ -245,7 +224,7 @@ describe.each([
       const otherSeller = orm === "prisma" ? "u2" : 2;
       const values = { name: "Desk lamp", imageUrl: IMAGE, price: 24, stock: 1, status: "DRAFT", sellerId: otherSeller, categoryId: source.categoryId };
 
-      const res = await panel.duplicate("Product", panel.ids.product, { confirmation: "edited", copies: 2, sourceVersion: panel.version(source), values });
+      const res = await panel.duplicate("Product", panel.ids.product, { copies: 2, sourceVersion: panel.version(source), values });
 
       expect(res.status).toBe(201);
       const copies = (await panel.rows("Product")).slice(1);
@@ -257,7 +236,7 @@ describe.each([
       const panel = openPanel(dir, orm, api);
       const seen = await panel.row("Product", panel.ids.product);
       // Someone else edits the row in the meantime: the version the browser holds no longer matches.
-      const res = await panel.duplicate("Product", panel.ids.product, { confirmation: "stale", copies: 1, sourceVersion: panel.version({ ...seen, stock: 99 }) });
+      const res = await panel.duplicate("Product", panel.ids.product, { copies: 1, sourceVersion: panel.version({ ...seen, stock: 99 }) });
 
       expect(res.status).toBe(409);
       expect(res.body.error).toBe("This Product record changed since you started duplicating it. Start again from the updated row.");
@@ -267,7 +246,7 @@ describe.each([
     test(`${stage}: copies share the source's stored file, and deleting one leaves the file to the others`, async () => {
       const panel = openPanel(dir, orm, api);
       const source = await panel.row("Product", panel.ids.product);
-      const res = await panel.duplicate("Product", panel.ids.product, { confirmation: "files", copies: 2, sourceVersion: panel.version(source) });
+      const res = await panel.duplicate("Product", panel.ids.product, { copies: 2, sourceVersion: panel.version(source) });
       expect(res.status).toBe(201);
 
       const [first] = (await panel.rows("Product")).slice(1);
@@ -286,29 +265,21 @@ describe.each([
       const panel = openPanel(dir, orm, api, { failOnProductInsert: 3 });
       const source = await panel.row("Product", panel.ids.product);
 
-      const res = await panel.duplicate("Product", panel.ids.product, { confirmation: "rollback", copies: 3, sourceVersion: panel.version(source) });
+      const res = await panel.duplicate("Product", panel.ids.product, { copies: 3, sourceVersion: panel.version(source) });
 
       expect(res.status).toBe(500);
       expect(res.body.error).toMatch(/disk full/);
       expect(await panel.rows("Product")).toHaveLength(1);
-      expect(await panel.rows("AcarajeDuplications")).toHaveLength(0);
     });
 
-    test(`${stage}: retrying a confirmation returns its first outcome instead of creating the batch again`, async () => {
+    test(`${stage}: duplicating again creates another batch (no retry protection)`, async () => {
       const panel = openPanel(dir, orm, api);
-      const request = { confirmation: "retry", copies: 2, sourceVersion: panel.version(await panel.row("Product", panel.ids.product)) };
+      const request = { copies: 2, sourceVersion: panel.version(await panel.row("Product", panel.ids.product)) };
 
       const first = await panel.duplicate("Product", panel.ids.product, request);
       const again = await panel.duplicate("Product", panel.ids.product, request);
 
-      expect(first.status).toBe(201);
-      expect(again.status).toBe(200);
-      expect(again.body).toEqual({ ...first.body, replayed: true });
-      expect(await panel.rows("Product")).toHaveLength(3);
-      expect(await panel.rows("AcarajeDuplications")).toHaveLength(1);
-      // A new duplication starts with a new confirmation, and creates a new batch.
-      const next = await panel.duplicate("Product", panel.ids.product, { ...request, confirmation: "retry-2" });
-      expect(next.status).toBe(201);
+      expect([first.status, again.status]).toEqual([201, 201]);
       expect(await panel.rows("Product")).toHaveLength(5);
     });
 
@@ -346,12 +317,12 @@ describe.each([
     const source = await panel.row("Product", panel.ids.product);
     expect(source.weight).toBe(2.5);
 
-    const res = await panel.duplicate("Product", panel.ids.product, { confirmation: "weight", copies: 1, sourceVersion: panel.version(source) });
+    const res = await panel.duplicate("Product", panel.ids.product, { copies: 1, sourceVersion: panel.version(source) });
 
     expect(res.status).toBe(201);
     expect((await panel.rows("Product"))[1].weight).toBe(2.5);
 
-    const manufacturer = await panel.duplicate("Manufacturer", orm === "prisma" ? "m1" : 1, { confirmation: "m", copies: 1, sourceVersion: "x" });
+    const manufacturer = await panel.duplicate("Manufacturer", orm === "prisma" ? "m1" : 1, { copies: 1, sourceVersion: "x" });
     // The new model's routes exist and answer through the duplication workflow (no such record yet).
     expect(manufacturer.status).toBe(404);
     expect(manufacturer.body.error).toBe("The Manufacturer record to duplicate no longer exists");

@@ -21,7 +21,6 @@ export function writePrismaCrudHandlers(
   schema: PrismaSchema.ParsedSchema,
   model: PrismaSchema.PrismaModel,
   caseInsensitive: boolean,
-  ledger: { model: string; delegate: string } | null = null,
 ) {
   const modelVar = model.name.charAt(0).toLowerCase() + model.name.slice(1);
   const delegate = code`${prismaClient}.${modelVar}`;
@@ -130,7 +129,6 @@ export const handlers: ${CrudHandlers} = {
         delegate: ${JSON.stringify(modelVar)},
         sourceId: id,
         request,
-        ledger: ${JSON.stringify(ledger)},
       });
     } catch (err) {
       if (err instanceof ${DuplicationError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });

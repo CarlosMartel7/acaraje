@@ -13,7 +13,7 @@ import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
 import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
 import writeDuplication from '../../templates/lib/crud/duplication'
-import writeDuplicateRecords, { DUPLICATION_LEDGER_TABLE } from '../../templates/lib/crud/duplicate-records'
+import writeDuplicateRecords from '../../templates/lib/crud/duplicate-records'
 import writePrismaDuplication from '../../templates/lib/crud/prisma-duplication'
 import writeKyselyDuplication from '../../templates/lib/crud/kysely-duplication'
 import writePrisma from '../../templates/lib/prisma'
@@ -25,25 +25,6 @@ import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
 import writeKyselyCrudHandlers from '../../templates/trpc/routers/crud/sql'
 import { ApiLayer } from '../shared/api-layer'
-
-const LEDGER_COLUMNS = ["confirmation", "model", "sourceId", "outcome"]
-
-/**
- * The model behind the AcarajeDuplications table, which records each confirmed duplication so a
- * retried confirmation returns its first outcome instead of creating the batch again. The project
- * declares it in its own schema (see the README), so Prisma's drift check and the project's
- * migrations know about it. Without it, or with columns that don't match, duplication reports how to
- * set it up instead of creating copies.
- */
-export function findDuplicationLedger(schema: PrismaSchema.ParsedSchema): PrismaSchema.PrismaModel | null {
-  const model = schema.models.find((m) => (m.mapName ?? m.name) === DUPLICATION_LEDGER_TABLE)
-  if (!model) return null
-  const names = new Set(model.fields.map((f) => f.name))
-  const key = model.fields.find((f) => f.name === "confirmation")
-  return LEDGER_COLUMNS.every((c) => names.has(c)) && key?.isId ? model : null
-}
-
-const lowerFirst = (name: string) => name.charAt(0).toLowerCase() + name.slice(1)
 
 export function generateCRUD(
   schema: PrismaSchema.ParsedSchema,
@@ -138,8 +119,8 @@ function generateTrpcCrud(schema: PrismaSchema.ParsedSchema, orm: string, baseDi
     const handlersCode =
       orm === "prisma"
         // Prisma's `mode: "insensitive"` is supported on PostgreSQL/MongoDB but not in sqlite
-        ? writePrismaCrudHandlers(schema, currModel, schema.datasource?.provider !== "sqlite", prismaLedger(schema))
-        : writeKyselyCrudHandlers(currModel, currModel.name, sqlDialect(schema), kyselyLedger(schema))
+        ? writePrismaCrudHandlers(schema, currModel, schema.datasource?.provider !== "sqlite")
+        : writeKyselyCrudHandlers(currModel, currModel.name, sqlDialect(schema))
     fs.writeFileSync(path.join(modelsDir, `${currModel.name}.ts`), handlersCode.toString())
   }
 }
@@ -148,16 +129,6 @@ function generateTrpcCrud(schema: PrismaSchema.ParsedSchema, orm: string, baseDi
 // matching and SQLite's value storage. sql-parser.ts only ever sets one of these three providers.
 function sqlDialect(schema: PrismaSchema.ParsedSchema): S.SqlDialect {
   return schema.datasource!.provider as S.SqlDialect
-}
-
-function prismaLedger(schema: PrismaSchema.ParsedSchema): P_id.PrismaLedger {
-  const ledger = findDuplicationLedger(schema)
-  return ledger ? { model: ledger.name, delegate: lowerFirst(ledger.name) } : null
-}
-
-function kyselyLedger(schema: PrismaSchema.ParsedSchema): S_id.KyselyLedger {
-  const ledger = findDuplicationLedger(schema)
-  return ledger ? { model: ledger.name, table: ledger.mapName ?? ledger.name } : null
 }
 
 function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: PrismaSchema.PrismaModel) {
@@ -186,7 +157,7 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
 
     ${P_id.writeDeleteFoo(prisma)}
 
-    ${P_id.writeDuplicateFoo(currModel.name, modelVar, prismaLedger(schema))}
+    ${P_id.writeDuplicateFoo(currModel.name, modelVar)}
   `
 
   const optionsCode = code`
@@ -224,7 +195,7 @@ function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
 
     ${S_id.writeDeleteFoo(db, table)}
 
-    ${S_id.writeDuplicateFoo(db, table, kyselyLedger(schema), sqlDialect(schema))}
+    ${S_id.writeDuplicateFoo(db, table, sqlDialect(schema))}
   `
 
   const optionsCode = code`

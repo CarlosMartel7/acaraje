@@ -22,7 +22,6 @@ export function writeKyselyCrudHandlers(
   model: PrismaSchema.PrismaModel,
   table: string,
   dialect: SqlDialect,
-  ledger: { model: string; table: string } | null = null,
 ) {
   // Raw SQL's `ilike` is only understood by PostgreSQL — MySQL and SQLite fall back to `like`.
   const likeOp = JSON.stringify(dialect === "postgresql" ? "ilike" : "like");
@@ -151,7 +150,6 @@ export const handlers: ${CrudHandlers} = {
         model: ${tableName},
         sourceId: id,
         request,
-        ledger: ${JSON.stringify(ledger)},
         dialect: ${JSON.stringify(dialect)},
       });
     } catch (err) {

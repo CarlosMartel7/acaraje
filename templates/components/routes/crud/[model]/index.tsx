@@ -173,11 +173,7 @@ export default function CrudListContent() {
   const submitDuplicate = async (copies: number, values?: Record<string, unknown>) => {
     try {
       const outcome = await confirmDuplicate(copies, values);
-      ${toast}.success(
-        outcome.replayed
-          ? \`These \${copiesLabel(outcome.copies)} of \${model} were already created\`
-          : \`Created \${copiesLabel(outcome.copies)} of \${model}\`,
-      );
+      ${toast}.success(\`Created \${copiesLabel(outcome.copies)} of \${model}\`);
     } catch (err) {
       ${toast}.error(err instanceof Error ? err.message : "Could not duplicate the record");
       // A changed or deleted source shows up in the refreshed list.

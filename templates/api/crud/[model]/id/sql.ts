@@ -81,11 +81,8 @@ export async function DELETE(
   return body
 }
 
-/** The AcarajeDuplications ledger as the generator found it in the schema, or null. */
-export type KyselyLedger = { model: string; table: string } | null;
-
-// POST /api/crud/<Model>/<id> duplicates the record: one confirmed batch of copies, created atomically.
-export const writeDuplicateFoo = (db: string, table: string, ledger: KyselyLedger, dialect: "postgresql" | "mysql" | "sqlite") => {
+// POST /api/crud/<Model>/<id> duplicates the record: one batch of copies, created atomically.
+export const writeDuplicateFoo = (db: string, table: string, dialect: "postgresql" | "mysql" | "sqlite") => {
 
   const body = code`
 export async function POST(
@@ -100,10 +97,9 @@ export async function POST(
       model: ${JSON.stringify(table)},
       sourceId: id,
       request,
-      ledger: ${JSON.stringify(ledger)},
       dialect: ${JSON.stringify(dialect)},
     });
-    return ${NextResponse}.json(outcome, { status: outcome.replayed ? 200 : 201 });
+    return ${NextResponse}.json(outcome, { status: 201 });
   } catch (err: any) {
     if (err instanceof ${DuplicationError}) {
       return ${NextResponse}.json({ error: err.message, issues: err.issues }, { status: err.status });

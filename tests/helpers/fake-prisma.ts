@@ -2,8 +2,7 @@
  * Just enough of a PrismaClient for the duplication workflow: delegates over in-memory tables with
  * generated `id-N` keys, @unique enforcement (P2002), deletes, and interactive transactions that
  * only commit when their work succeeds. `delegates` names the client's model delegates
- * ("product", "acarajeDuplication", ...); `uniques` lists each delegate's unique columns (the
- * ledger's confirmation is always unique).
+ * ("product", "user", ...); `uniques` lists each delegate's unique columns.
  */
 export function fakePrisma(delegates: string[], uniques: Record<string, string[]> = {}) {
   const tables: Record<string, any[]> = Object.fromEntries(delegates.map((name) => [name, []]));
@@ -18,8 +17,8 @@ export function fakePrisma(delegates: string[], uniques: Record<string, string[]
     findMany: async () => [...db()[name]],
     create: async ({ data }: any) => {
       hooks.beforeCreate?.(name, data);
-      const record = name === "acarajeDuplication" ? { createdAt: new Date(), ...data } : { id: `id-${nextId++}`, createdAt: new Date(), ...data };
-      for (const key of [...(uniques[name] ?? []), ...(name === "acarajeDuplication" ? ["confirmation"] : [])]) {
+      const record = { id: `id-${nextId++}`, createdAt: new Date(), ...data };
+      for (const key of uniques[name] ?? []) {
         // Like a unique index, this sees the transaction's own rows and rows other requests committed.
         if ([...db()[name], ...tables[name]].some((r) => r[key] === record[key])) {
           throw Object.assign(new Error("Unique constraint failed"), { code: "P2002", meta: { target: [key] } });

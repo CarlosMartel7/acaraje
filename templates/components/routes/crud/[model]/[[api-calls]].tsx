@@ -9,25 +9,16 @@ const useCrudList = imp("useCrudList@@/query/hooks/use-crud")
 const useCrudDuplicate = imp("useCrudDuplicate@@/query/hooks/use-crud")
 const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
 const planDuplication = imp("planDuplication@@/lib/crud/duplication")
-const duplicationLedgerModel = imp("duplicationLedgerModel@@/lib/crud/duplication")
 const recordVersion = imp("recordVersion@@/lib/crud/duplication")
-const DUPLICATION_LEDGER = imp("DUPLICATION_LEDGER@@/lib/crud/duplication")
 const emptyFilterGroup = imp("emptyFilterGroup@@/lib/crud/resolve-filters")
 const toFilterGroup = imp("toFilterGroup@@/lib/crud/resolve-filters")
 
 export const writeCrudListApiCalls = () => code`
-/** A duplication in progress on one row. The confirmation is chosen when it starts, so retrying the
- *  same confirmation never creates the batch twice, and starting again makes a new batch. */
+/** A duplication in progress on one row: the inline confirmation, or the Edit before modal. */
 export interface DuplicationState {
   row: Crud.RecordRow;
   copies: string;
-  confirmation: string;
   editing: boolean;
-}
-
-function newConfirmation(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
 }
 
 export default function AcarajeCalls_crud() {
@@ -72,14 +63,7 @@ export default function AcarajeCalls_crud() {
   const duplication = ${useMemo}(() => {
     if (!schemaData || !modelDef) return null;
     const plan = ${planDuplication}(schemaData, modelDef.name);
-    const ledger = ${duplicationLedgerModel}(schemaData);
-    const unavailable = !plan
-      ? "This model can't be duplicated"
-      : !ledger
-        ? \`Duplication needs the \${${DUPLICATION_LEDGER}} table: add it to your schema (see the Acaraje README), migrate, and run acaraje update-schema.\`
-        : ledger === modelDef.name
-          ? "Duplication records can't be duplicated"
-          : null;
+    const unavailable = plan ? null : "This model can't be duplicated";
     return { plan, unavailable, fields: modelDef.fields, enums: schemaData.enums };
   }, [schemaData, modelDef]);
 
@@ -87,15 +71,15 @@ export default function AcarajeCalls_crud() {
 
   const startDuplicate = (row: Crud.RecordRow) => {
     duplicateMutation.reset();
-    setDuplicating({ row, copies: "1", confirmation: newConfirmation(), editing: false });
+    setDuplicating({ row, copies: "1", editing: false });
   };
 
-  /** Sends the confirmation: the prefill when values is absent (✓), the edited form otherwise. */
+  /** Creates the copies: from the prefill when values is absent (✓), from the edited form otherwise.
+   *  The controls stay disabled while the request runs, so one confirmation sends one batch. */
   const confirmDuplicate = async (copies: number, values?: Record<string, unknown>) => {
     if (!duplicating) throw new Error("No duplication in progress");
     const outcome = await duplicateMutation.mutateAsync({
       id: String(duplicating.row.id),
-      confirmation: duplicating.confirmation,
       copies,
       sourceVersion: ${recordVersion}(duplicating.row),
       ...(values ? { values } : {}),

@@ -107,12 +107,11 @@ export const crudRouter = ${router}({
     .input(modelInput)
     .mutation(({ input }) => handlersFor(input.model).deleteAll()),
 
-  /** One confirmed batch of copies of a record (see lib/crud/duplicate-records.ts). */
+  /** One batch of copies of a record (see lib/crud/duplicate-records.ts). */
   duplicate: ${protectedProcedure}
     .input(
       modelInput.extend({
         id: ${z}.string(),
-        confirmation: ${z}.string(),
         copies: ${z}.number(),
         sourceVersion: ${z}.string(),
         values: ${z}.record(${z}.string(), ${z}.unknown()).optional(),
