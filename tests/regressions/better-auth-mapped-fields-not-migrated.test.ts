@@ -74,3 +74,60 @@ test("an unrelated schema change still updates the panel", async () => {
   expect(run.exitCodes).toEqual([]);
   expect(read(dir, "lib", "parsed-schema.ts")).toContain('"price"');
 });
+
+// Follow-up (PR #17 audit, finding 3 re-check): renaming the email column *and* updating
+// AUTH.config to match passed the schema check, so update-schema succeeded while the generated
+// sign-in still used the old column. Any change to the Better Auth settings the sign-in was
+// generated from must stop the update until there is a supported way to regenerate it.
+function editDesign(dir: string, edit: (auth: any) => void): void {
+  const file = path.join(dir, "acaraje-design.json");
+  const design = JSON.parse(fs.readFileSync(file, "utf-8"));
+  edit(design.AUTH.config);
+  fs.writeFileSync(file, JSON.stringify(design, null, 2));
+}
+
+test("renaming a mapped column and the design together still stops the update, and changes nothing", async () => {
+  const dir = await initProject("rest");
+  fs.writeFileSync(path.join(dir, "prisma", "schema.prisma"), WITH_PRICE(RENAMED_EMAIL));
+  editDesign(dir, (auth) => {
+    auth.models.user.fields.email = "emailAddress";
+  });
+  fs.writeFileSync(path.join(dir, "dry-run.txt"), "");
+  const before = snapshot(dir);
+  const { spawnSync } = require("child_process") as { spawnSync: jest.Mock };
+  spawnSync.mockClear();
+
+  const run = await runCommand("update-schema", dir, { confirms: [true, true, true] });
+
+  expect(run.exitCodes).toEqual([1]);
+  const output = run.output.join("\n");
+  expect(output).toContain("generated for different Better Auth settings");
+  expect(output).toContain("Nothing was changed");
+  expect(run.questions).toEqual([]);
+  expect(migrationsRun()).toEqual([]);
+  expect(snapshot(dir)).toEqual(before);
+  expect(read(dir, "lib", "auth", "better-auth.ts")).toContain('email: "mail"');
+});
+
+test("changing other Better Auth settings the sign-in was generated from also stops the update", async () => {
+  const dir = await initProject("rest");
+  editDesign(dir, (auth) => {
+    auth.access.allowedValues = ["ADMIN", "EDITOR"];
+  });
+
+  const run = await runCommand("update-schema", dir, { args: [{ dryRun: true }] });
+
+  expect(run.exitCodes).toEqual([1]);
+  expect(run.output.join("\n")).toContain("generated for different Better Auth settings");
+});
+
+test("a sign-in without the recorded settings stops the update instead of guessing", async () => {
+  const dir = await initProject("rest");
+  const file = path.join(dir, "lib", "auth", "better-auth.ts");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf-8").replace(/^\/\/ acaraje-auth-config:.*\n/m, ""));
+
+  const run = await runCommand("update-schema", dir, { args: [{ dryRun: true }] });
+
+  expect(run.exitCodes).toEqual([1]);
+  expect(run.output.join("\n")).toContain("lib/auth/better-auth.ts doesn't record the Better Auth settings");
+});

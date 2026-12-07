@@ -1,6 +1,7 @@
 import { code } from "ts-poet";
 import { ResolvedBetterAuth } from "../../../src/auth/validate";
 import { BetterAuthModel } from "../../../src/shared/design-config";
+import { authFingerprintLine } from "../../../src/auth/fingerprint";
 
 const KYSELY_TYPES = { postgresql: "postgres", mysql: "mysql", sqlite: "sqlite" } as const;
 
@@ -83,7 +84,8 @@ export const writeBetterAuthServer = (resolved: ResolvedBetterAuth, orm: "prisma
   // The options' entries, one level in, so they sit next to `database` and `plugins`.
   const body = tsLiteral(options).slice(1, -1).trim().replace(/,$/, "");
 
-  return code`${imports}
+  return code`${authFingerprintLine(resolved, orm)}
+${imports}
 
 export const auth = betterAuth({
   database: ${database},

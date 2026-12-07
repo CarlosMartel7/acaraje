@@ -3,7 +3,8 @@ import path from "path";
 import { prismaParser } from "../steps/prisma-parser";
 import { sqlParser } from "../steps/sql-parser";
 import { panelSchema } from "../auth/panel-schema";
-import { validateBetterAuth } from "../auth/validate";
+import { ResolvedBetterAuth, validateBetterAuth } from "../auth/validate";
+import { AUTH_FINGERPRINT_FILE, AUTH_FINGERPRINT_PREFIX, authFingerprint, readAuthFingerprint } from "../auth/fingerprint";
 import { isBetterAuth } from "../shared/design-config";
 import { UpdateConfig } from "./config";
 import { readGeneratedSchema } from "./generated-state";
@@ -30,10 +31,28 @@ export function parseCurrentSchema(config: UpdateConfig): PrismaSchema.ParsedSch
 // models and fields. There is no supported way to update it yet, so a schema that no longer fits
 // the mapping (a renamed, removed or retyped mapped field or model) stops the update before any
 // question or migration: migrating the database would leave sign-in on the old columns.
-function betterAuthIssues(config: UpdateConfig, schema: PrismaSchema.ParsedSchema): string[] {
-  if (!isBetterAuth(config.design)) return [];
+function betterAuthIssues(config: UpdateConfig, schema: PrismaSchema.ParsedSchema): { issues: string[]; resolved?: ResolvedBetterAuth } {
+  if (!isBetterAuth(config.design)) return { issues: [] };
   const result = validateBetterAuth(config.design.AUTH.config, schema, config.design.DATABASE.config);
-  return result.ok ? [] : result.issues;
+  return result.ok ? { issues: [], resolved: result.resolved } : { issues: result.issues };
+}
+
+// The design and the schema can also move together (a renamed column with AUTH.config updated to
+// match): they still agree, but the generated sign-in doesn't. lib/auth/better-auth.ts records the
+// settings it was generated for (src/auth/fingerprint.ts); anything else stops the update.
+function staleSignInMessage(config: UpdateConfig, resolved: ResolvedBetterAuth, baseDir: string): string | undefined {
+  const recorded = readAuthFingerprint(baseDir);
+  const expected = authFingerprint(resolved, config.orm);
+  if (recorded === expected) return undefined;
+  const problem = recorded
+    ? `The panel's sign-in (${AUTH_FINGERPRINT_FILE}) was generated for different Better Auth settings than ` +
+      "AUTH.config in acaraje-design.json and the schema now describe."
+    : `${AUTH_FINGERPRINT_FILE} doesn't record the Better Auth settings it was generated for (its ` +
+      `"${AUTH_FINGERPRINT_PREFIX.trim()}" line is missing), so update-schema can't tell whether it still fits.`;
+  return (
+    `${problem}\nupdate-schema can't regenerate the sign-in yet. Revert the changes to AUTH.config and to the ` +
+    "Better Auth models and fields, then run the update again. Nothing was changed and no migration ran."
+  );
 }
 
 // The current schema as the generic panel sees it: in a Better Auth panel, without the mapped
@@ -48,7 +67,7 @@ export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.
   if (!generated.ok) return { ok: false, message: generated.message };
 
   const parsed = parseCurrentSchema(config);
-  const authIssues = betterAuthIssues(config, parsed);
+  const { issues: authIssues, resolved } = betterAuthIssues(config, parsed);
   if (authIssues.length) {
     return {
       ok: false,
@@ -60,6 +79,8 @@ export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.
         "again. Nothing was changed and no migration ran.",
     };
   }
+  const stale = resolved && staleSignInMessage(config, resolved, baseDir);
+  if (stale) return { ok: false, message: stale };
   const panel = panelSchema(parsed, config.design);
   // Every mapped model resolved above, so this only fails on a bug.
   if (!panel.ok) return { ok: false, message: panel.issues.join("\n") };
