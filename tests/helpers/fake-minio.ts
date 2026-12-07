@@ -4,7 +4,7 @@ import { Readable } from "stream";
  * An in-memory stand-in for the "minio" package's Client, covering the calls the generated MinIO
  * storage code makes. Every instance shares `objects`, so a test can seed and inspect the bucket.
  */
-export function fakeMinio(objects: Map<string, Buffer>) {
+export function fakeMinio(objects: Map<string, Buffer>, options: { failToRemove?: Set<string> } = {}) {
   class Client {
     async bucketExists() {
       return true;
@@ -26,8 +26,17 @@ export function fakeMinio(objects: Map<string, Buffer>) {
       }
       return Readable.from(entries);
     }
+    // Like minio 8: per-object failures come back in the result instead of being thrown.
     async removeObjects(_bucket: string, names: string[]) {
-      for (const name of names) objects.delete(name);
+      const results: { Error?: { Code: string; Message: string; Key: string } }[] = [];
+      for (const name of names) {
+        if (options.failToRemove?.has(name)) {
+          results.push({ Error: { Code: "AccessDenied", Message: "Access Denied.", Key: name } });
+        } else {
+          objects.delete(name);
+        }
+      }
+      return results;
     }
     async removeObject(_bucket: string, name: string) {
       objects.delete(name);

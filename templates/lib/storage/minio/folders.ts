@@ -3,7 +3,7 @@ import { code } from "ts-poet";
 export const writeMinioFolders = () => code`
 import { getMinioClient, getMinioStorage } from "./storage";
 import { getMinioConfig } from "./config";
-import { StorageRequestError } from "./errors";
+import { PartialDeletionError, StorageRequestError } from "./errors";
 import {
   deletableFolderPrefix,
   normalizeFolderPrefix,
@@ -52,11 +52,28 @@ export async function deleteMinioFolderRecursive(folderId: string): Promise<void
     stream.on("error", reject);
   });
   if (objects.length === 0) return;
+
+  // removeObjects() reports the objects it couldn't delete in its result rather than throwing, so
+  // each batch's result is checked; a batch that throws leaves all of its objects. Every batch is
+  // attempted, and what is left is reported.
   const batchSize = 1000;
+  const remaining: string[] = [];
+  let firstError: unknown;
   for (let i = 0; i < objects.length; i += batchSize) {
     const batch = objects.slice(i, i + batchSize);
-    await client.removeObjects(bucket, batch);
+    try {
+      const results = await client.removeObjects(bucket, batch);
+      for (const result of results ?? []) {
+        if (result?.Error) remaining.push(result.Error.Key ?? "");
+      }
+    } catch (err) {
+      remaining.push(...batch);
+      firstError ??= err;
+    }
   }
+  if (remaining.length === 0) return;
+  if (remaining.length === objects.length && firstError !== undefined) throw firstError;
+  throw new PartialDeletionError(remaining.filter((key) => key !== ""));
 }
 `;
 
