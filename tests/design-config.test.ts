@@ -42,12 +42,13 @@ describe("validateDesignConfig", () => {
         PANEL: { config: { name: "Acaraje", api: "rest", docker: false, routes: { protected: [] } } },
         DATABASE: { config: { orm: "prisma", schemaPath: "/prisma" } },
         STORAGE: { enable: true, config: { provider: "minio" } },
+        AUTH: { config: { mode: "env" } },
       },
     });
   });
 
   test("keeps every value of the advanced README example", () => {
-    expect(validateDesignConfig(ADVANCED)).toEqual({ ok: true, config: ADVANCED });
+    expect(validateDesignConfig(ADVANCED)).toEqual({ ok: true, config: { ...ADVANCED, AUTH: { config: { mode: "env" } } } });
   });
 
   test("defaults the schema folder per ORM", () => {
@@ -145,6 +146,94 @@ describe("validateDesignConfig", () => {
   });
 });
 
+describe("validateDesignConfig: AUTH", () => {
+  const ACCESS = { field: "role", allowedValues: ["admin"] };
+  const betterAuth = (config: Record<string, unknown> = {}) => ({
+    ...BASIC,
+    AUTH: { config: { mode: "better-auth", access: ACCESS, ...config } },
+  });
+
+  test("keeps the environment-based sign-in when AUTH is left out", () => {
+    const result = validateDesignConfig(BASIC);
+    expect(result.ok && result.config.AUTH).toEqual({ config: { mode: "env" } });
+  });
+
+  test("fills Better Auth's standard names, email sign-in and scrypt for everything left out", () => {
+    const result = validateDesignConfig(betterAuth());
+    if (!result.ok) throw new Error(result.issues.join("\n"));
+    const auth = result.config.AUTH.config;
+    if (auth.mode !== "better-auth") throw new Error("expected better-auth");
+    expect(auth.signIn).toEqual({ identifiers: ["email"] });
+    expect(auth.hashing).toEqual({ algorithm: "scrypt" });
+    expect(auth.access).toEqual(ACCESS);
+    expect(auth.models.user).toMatchObject({ model: "User", fields: { email: "email", displayUsername: "displayUsername" } });
+    expect(auth.models.session.fields).toMatchObject({ token: "token", userId: "userId" });
+    expect(auth.models.account).toMatchObject({ model: "Account", fields: { password: "password", providerId: "providerId" } });
+    expect(auth.models.verification.model).toBe("Verification");
+  });
+
+  test("keeps edited mappings, identifiers and a disabled display username", () => {
+    const result = validateDesignConfig(
+      betterAuth({
+        signIn: { identifiers: ["username", "email"] },
+        models: {
+          user: { model: "Member", fields: { email: "mail", username: "login", displayUsername: null } },
+          account: { model: "Credential", fields: { password: "passwordHash" } },
+        },
+      }),
+    );
+    if (!result.ok || result.config.AUTH.config.mode !== "better-auth") throw new Error("expected a Better Auth design");
+    const auth = result.config.AUTH.config;
+    expect(auth.signIn.identifiers).toEqual(["username", "email"]);
+    expect(auth.models.user).toMatchObject({ model: "Member", fields: { email: "mail", username: "login", displayUsername: null, name: "name" } });
+    expect(auth.models.account).toMatchObject({ model: "Credential", fields: { password: "passwordHash", userId: "userId" } });
+  });
+
+  test("requires an access rule, so a Better Auth panel never opens to every account", () => {
+    expect(issuesOf({ ...BASIC, AUTH: { config: { mode: "better-auth" } } })).toEqual([
+      "AUTH.config.access: is required: set the field and the values that grant panel access",
+    ]);
+  });
+
+  test("reports invalid identifiers, hash algorithms, access rules and mappings together", () => {
+    expect(
+      issuesOf(
+        betterAuth({
+          signIn: { identifiers: ["email", "phone", "email"] },
+          hashing: { algorithm: "md5" },
+          access: { field: " ", allowedValues: [] },
+          models: { user: { fields: { email: "" } }, session: { fields: { nickname: "x" } } },
+        }),
+      ),
+    ).toEqual([
+      expect.stringMatching(/^AUTH\.config\.signIn\.identifiers\.1: /),
+      "AUTH.config.models.user.fields.email: Field name cannot be empty",
+      'AUTH.config.models.session.fields: Unrecognized key: "nickname"',
+      "AUTH.config.hashing.algorithm: unsupported password hash algorithm; supported: scrypt",
+      "AUTH.config.access.field: Access field cannot be empty",
+      "AUTH.config.access.allowedValues: List at least one allowed value",
+    ]);
+    expect(issuesOf(betterAuth({ signIn: { identifiers: [] }, access: { field: "role", allowedValues: ["admin", "admin"] } }))).toEqual([
+      "AUTH.config.signIn.identifiers: List at least one sign-in identifier",
+      "AUTH.config.access.allowedValues: Allowed values must not repeat",
+    ]);
+  });
+
+  test("rejects an unknown sign-in mode", () => {
+    expect(issuesOf({ ...BASIC, AUTH: { config: { mode: "oauth" } } })).toEqual([expect.stringMatching(/^AUTH\.config\.mode: /)]);
+  });
+
+  test("accepts field mappings named after secrets, but still rejects a secret anywhere else in AUTH", () => {
+    expect(validateDesignConfig(betterAuth({ models: { session: { fields: { token: "sessionToken" } } } })).ok).toBe(true);
+    expect(issuesOf(betterAuth({ password: "hunter2" }))).toEqual([
+      `AUTH.config.password: secrets must not be stored in ${DESIGN_FILE}; keep them in .env`,
+    ]);
+    expect(issuesOf(betterAuth({ models: { user: { password: "x" } } }))).toEqual([
+      `AUTH.config.models.user.password: secrets must not be stored in ${DESIGN_FILE}; keep them in .env`,
+    ]);
+  });
+});
+
 describe("readDesignConfig / writeDesignConfig", () => {
   test("reports a missing file with the path it looked at", () => {
     const dir = tmp();
@@ -175,7 +264,7 @@ describe("readDesignConfig / writeDesignConfig", () => {
 
     writeDesignConfig(result.config, dir);
 
-    expect(readDesignConfig(dir)).toEqual({ ok: true, config: ADVANCED });
+    expect(readDesignConfig(dir)).toEqual({ ok: true, config: { ...ADVANCED, AUTH: { config: { mode: "env" } } } });
     expect(fs.readFileSync(path.join(dir, DESIGN_FILE), "utf-8")).toMatch(/\n$/);
   });
 });

@@ -42,7 +42,7 @@ import writeFolderBreadcrumbs from '../../templates/components/routes/drive/view
 import writeFolderContentsTable from '../../templates/components/routes/drive/view/folder-contents-table'
 import writeDriveFolderBrowser from '../../templates/components/routes/drive/view/index'
 
-import writeLoginForm from '../../templates/components/routes/login/login-form'
+import writeLoginForm, { LoginField } from '../../templates/components/routes/login/login-form'
 
 import writeRelationsApiCalls from '../../templates/components/routes/relations/[[api-calls]]'
 import writeRelationsContent from '../../templates/components/routes/relations/index'
@@ -145,10 +145,20 @@ const QUERY_PROVIDER_FILES: Record<ApiLayer, () => { toString(): string }> = {
   trpc: writeTrpcQueryProviderComponent,
 }
 
-export function generateComponents(name: string, api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
+export function generateComponents(
+  name: string,
+  api: ApiLayer = "rest",
+  baseDir: string = process.cwd(),
+  // A Better Auth panel's login field (its sign-in identifiers); the .env admin's username otherwise.
+  loginField?: LoginField,
+): void {
   const componentsDir = path.join(baseDir, "components")
 
-  const componentFiles = { ...COMPONENT_FILES, 'providers/query-provider.tsx': QUERY_PROVIDER_FILES[api] }
+  const componentFiles = {
+    ...COMPONENT_FILES,
+    'providers/query-provider.tsx': QUERY_PROVIDER_FILES[api],
+    'routes/login/login-form.tsx': () => writeLoginForm(loginField),
+  }
   for (const [relativePath, write] of Object.entries(componentFiles)) {
     const outPath = path.join(componentsDir, relativePath)
     fs.mkdirSync(path.dirname(outPath), { recursive: true })

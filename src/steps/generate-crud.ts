@@ -25,6 +25,7 @@ import writeExportDownload from '../../templates/lib/export/download'
 import writeExportBudget from '../../templates/lib/export/budget'
 import writeExportRead from '../../templates/lib/export/read'
 import writeExportRoute from '../../templates/api/export/[model]/route'
+import writeRecordIds, { recordIdKind } from '../../templates/lib/crud/record-ids'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -34,6 +35,22 @@ import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
 import writeKyselyCrudHandlers from '../../templates/trpc/routers/crud/sql'
 import { ApiLayer } from '../shared/api-layer'
+
+// The project's database client singleton: lib/prisma.ts, or lib/db.ts built for the SQL provider.
+// Better Auth panels also need it before the rest of the panel exists, to check the database.
+export function generateDatabaseClient(
+  orm: "prisma" | "pure-sql",
+  dbProvider: "postgresql" | "mysql" | "sqlite" | undefined,
+  baseDir: string = process.cwd(),
+): void {
+  const libDir = path.join(baseDir, "lib")
+  fs.mkdirSync(libDir, { recursive: true })
+  if (orm === "prisma") {
+    fs.writeFileSync(path.join(libDir, "prisma.ts"), writePrisma().toString())
+  } else {
+    fs.writeFileSync(path.join(libDir, "db.ts"), writeDbClient(dbProvider!).toString())
+  }
+}
 
 export function generateCRUD(
   schema: PrismaSchema.ParsedSchema,
@@ -81,15 +98,17 @@ export function generateCRUD(
   // generate-rest-of-api and generate-seeder), which imports only "@/lib/model-store" and so
   // never needs to know which client the project uses.
   if (orm === "prisma") {
-    fs.writeFileSync(path.join(libDir, "prisma.ts"), writePrisma().toString())
+    generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
     fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
+    // The REST routes convert ids to each model's id type through it.
+    fs.writeFileSync(path.join(libCrudDir, "record-ids.ts"), writeRecordIds().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
     // sql-parser.ts only ever sets datasource.provider to one of postgresql/mysql/sqlite
     // (it comes straight from the validated "prov" prompt), so this cast is safe.
     const dbProvider = schema.datasource!.provider as "postgresql" | "mysql" | "sqlite"
-    fs.writeFileSync(path.join(libDir, "db.ts"), writeDbClient(dbProvider).toString())
+    generateDatabaseClient("pure-sql", dbProvider, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
@@ -167,24 +186,26 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
   const modelVar = currModel.name.charAt(0).toLowerCase() + currModel.name.slice(1);
   const prisma = `prisma.${modelVar}`;
 
+  const idKind = recordIdKind(currModel);
+
   const indexCode = code`
     import { prisma } from "@/lib/prisma";
 
-    ${P.writeCreateFoo(prisma)}
+    ${P.writeCreateFoo(prisma, currModel.name)}
 
     ${P.writeReadFoo(currModel, prisma, caseInsensitive)}
 
-    ${P.writeDeleteFoo(prisma)}
+    ${P.writeDeleteFoo(prisma, idKind)}
   `
 
   const idCode = code`
     import { prisma } from "@/lib/prisma";
 
-    ${P_id.writeReadFoo(prisma)}
+    ${P_id.writeReadFoo(prisma, idKind)}
 
-    ${P_id.writeUpdateFoo(prisma)}
+    ${P_id.writeUpdateFoo(prisma, idKind, currModel.name)}
 
-    ${P_id.writeDeleteFoo(prisma)}
+    ${P_id.writeDeleteFoo(prisma, idKind)}
   `
 
   const optionsCode = code`
