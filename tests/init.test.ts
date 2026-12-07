@@ -392,7 +392,7 @@ describe("pure-sql + Vercel Blob (basic installation)", () => {
   test("generates the Vercel Blob storage code with the chosen access", () => {
     const config = fs.readFileSync(path.join(outDir, "lib", "storage", "config.ts"), "utf-8");
     expect(config).toContain('VERCEL_BLOB_ACCESS: Storage.BlobAccess = "public"');
-    expect(fs.readFileSync(path.join(outDir, "lib", "storage", "info.ts"), "utf-8")).toContain('{ driver: "vercel-blob", access: "public" }');
+    expect(fs.readFileSync(path.join(outDir, "lib", "storage", "info.ts"), "utf-8")).toMatch(/driver: "vercel-blob",\s+access: "public"/);
   });
 
   test("leaves the read-write token for the developer to fill in .env", () => {

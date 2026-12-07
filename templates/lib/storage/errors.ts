@@ -51,6 +51,15 @@ export class StorageConflictError extends Error {
   }
 }
 
+/** A replace on a store that can't refuse a write over a newer version (the local Blob emulator). */
+export class ReplaceUnsupportedError extends Error {
+  readonly status = 409;
+  constructor(message = "This store can't replace a file safely: rename the upload, or delete the existing file first.") {
+    super(message);
+    this.name = "ReplaceUnsupportedError";
+  }
+}
+
 /** An upload larger than the panel accepts. */
 export class FileTooLargeError extends Error {
   readonly status = 413;
@@ -68,6 +77,7 @@ export function storageErrorStatus(err: unknown): number {
     err instanceof StorageUnavailableError ||
     err instanceof PartialDeletionError ||
     err instanceof StorageConflictError ||
+    err instanceof ReplaceUnsupportedError ||
     err instanceof FileTooLargeError
   ) {
     return err.status;

@@ -106,6 +106,11 @@ export class MinioStorage implements Storage.ObjectStorage {
     return null;
   }
 
+  /** The store refuses a stale write itself (If-Match). */
+  supportsConditionalReplace(): boolean {
+    return true;
+  }
+
   async writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<Storage.FileVersion> {
     // putObject() can't send conditional headers, so this is the S3 PutObject request itself:
     // MinIO stores the object only if the path is free (If-None-Match) or still at the version

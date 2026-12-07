@@ -517,8 +517,10 @@ npm run dev
 
 Files live in the `vercel_blob_data` Docker volume, so they survive `docker compose restart` and
 `docker compose down`/`up`; `docker compose down -v` deletes them. The emulator is for local
-development only: it doesn't enforce private access or every write condition, so check access
-and concurrent replaces against a hosted store before relying on them.
+development only: it doesn't enforce private access, so check access against a hosted store
+before relying on it. It also ignores the version condition a replace depends on, so Drive
+doesn't offer **Replace** on it (the panel refuses replaces whenever `VERCEL_BLOB_API_URL` is
+set): rename the upload, or delete the existing file and upload again.
 
 **Without Docker**, the generated `.env` has an empty `BLOB_READ_WRITE_TOKEN=`: paste the
 read-write token of a hosted store (Vercel dashboard → Storage → your store → `.env.local`) and
@@ -550,8 +552,9 @@ The token stays on the server: never put it in a `NEXT_PUBLIC_*` variable or com
 Drive refuses a file that already exists in the target folder instead of overwriting it. It shows
 the existing file's size and date, and you can rename yours or replace the existing file. A replace
 happens only if the existing file is still the version you saw; if it changed in the meantime, you
-are shown the new version to review again. Each store enforces this itself (MinIO and Blob by
-ETag, GCS by generation), so two people replacing the same file can't overwrite each other.
+are shown the new version to review again. Each store enforces this itself (MinIO and hosted Blob
+by ETag, GCS by generation), so two people replacing the same file can't overwrite each other.
+Where the store can't enforce it (the local Vercel Blob emulator), replacing isn't offered.
 
 Uploads pass through the panel's server, so each file has a size limit that Drive shows and
 enforces before sending anything:

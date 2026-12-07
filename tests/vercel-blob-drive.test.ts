@@ -88,7 +88,7 @@ describe("browsing", () => {
   });
 
   test("storage-config reports the provider and the store's access", async () => {
-    const info = { driver: "vercel-blob", access: "private", uploadLimitBytes: 4 * 1024 * 1024 };
+    const info = { driver: "vercel-blob", access: "private", uploadLimitBytes: 4 * 1024 * 1024, replaceSupported: true };
     expect((await rest(fakeVercelBlob()).storageConfig()).body).toEqual(info);
     expect(await trpc(fakeVercelBlob()).storageConfig.call()).toEqual(info);
   });
@@ -226,7 +226,6 @@ describe("uploads", () => {
       conflict: { key: "docs/report.txt", name: "report.txt", version: before.etag, size: before.body.length },
     });
     expect(store.objects.get("docs/report.txt")).toBe(before);
-    expect(store.calls.filter((c) => c.op === "put")).toEqual([]);
   });
 
   test("replacing the reviewed version overwrites the file in place", async () => {
@@ -240,11 +239,8 @@ describe("uploads", () => {
     expect(store.objects.get("docs/report.txt")?.body.toString()).toBe("new content");
   });
 
-  test.each([
-    ["hosted Blob, which enforces ifMatch", true],
-    ["the emulator, which ignores ifMatch", false],
-  ])("a file changed after review is not replaced on %s; the new version comes back to review", async (_label, enforceIfMatch) => {
-    const store = fakeVercelBlob({ enforceIfMatch });
+  test("a file changed after review is not replaced; the new version comes back to review", async () => {
+    const store = fakeVercelBlob();
     store.seed("docs/report.txt");
     const reviewed = store.objects.get("docs/report.txt")!.etag;
     store.overwrite("docs/report.txt", "someone else's edit");
@@ -256,6 +252,29 @@ describe("uploads", () => {
     expect(response.body.error).toBe('"report.txt" changed after you reviewed it. Review the current file before replacing it.');
     expect(response.body.conflict.version).toBe(changed);
     expect(store.objects.get("docs/report.txt")?.body.toString()).toBe("someone else's edit");
+  });
+
+  test("the emulator, which ignores ifMatch, refuses every replace and reports it can't replace", async () => {
+    process.env.VERCEL_BLOB_API_URL = "http://localhost:3100/api/blob";
+    try {
+      const store = fakeVercelBlob({ enforceIfMatch: false });
+      store.seed("docs/report.txt");
+      const reviewed = store.objects.get("docs/report.txt")!.etag;
+
+      const response = await restUpload(store, upload(store, { name: "report.txt", replaceVersion: reviewed }));
+      await expect(trpc(store).upload.call(upload(store, { name: "report.txt", replaceVersion: reviewed }))).rejects.toMatchObject({ code: "CONFLICT" });
+
+      expect(response.status).toBe(409);
+      expect(response.body.error).toMatch(/can't replace a file safely: rename the upload/);
+      expect(store.objects.get("docs/report.txt")?.body.toString()).toBe("docs/report.txt");
+      expect(store.calls.filter((c) => c.op === "put")).toEqual([]);
+      expect((await trpc(store).storageConfig.call()).replaceSupported).toBe(false);
+      // A new file still can't overwrite a taken path there.
+      expect((await restUpload(store, upload(store, { name: "report.txt" }))).status).toBe(409);
+      expect(store.objects.get("docs/report.txt")?.body.toString()).toBe("docs/report.txt");
+    } finally {
+      delete process.env.VERCEL_BLOB_API_URL;
+    }
   });
 
   test("a change between the check and the write is refused by the store's own condition", async () => {

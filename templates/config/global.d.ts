@@ -66,6 +66,8 @@ declare namespace Storage {
     access: BlobAccess;
     /** Largest file Drive uploads accept, in bytes; null when the panel sets no limit. */
     uploadLimitBytes: number | null;
+    /** Whether an existing file can be replaced: only on stores that enforce the reviewed version. */
+    replaceSupported: boolean;
   }
 
   /** A store-assigned tag that changes on every write to a path (ETag, or GCS generation). */
@@ -173,6 +175,11 @@ declare namespace Storage {
      * at that version. Throws StorageConflictError, carrying what is there now, otherwise.
      */
     writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<FileVersion>;
+    /**
+     * Whether the store itself refuses a write whose \`ifVersion\` is no longer current. Where it
+     * doesn't, replacing a file can't be made safe, so writeFile refuses \`ifVersion\` writes.
+     */
+    supportsConditionalReplace(): boolean;
   }
 }
 

@@ -10,7 +10,7 @@ export const writeStorageUpload = (storage: StorageProvider) => {
 import { get${id}Storage } from "./storage";
 import { getUploadLimitBytes } from "./info";
 import { normalizeFolderPrefix, sanitizeObjectName } from "./paths";
-import { FileTooLargeError, StorageConflictError, StorageRequestError } from "./errors";
+import { FileTooLargeError, ReplaceUnsupportedError, StorageConflictError, StorageRequestError } from "./errors";
 
 export interface DriveUpload {
   file: File;
@@ -44,10 +44,12 @@ export async function uploadDriveFile({ file, folderId, displayName, replaceVers
     );
   }
 
+  const storage = get${id}Storage();
+  if (replaceVersion && !storage.supportsConditionalReplace()) throw new ReplaceUnsupportedError();
+
   const key = normalizeFolderPrefix(folderId) + sanitizeObjectName(name);
   const contentType = file.type || "application/octet-stream";
   const body = Buffer.from(await file.arrayBuffer());
-  const storage = get${id}Storage();
 
   const write = (ifVersion: string | null) => storage.writeFile(key, body, { contentType, ifVersion });
   let written: Storage.FileVersion;

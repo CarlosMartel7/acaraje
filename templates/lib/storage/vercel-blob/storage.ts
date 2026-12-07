@@ -17,7 +17,7 @@ const Readable = imp("t:Readable@stream");
 
 export const writeVercelBlobStorage = () => code`
 import { getVercelBlobConfig } from "./config";
-import { StorageConfigurationError, StorageConflictError, StorageUnavailableError } from "./errors";
+import { ReplaceUnsupportedError, StorageConfigurationError, StorageConflictError, StorageUnavailableError } from "./errors";
 
 let blobImpl: VercelBlobStorage | null = null;
 
@@ -180,13 +180,22 @@ export class VercelBlobStorage implements Storage.ObjectStorage {
     }
   }
 
+  /**
+   * Hosted Blob refuses a write whose ifMatch is stale. A store reached through VERCEL_BLOB_API_URL,
+   * such as the local emulator, may not: the emulator ignores ifMatch, and checking the version
+   * first would leave a gap in which another write is overwritten. Replacing is refused there.
+   */
+  supportsConditionalReplace(): boolean {
+    return !process.env.VERCEL_BLOB_API_URL;
+  }
+
   async writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<Storage.FileVersion> {
-    // Hosted Blob enforces both conditions atomically: allowOverwrite: false refuses a taken path,
-    // ifMatch refuses another version. The check before the write also catches a changed file on
-    // stores that don't enforce ifMatch, such as the local emulator.
-    const current = await this.statFile(key);
-    if (options.ifVersion === null ? current !== null : current?.version !== options.ifVersion) {
-      throw new StorageConflictError(current);
+    // allowOverwrite: false refuses a taken path (on the emulator too); ifMatch refuses another
+    // version, on stores that enforce it.
+    if (options.ifVersion !== null && !this.supportsConditionalReplace()) {
+      throw new ReplaceUnsupportedError(
+        "The local Vercel Blob emulator can't replace a file safely: rename the upload, or delete the existing file first. Hosted Blob stores support replacing.",
+      );
     }
     try {
       const result = await blobRequest(

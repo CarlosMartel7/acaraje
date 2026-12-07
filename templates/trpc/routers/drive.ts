@@ -10,6 +10,7 @@ const listFolderContents = imp("listFolderContents@@/lib/storage")
 const deleteStorageSelection = imp("deleteStorageSelection@@/lib/storage")
 const StorageRequestError = imp("StorageRequestError@@/lib/storage")
 const FileTooLargeError = imp("FileTooLargeError@@/lib/storage")
+const ReplaceUnsupportedError = imp("ReplaceUnsupportedError@@/lib/storage")
 const getStorageInfo = imp("getStorageInfo@@/lib/storage")
 const uploadDriveFile = imp("uploadDriveFile@@/lib/storage")
 
@@ -27,6 +28,7 @@ export const writeDriveRouter = (storage: StorageProvider) => {
 function storageError(err: unknown, fallback: string): never {
   if (err instanceof ${StorageRequestError}) throw new ${TRPCError}({ code: "BAD_REQUEST", message: err.message, cause: err });
   if (err instanceof ${FileTooLargeError}) throw new ${TRPCError}({ code: "PAYLOAD_TOO_LARGE", message: err.message, cause: err });
+  if (err instanceof ${ReplaceUnsupportedError}) throw new ${TRPCError}({ code: "CONFLICT", message: err.message, cause: err });
   ${internalError}(err, fallback);
 }
 

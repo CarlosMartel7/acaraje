@@ -38,7 +38,7 @@ describe.each(["rest", "trpc"] as ApiLayer[])("Vercel Blob storage (%s)", (api) 
   });
 
   test("reports vercel-blob and the store's access as the panel's storage info", () => {
-    expect(read(dir, "lib", "storage", "info.ts")).toContain('{ driver: "vercel-blob", access: "private" }');
+    expect(read(dir, "lib", "storage", "info.ts")).toMatch(/driver: "vercel-blob",\s+access: "private"/);
     const source = api === "rest" ? read(dir, "app", "api", "drive", "storage-config", "route.ts") : read(dir, "server", "trpc", "routers", "drive.ts");
     expect(source).toContain("getStorageInfo");
   });
@@ -62,7 +62,7 @@ test("a store is private unless public access was chosen", () => {
   expect(read(blobPanel("rest"), "lib", "storage", "config.ts")).toContain('VERCEL_BLOB_ACCESS: Storage.BlobAccess = "private"');
   const publicPanel = blobPanel("rest", "public");
   expect(read(publicPanel, "lib", "storage", "config.ts")).toContain('VERCEL_BLOB_ACCESS: Storage.BlobAccess = "public"');
-  expect(read(publicPanel, "lib", "storage", "info.ts")).toContain('{ driver: "vercel-blob", access: "public" }');
+  expect(read(publicPanel, "lib", "storage", "info.ts")).toMatch(/driver: "vercel-blob",\s+access: "public"/);
 });
 
 test("uploads keep the exact object path (no random suffix)", () => {

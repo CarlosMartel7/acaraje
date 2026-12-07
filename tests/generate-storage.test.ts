@@ -100,8 +100,8 @@ test("uploads go through lib/storage/upload.ts, which calls the driver-specific 
 });
 
 test("lib/storage/info.ts bakes in the literal driver name, and storage-config serves it", () => {
-  expect(minio.lib["info.ts"]).toContain('{ driver: "minio", access: "private" }');
-  expect(gcs.lib["info.ts"]).toContain('{ driver: "gcs", access: "private" }');
+  expect(minio.lib["info.ts"]).toMatch(/driver: "minio",\s+access: "private"/);
+  expect(gcs.lib["info.ts"]).toMatch(/driver: "gcs",\s+access: "private"/);
   expect(minio.api["storage-config"]).toContain("getStorageInfo");
 });
 

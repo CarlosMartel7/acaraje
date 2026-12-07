@@ -55,6 +55,7 @@ export { driveFileUrl } from "./file-url";
 export {
     FileTooLargeError,
     PartialDeletionError,
+    ReplaceUnsupportedError,
     StorageConfigurationError,
     StorageConflictError,
     StorageRequestError,

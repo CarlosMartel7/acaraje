@@ -21,8 +21,9 @@
  * Files they create are deleted afterwards.
  *
  * Emulator fidelity gaps these checks account for (ghcr.io/payloadcms/vercel-blob-emulator:1.0.2):
- * it serves private files without credentials, ignores ifMatch, reports a taken path on a
- * no-overwrite put as an unknown error, and streams downloads without Content-Length.
+ * it serves private files without credentials, ignores ifMatch (so panels refuse to replace files
+ * on it), reports a taken path on a no-overwrite put as an unknown error, and streams downloads
+ * without Content-Length.
  */
 import { execFileSync, spawn, ChildProcess } from "child_process";
 import fs from "fs";
@@ -285,7 +286,8 @@ const COMBINATIONS: [Orm, Api, BlobAccess][] = [
       expect((await browser.contents("")).status).toBe(401);
       expect((await browser.signIn()).status).toBe(200);
 
-      expect((await browser.storageConfig()).body).toEqual({ driver: "vercel-blob", access, uploadLimitBytes: 4 * 1024 * 1024 });
+      // The emulator ignores ifMatch, so the panel offers no replace there.
+      expect((await browser.storageConfig()).body).toEqual({ driver: "vercel-blob", access, uploadLimitBytes: 4 * 1024 * 1024, replaceSupported: false });
 
       // Folders, including an empty one, and a nested upload.
       expect((await browser.createFolder("docs")).body).toMatchObject({ id: "docs/", name: "docs" });
@@ -299,10 +301,14 @@ const COMBINATIONS: [Orm, Api, BlobAccess][] = [
       const reviewed = conflictVersion(again);
       expect((await browser.file("docs/report.txt")).text).toBe("first version");
 
-      // A replace of a version that changed after review is refused; the reviewed one replaces.
-      const stale = await browser.upload("report.txt", "stale replace", "docs/", "\"not-the-current-version\"");
-      expect(conflictVersion(stale)).toBe(reviewed);
-      expect(uploaded(await browser.upload("report.txt", "replaced", "docs/", reviewed))).toBeTruthy();
+      // The emulator can't refuse a write over a newer version, so every replace is refused,
+      // even of the reviewed version; the file is replaced by deleting it and uploading again.
+      const replace = await browser.upload("report.txt", "replaced", "docs/", reviewed);
+      expect(replace.status).toBe(409);
+      expect(replace.body.error).toContain("can't replace a file safely");
+      expect((await browser.file("docs/report.txt")).text).toBe("first version");
+      expect((await browser.deleteSelection({ files: ["docs/report.txt"] })).status).toBe(200);
+      expect(uploaded(await browser.upload("report.txt", "replaced", "docs/"))).toBeTruthy();
       expect((await browser.file("docs/report.txt")).text).toBe("replaced");
 
       // The upload limit is enforced before anything is stored.

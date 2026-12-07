@@ -50,6 +50,9 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
   const uploadMutation = ${useDriveUpload}();
   const { data: storageInfo } = ${useStorageConfig}();
   const uploadLimit = storageInfo?.uploadLimitBytes ?? null;
+  // The local Blob emulator can't guarantee a replace only hits the reviewed version, so there a
+  // conflict can only be resolved by renaming (or deleting the existing file first).
+  const replaceSupported = storageInfo?.replaceSupported ?? false;
 
   const updateFile = ${useCallback}(
     (id: string, patch: Partial<Drive.SelectedFile>) =>
@@ -294,7 +297,12 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
                       {item.error}
                     </span>
                   )}
-                  {item.status === "conflict" && item.conflict && (
+                  {item.status === "conflict" && item.conflict && !replaceSupported && (
+                    <span className="flex-shrink-0 text-[11px] text-muted-foreground" title="This store can't replace files safely">
+                      Rename to upload
+                    </span>
+                  )}
+                  {item.status === "conflict" && item.conflict && replaceSupported && (
                     <${Button}
                       variant="outline"
                       size="sm"

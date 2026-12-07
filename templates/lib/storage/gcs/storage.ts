@@ -106,6 +106,11 @@ export class GcsStorage implements Storage.ObjectStorage {
     return null;
   }
 
+  /** The store refuses a stale write itself (ifGenerationMatch). */
+  supportsConditionalReplace(): boolean {
+    return true;
+  }
+
   async writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<Storage.FileVersion> {
     // GCS stores the object only if its generation still matches, atomically; generation 0 means
     // "no object at this path".
