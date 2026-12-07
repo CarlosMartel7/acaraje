@@ -3,7 +3,6 @@ import { code, imp } from "ts-poet";
 const Link = imp("Link=next/link")
 const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 const ChevronLeft = imp("ChevronLeft@lucide-react")
-const CheckCircle = imp("CheckCircle@lucide-react")
 const AlertCircle = imp("AlertCircle@lucide-react")
 const Card = imp("Card@@/components/ui/card")
 const DynamicForm = imp("DynamicForm@@/components/routes/crud/dynamic-form")
@@ -12,7 +11,7 @@ const AcarajeCalls_crud_edit = imp("AcarajeCalls_crud_edit=./[[api-calls]]")
 
 export const writeCrudEditContent = () => code`
 export function CrudEditContent() {
-  const { model, id, router, schemaData, record, modelDef, saving, success, error, handleSubmit } =
+  const { model, id, router, schemaData, record, modelDef, saving, error, handleSubmit } =
     ${AcarajeCalls_crud_edit}();
 
   return (
@@ -32,13 +31,6 @@ export function CrudEditContent() {
         </h1>
         <p className="text-muted-foreground text-sm font-mono mt-1 truncate">{id}</p>
       </div>
-
-      {success && (
-        <div className="flex items-center gap-3 px-4 py-3 rounded border border-emerald-500/30 bg-emerald-500/5 text-emerald-400 text-sm">
-          <${CheckCircle} className="w-4 h-4" />
-          Saved successfully
-        </div>
-      )}
 
       {error && (
         <div className="flex items-center gap-3 px-4 py-3 rounded border border-destructive/30 bg-destructive/5 text-red-400 text-sm">

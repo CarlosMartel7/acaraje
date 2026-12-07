@@ -6,6 +6,9 @@ const useMemo = imp("useMemo@react")
 const useState = imp("useState@react")
 const useCrudDelete = imp("useCrudDelete@@/query/hooks/use-crud")
 const useCrudList = imp("useCrudList@@/query/hooks/use-crud")
+const notify = imp("notify@@/lib/notify")
+const ToastOutcome = imp("t:ToastOutcome@@/lib/notify")
+const CRUD_DELETE_ALL_SENTINEL = imp("CRUD_DELETE_ALL_SENTINEL@@/components/routes/crud/[model]/delete-modal")
 const emptyFilterGroup = imp("emptyFilterGroup@@/lib/crud/resolve-filters")
 const toFilterGroup = imp("toFilterGroup@@/lib/crud/resolve-filters")
 const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
@@ -55,9 +58,36 @@ export default function AcarajeCalls_crud() {
     return source ? ${selectExportColumns}(source, "visible") : [];
   }, [schemaData, model]);
 
+  // One toast per confirmed delete. Bulk deletes report the count the API confirms; fewer than
+  // requested means the rest no longer existed. On failure the confirmation stays open.
   const handleDelete = async () => {
     if (deleteIds.length === 0) return;
-    await deleteMutation.mutateAsync(deleteIds);
+    const all = deleteIds.length === 1 && deleteIds[0] === ${CRUD_DELETE_ALL_SENTINEL};
+    const requested = all ? null : deleteIds.length;
+    const records = (n: number) => \`\${n.toLocaleString()} \${n === 1 ? "record" : "records"}\`;
+    try {
+      await ${notify}.track(deleteMutation.mutateAsync(deleteIds), {
+        loading: requested === 1 ? "Deleting record…" : "Deleting records…",
+        success: (result: unknown): ${ToastOutcome} => {
+          if (requested === 1) return "Record deleted";
+          const deleted = (result as { deleted?: unknown } | undefined)?.deleted;
+          if (typeof deleted !== "number") return all ? \`All \${model} records deleted\` : \`\${records(requested!)} deleted\`;
+          if (requested !== null && deleted < requested) {
+            const missing = requested - deleted;
+            return {
+              kind: "alert",
+              title: \`Deleted \${deleted.toLocaleString()} of \${records(requested)}\`,
+              description: \`\${missing === 1 ? "The other one" : \`The other \${missing.toLocaleString()}\`} no longer existed.\`,
+            };
+          }
+          return \`\${records(deleted)} deleted\`;
+        },
+        // The route's error text can be a raw database message, so it stays out of the toast.
+        error: { title: requested === 1 ? "Couldn't delete the record" : "Couldn't delete the records", description: "The server reported an error. Try again." },
+      });
+    } catch {
+      return;
+    }
     setDeleteIds([]);
     setSelectedIds(new Set());
   };

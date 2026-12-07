@@ -11,6 +11,7 @@ const RefreshCw = imp("RefreshCw@lucide-react")
 const cn = imp("cn@@/lib/utils")
 const ACARAJE_BASE = imp("ACARAJE_BASE@@/lib/acaraje-routes")
 const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
+const notify = imp("notify@@/lib/notify")
 
 export const writeTopbarComponent = () => code`
 /** Human labels for the first path segment under the panel's base path. */
@@ -53,8 +54,15 @@ export function Topbar({ username }: { username?: string }) {
   const queryClient = ${useQueryClient}();
   const crumbs = buildCrumbs(pathname);
 
+  // A successful sign-out just redirects; a failed one leaves the session as it is and says so.
   const signOut = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    try {
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) throw new Error(\`HTTP \${res.status}\`);
+    } catch {
+      ${notify}.error({ title: "Couldn't sign out", description: "You're still signed in. Try again." });
+      return;
+    }
     router.replace("/login");
     router.refresh();
   };
