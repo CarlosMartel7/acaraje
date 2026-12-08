@@ -9,6 +9,14 @@ const TSC = path.join(ROOT, "node_modules", ".bin", "tsc");
 const STUBS_DIR = ".acaraje-type-check";
 
 /**
+ * The target generated code is checked at. Panels compile with target es5 (their TypeScript 5, and
+ * update-schema never changes an existing panel's tsconfig.json), but this repository's
+ * TypeScript 7 accepts nothing below ES2015. ES2015 still refuses syntax from ES2016 on, such as
+ * ** on bigint, which would fail a panel's `next build`.
+ */
+const PANEL_CHECK_TARGET = "ES2015";
+
+/**
  * Type-checks the schema-dependent code `acaraje init` and `acaraje update-schema` generate in a
  * panel (`dir`): the CRUD routes (REST) or crud router and handlers (tRPC), the seed endpoints and
  * the lib/seeder code they use, lib/crud, lib/export, lib/import, the export and import routes and lib/parsed-schema.ts. Compiled with the repository's own `tsc` in strict mode against the real
@@ -90,7 +98,7 @@ export declare function internalError(err: unknown, fallback: string): never;
     tsconfig,
     JSON.stringify({
       compilerOptions: {
-        target: "ES2022",
+        target: PANEL_CHECK_TARGET,
         module: "esnext",
         moduleResolution: "bundler",
         lib: ["ES2022", "DOM"],
@@ -194,7 +202,7 @@ export declare class NextResponse extends Response {
     tsconfig,
     JSON.stringify({
       compilerOptions: {
-        target: "ES2022",
+        target: PANEL_CHECK_TARGET,
         module: "esnext",
         moduleResolution: "bundler",
         lib: ["ES2022", "DOM"],
@@ -302,7 +310,7 @@ export declare function internalError(err: unknown, fallback: string): never;
     tsconfig,
     JSON.stringify({
       compilerOptions: {
-        target: "ES2022",
+        target: PANEL_CHECK_TARGET,
         module: "esnext",
         moduleResolution: "bundler",
         lib: ["ES2022", "DOM", "DOM.Iterable"],
