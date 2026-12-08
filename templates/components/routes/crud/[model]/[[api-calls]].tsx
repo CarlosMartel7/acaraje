@@ -6,6 +6,9 @@ const useMemo = imp("useMemo@react")
 const useState = imp("useState@react")
 const useCrudDelete = imp("useCrudDelete@@/query/hooks/use-crud")
 const useCrudList = imp("useCrudList@@/query/hooks/use-crud")
+const notify = imp("notify@@/lib/notify")
+const deleteOutcome = imp("deleteOutcome@@/components/routes/crud/[model]/delete-outcome")
+const CRUD_DELETE_ALL_SENTINEL = imp("CRUD_DELETE_ALL_SENTINEL@@/components/routes/crud/[model]/delete-modal")
 const useCrudDuplicate = imp("useCrudDuplicate@@/query/hooks/use-crud")
 const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
 const planDuplication = imp("planDuplication@@/lib/crud/duplication")
@@ -100,9 +103,22 @@ export default function AcarajeCalls_crud() {
     return source ? ${selectExportColumns}(source, "visible") : [];
   }, [schemaData, model]);
 
+  // One toast per delete, worded from what the API confirmed (./delete-outcome.ts). On failure the
+  // confirmation stays open.
   const handleDelete = async () => {
     if (deleteIds.length === 0) return;
-    await deleteMutation.mutateAsync(deleteIds);
+    const all = deleteIds.length === 1 && deleteIds[0] === ${CRUD_DELETE_ALL_SENTINEL};
+    const requested = all ? null : deleteIds.length;
+    try {
+      await ${notify}.track(deleteMutation.mutateAsync(deleteIds), {
+        loading: requested === 1 ? "Deleting record…" : "Deleting records…",
+        success: (result: unknown) => ${deleteOutcome}(requested, result),
+        // The route's error text can be a raw database message, so it stays out of the toast.
+        error: { title: requested === 1 ? "Couldn't delete the record" : "Couldn't delete the records", description: "The server reported an error. Try again." },
+      });
+    } catch {
+      return;
+    }
     setDeleteIds([]);
     setSelectedIds(new Set());
   };

@@ -40,6 +40,7 @@ const packageJson = {
     "db:seed": "tsx prisma/seed.ts",
   },
   dependencies: {
+    "@base-ui/react": "^1.9.0",
     "@faker-js/faker": "^10.3.0",
     "@google-cloud/storage": "^7.21.0",
     "@lucide/lab": "^0.1.2",
@@ -56,7 +57,6 @@ const packageJson = {
     "@radix-ui/react-separator": "^1.1.0",
     "@radix-ui/react-slot": "^1.1.0",
     "@radix-ui/react-tabs": "^1.1.1",
-    "@radix-ui/react-toast": "^1.2.2",
     "@radix-ui/react-tooltip": "^1.1.4",
     "@tanstack/charts": "^0.12.0",
     "@tanstack/react-form": "^1.33.5",
@@ -79,7 +79,6 @@ const packageJson = {
     next: "^16.4.6",
     react: "^19.0.0",
     "react-dom": "^19.0.0",
-    sonner: "^2.0.7",
     "tailwind-merge": "^2.5.5",
     "tailwindcss-animate": "^1.0.7",
     zod: "^4.4.3",

@@ -4,6 +4,7 @@ import { sanitizeProjectName } from './generate-folders'
 import { ApiLayer } from '../shared/api-layer'
 
 import writeUtils from '../../templates/lib/utils'
+import writeNotify from '../../templates/lib/notify'
 import writeAcarajeRoutes from '../../templates/lib/acaraje-routes'
 
 import writeConnectionBadgeComponent from '../../templates/components/connection-badge'
@@ -19,6 +20,7 @@ import writeDynamicForm from '../../templates/components/routes/crud/dynamic-for
 import writeCrudListApiCalls from '../../templates/components/routes/crud/[model]/[[api-calls]]'
 import writeCrudListContent from '../../templates/components/routes/crud/[model]/index'
 import writeDeleteModal from '../../templates/components/routes/crud/[model]/delete-modal'
+import writeDeleteOutcome from '../../templates/components/routes/crud/[model]/delete-outcome'
 import writeDuplicateModal from '../../templates/components/routes/crud/[model]/duplicate-modal'
 import writeExportDialog from '../../templates/components/routes/crud/[model]/export-dialog'
 import writeImportDialog from '../../templates/components/routes/crud/[model]/import-dialog'
@@ -70,9 +72,9 @@ import writeConfirmDialog from '../../templates/components/ui/confirm-dialog'
 import writeInputComponent from '../../templates/components/ui/input'
 import writeSelectComponent from '../../templates/components/ui/select'
 import writeSkeletonComponent from '../../templates/components/ui/skeleton'
-import writeSonnerComponent from '../../templates/components/ui/sonner'
 import writeTableComponent from '../../templates/components/ui/table'
 import writeTabsComponent from '../../templates/components/ui/tabs'
+import writeToastComponent from '../../templates/components/ui/toast'
 import writeTooltipComponent from '../../templates/components/ui/tooltip'
 
 // Relative output path (under components/) -> the write function producing that file's content.
@@ -89,6 +91,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/[[api-calls]].tsx': writeCrudListApiCalls,
   'routes/crud/[model]/index.tsx': writeCrudListContent,
   'routes/crud/[model]/delete-modal.tsx': writeDeleteModal,
+  'routes/crud/[model]/delete-outcome.ts': writeDeleteOutcome,
   'routes/crud/[model]/duplicate-modal.tsx': writeDuplicateModal,
   'routes/crud/[model]/export-dialog.tsx': writeExportDialog,
   'routes/crud/[model]/import-dialog.tsx': writeImportDialog,
@@ -140,9 +143,9 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'ui/input.tsx': writeInputComponent,
   'ui/select.tsx': writeSelectComponent,
   'ui/skeleton.tsx': writeSkeletonComponent,
-  'ui/sonner.tsx': writeSonnerComponent,
   'ui/table.tsx': writeTableComponent,
   'ui/tabs.tsx': writeTabsComponent,
+  'ui/toast.tsx': writeToastComponent,
   'ui/tooltip.tsx': writeTooltipComponent,
 }
 
@@ -180,6 +183,8 @@ export function generateComponents(
   const libDir = path.join(baseDir, "lib")
   fs.mkdirSync(libDir, { recursive: true })
   fs.writeFileSync(path.join(libDir, "utils.ts"), writeUtils().toString())
+  // The notification API components/ui/toast.tsx renders and every action flow reports through.
+  fs.writeFileSync(path.join(libDir, "notify.ts"), writeNotify().toString())
   // acarajePath must resolve under the same app/<projectName>/... folder the pages actually get
   // generated under (see generate-front-end.ts) — never hardcoded to "acaraje".
   fs.writeFileSync(path.join(libDir, "acaraje-routes.ts"), writeAcarajeRoutes(sanitizeProjectName(name)).toString())

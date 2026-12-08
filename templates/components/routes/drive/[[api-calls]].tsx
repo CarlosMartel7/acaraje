@@ -4,7 +4,7 @@ const Dispatch = imp("t:Dispatch@react")
 const SetStateAction = imp("t:SetStateAction@react")
 const useCallback = imp("useCallback@react")
 const useState = imp("useState@react")
-const toast = imp("toast@sonner")
+const notify = imp("notify@@/lib/notify")
 const useCreateDriveFolder = imp("useCreateDriveFolder@@/query/hooks/use-drive")
 const useDeleteDriveFolder = imp("useDeleteDriveFolder@@/query/hooks/use-drive")
 
@@ -25,18 +25,27 @@ export default function AcarajeCalls_drive(
   const handleDelete = ${useCallback}((folder: Drive.FolderNode) => setPendingDelete(folder), []);
   const cancelDelete = ${useCallback}(() => setPendingDelete(null), []);
 
-  // On failure the folder list is refetched (see useDeleteDriveFolder), so a partially deleted
-  // folder stays visible with whatever is left in it.
+  // One toast per confirmed deletion. On failure the folder list is refetched (see
+  // useDeleteDriveFolder), so a partially deleted folder stays visible with whatever is left in it;
+  // the storage routes' messages are written for the admin (lib/storage/errors.ts).
   const confirmDelete = ${useCallback}(async () => {
     const folder = pendingDelete;
     if (!folder) return;
     try {
-      await deleteFolder.mutateAsync(folder.id);
-      setFolders((prev) => removeFolderFromTree(prev, folder.id));
-      if (value?.folderId === folder.id) onChange(null);
-      ${toast}.success(\`Folder "\${folder.name}" deleted\`);
-    } catch (err) {
-      ${toast}.error(err instanceof Error ? err.message : "Failed to delete folder");
+      await ${notify}.track(
+        (async () => {
+          await deleteFolder.mutateAsync(folder.id);
+          setFolders((prev) => removeFolderFromTree(prev, folder.id));
+          if (value?.folderId === folder.id) onChange(null);
+        })(),
+        {
+          loading: \`Deleting "\${folder.name}"…\`,
+          success: \`Folder "\${folder.name}" deleted\`,
+          error: (err) => ({ title: \`Couldn't delete "\${folder.name}"\`, description: err instanceof Error && err.message ? err.message : "Try again." }),
+        },
+      );
+    } catch {
+      // Reported above.
     } finally {
       setPendingDelete(null);
     }
@@ -48,7 +57,7 @@ export default function AcarajeCalls_drive(
 
   const handleCreatefolder = ${useCallback}(
     (parent?: Drive.FolderNode, name?: string) => {
-      ${toast}.promise(
+      ${notify}.track(
         (async () => {
           const data = await createFolder.mutateAsync({
             name: name?.trim() || "New folder",
@@ -70,11 +79,11 @@ export default function AcarajeCalls_drive(
           return newFolder;
         })(),
         {
-          loading: "Creating folder...",
+          loading: "Creating folder…",
           success: (data) => \`Folder "\${data?.name ?? "New folder"}" created\`,
-          error: (err) => (err instanceof Error ? err.message : "Failed to create folder"),
+          error: (err) => ({ title: "Couldn't create the folder", description: err instanceof Error && err.message ? err.message : "Try again." }),
         },
-      );
+      ).catch(() => {});
     },
     [createFolder],
   );

@@ -78,6 +78,17 @@ module.exports = {
         serif: ["var(--font-serif)"],
         mono: ["var(--font-mono)"],
       },
+      // The Loading toast's shrimp (components/ui/toast.tsx): orange sweeps across the gray stroke.
+      keyframes: {
+        "shrimp-sweep": {
+          "0%": { clipPath: "inset(0 100% 0 0)" },
+          "50%": { clipPath: "inset(0 0 0 0)" },
+          "100%": { clipPath: "inset(0 0 0 100%)" },
+        },
+      },
+      animation: {
+        "shrimp-sweep": "shrimp-sweep 1.6s ease-in-out infinite",
+      },
     },
   },
   plugins: [require("tailwindcss-animate")],

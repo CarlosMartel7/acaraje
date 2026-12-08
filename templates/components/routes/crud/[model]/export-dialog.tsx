@@ -8,7 +8,7 @@ const AlertCircle = imp("AlertCircle@lucide-react")
 const AlertTriangle = imp("AlertTriangle@lucide-react")
 const Download = imp("Download@lucide-react")
 const Loader2 = imp("Loader2@lucide-react")
-const toast = imp("toast@sonner")
+const notify = imp("notify@@/lib/notify")
 const cn = imp("cn@@/lib/utils")
 const Button = imp("Button@@/components/ui/button")
 const Card = imp("Card@@/components/ui/card")
@@ -84,7 +84,7 @@ export default function ExportDialog({
     setPhase("generating");
     try {
       const { rows } = await ${downloadExport}(model, list, choice);
-      ${toast}.success(\`Exported \${rows.toLocaleString()} \${rows === 1 ? "record" : "records"}\`);
+      ${notify}.success(\`Exported \${rows.toLocaleString()} \${rows === 1 ? "record" : "records"}\`);
       onClose();
     } catch (err) {
       fail(err);

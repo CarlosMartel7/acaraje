@@ -21,6 +21,8 @@ const useDriveUpload = imp("useDriveUpload@@/query/hooks/use-drive")
 const useStorageConfig = imp("useStorageConfig@@/query/hooks/use-drive")
 const ConfirmDialog = imp("ConfirmDialog@@/components/ui/confirm-dialog")
 const Copy = imp("Copy@lucide-react")
+const notify = imp("notify@@/lib/notify")
+const ToastOutcome = imp("t:ToastOutcome@@/lib/notify")
 
 export const writeFilesToUpload = () => code`
 function formatFileSize(bytes: number): string {
@@ -35,6 +37,31 @@ interface FilesToUploadProps {
   selectedFolder: Drive.SelectedFolder | null;
 }
 
+type UploadOutcome = "success" | "conflict" | "error";
+
+const countFiles = (n: number) => \`\${n.toLocaleString()} \${n === 1 ? "file" : "files"}\`;
+
+// The one toast an upload batch settles to: Success when every file made it, Error when none did
+// and none was only waiting for review, Alert otherwise. The rows carry each file's details.
+function uploadBatchOutcome(outcomes: UploadOutcome[], destination: string): ${ToastOutcome} {
+  const uploaded = outcomes.filter((o) => o === "success").length;
+  const conflicts = outcomes.filter((o) => o === "conflict").length;
+  const failed = outcomes.filter((o) => o === "error").length;
+  if (uploaded === outcomes.length) return \`Uploaded \${countFiles(uploaded)} to \${destination}\`;
+  if (uploaded === 0 && conflicts === 0) {
+    return { kind: "error", title: failed === 1 ? "Couldn't upload the file" : \`Couldn't upload \${countFiles(failed)}\`, description: "Each file's error is shown in the list." };
+  }
+  const problems = [
+    conflicts > 0 ? \`\${countFiles(conflicts)} already \${conflicts === 1 ? "exists" : "exist"}\` : null,
+    failed > 0 ? \`\${countFiles(failed)} failed\` : null,
+  ].filter(Boolean);
+  return {
+    kind: "alert",
+    title: \`Uploaded \${uploaded.toLocaleString()} of \${countFiles(outcomes.length)}\`,
+    description: \`\${problems.join(", ")}. Review them in the list.\`,
+  };
+}
+
 function tooLargeMessage(file: File, limit: number): string {
   return \`\${formatFileSize(file.size)} is more than the \${formatFileSize(limit)} upload limit\`;
 }
@@ -42,7 +69,6 @@ function tooLargeMessage(file: File, limit: number): string {
 export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUploadProps) {
   const [isDragging, setIsDragging] = ${useState}(false);
   const [isUploading, setIsUploading] = ${useState}(false);
-  const [uploadComplete, setUploadComplete] = ${useState}(false);
   const [editingId, setEditingId] = ${useState}<string | null>(null);
   const [editingValue, setEditingValue] = ${useState}("");
   /** The conflicting file the admin is deciding whether to replace. */
@@ -74,7 +100,6 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
         };
       });
       setFiles((prev) => [...prev, ...added]);
-      setUploadComplete(false);
     },
     [setFiles, uploadLimit],
   );
@@ -145,11 +170,14 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
     [addFiles],
   );
 
-  /** Uploads one file; with \`replaceVersion\`, it replaces the file the admin reviewed. */
-  const uploadOne = async (item: Drive.SelectedFile, folderId: string, replaceVersion?: string) => {
+  /**
+   * Uploads one file; with \`replaceVersion\`, it replaces the file the admin reviewed. The row shows
+   * the file's own result; the returned outcome is for the toast that summarizes the action.
+   */
+  const uploadOne = async (item: Drive.SelectedFile, folderId: string, replaceVersion?: string): Promise<UploadOutcome> => {
     if (uploadLimit !== null && item.file.size > uploadLimit) {
       updateFile(item.id, { status: "error", error: tooLargeMessage(item.file, uploadLimit) });
-      return;
+      return "error";
     }
     updateFile(item.id, { status: "uploading", error: undefined });
     try {
@@ -162,14 +190,19 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
       const result = await uploadMutation.mutateAsync(formData);
       if (result.status === "conflict") {
         updateFile(item.id, { status: "conflict", error: result.message, conflict: result.conflict, replaceVersion: undefined });
-      } else {
-        updateFile(item.id, { status: "success", error: undefined, conflict: undefined });
+        return "conflict";
       }
+      updateFile(item.id, { status: "success", error: undefined, conflict: undefined });
+      return "success";
     } catch (err) {
       updateFile(item.id, { status: "error", error: err instanceof Error ? err.message : "Upload failed" });
+      return "error";
     }
   };
 
+  // Uploads every pending or failed file one by one and reports the batch in one toast. Each file's
+  // own result (its error, or the existing file it would replace) stays on its row; when every file
+  // made it the uploaded rows are cleared, otherwise the list stays for review and retry.
   const handleUpload = async () => {
     const folderId = selectedFolder?.folderId;
     if (!folderId?.trim()) return;
@@ -177,10 +210,18 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
     if (queue.length === 0) return;
 
     setIsUploading(true);
-    setUploadComplete(false);
-    for (const item of queue) await uploadOne(item, folderId);
+    const run = async () => {
+      const outcomes: UploadOutcome[] = [];
+      for (const item of queue) outcomes.push(await uploadOne(item, folderId));
+      return outcomes;
+    };
+    const outcomes = await ${notify}.track(run(), {
+      loading: \`Uploading \${countFiles(queue.length)}…\`,
+      success: (outcomes) => uploadBatchOutcome(outcomes, destination ?? folderId),
+      error: "Upload failed",
+    });
     setIsUploading(false);
-    setUploadComplete(true);
+    if (outcomes.every((o) => o === "success")) setFiles((prev) => prev.filter((f) => f.status !== "success"));
   };
 
   /** Replaces the existing file the admin reviewed, only if it is still that version. */
@@ -189,7 +230,15 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
     const folderId = selectedFolder?.folderId;
     if (!item?.conflict || !folderId?.trim()) return;
     setIsUploading(true);
-    await uploadOne(item, folderId, item.conflict.version);
+    await ${notify}.track(uploadOne(item, folderId, item.conflict.version), {
+      loading: \`Replacing \${item.displayName}…\`,
+      success: (outcome): ${ToastOutcome} => {
+        if (outcome === "success") return \`Replaced \${item.displayName}\`;
+        if (outcome === "conflict") return { kind: "alert", title: \`\${item.displayName} changed again\`, description: "Review the existing file in the list before replacing it." };
+        return { kind: "error", title: \`Couldn't replace \${item.displayName}\`, description: "The error is shown in the list." };
+      },
+      error: "Replace failed",
+    });
     setIsUploading(false);
     setReviewing(null);
   };
@@ -241,12 +290,6 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
             {isUploading && <${Loader2} className="h-4 w-4 animate-spin" />}
             {isUploading ? "Uploading…" : uploadCount > 0 ? \`Upload \${uploadCount} file\${uploadCount !== 1 ? "s" : ""}\` : "Upload"}
           </${Button}>
-          {uploadComplete && files.length > 0 && files.every((f) => f.status === "success") && (
-            <span className="flex items-center gap-1.5 text-xs text-success">
-              <${CheckCircle} className="h-4 w-4" />
-              Upload complete
-            </span>
-          )}
         </div>
       </${Card}>
 

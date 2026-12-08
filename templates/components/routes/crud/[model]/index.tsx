@@ -20,7 +20,7 @@ const CopyPlus = imp("CopyPlus@lucide-react")
 const Check = imp("Check@lucide-react")
 const X = imp("X@lucide-react")
 const Download = imp("Download@lucide-react")
-const toast = imp("toast@sonner")
+const notify = imp("notify@@/lib/notify")
 const ColumnDef = imp("t:ColumnDef@@tanstack/react-table")
 const RowSelectionState = imp("t:RowSelectionState@@tanstack/react-table")
 const flexRender = imp("flexRender@@tanstack/react-table")
@@ -197,12 +197,19 @@ export default function CrudListContent() {
 
   /** Confirms the duplication in progress; on success the row actions come back and the list
    *  refreshes with the same filters and sorting (its query is invalidated, not reset). */
+  // One toast per duplication. The Edit before modal shows a failure next to the values being
+  // fixed, so it gets no Error toast there; the inline confirmation has nowhere else to show it.
+  // The server already keeps diagnostics out of these messages (DuplicationError or a generic one).
   const submitDuplicate = async (copies: number, values?: Record<string, unknown>) => {
     try {
-      const outcome = await confirmDuplicate(copies, values);
-      ${toast}.success(\`Created \${copiesLabel(outcome.copies)} of \${model}\`);
-    } catch (err) {
-      ${toast}.error(err instanceof Error ? err.message : "Could not duplicate the record");
+      await ${notify}.track(confirmDuplicate(copies, values), {
+        loading: \`Duplicating \${model} record…\`,
+        success: (outcome) => \`Created \${copiesLabel(outcome.copies)} of \${model}\`,
+        error: duplicating?.editing
+          ? null
+          : (err) => ({ title: "Couldn't duplicate the record", description: err instanceof Error && err.message ? err.message : "Try again." }),
+      });
+    } catch {
       // A changed or deleted source shows up in the refreshed list.
       fetchData();
     }
@@ -254,8 +261,8 @@ export default function CrudListContent() {
               const text = serializeForClipboard(row.original[col.key]);
               void navigator.clipboard
                 .writeText(text)
-                .then(() => ${toast}.success("Copied"))
-                .catch(() => ${toast}.error("Could not copy"));
+                .then(() => ${notify}.success("Copied"))
+                .catch(() => ${notify}.error("Could not copy"));
             }}
           >
             <${Copy} className="w-3 h-3" />
