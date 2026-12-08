@@ -23,8 +23,10 @@ export async function sqliteCatalogOutput(ddl: string): Promise<string> {
         process.exit = (() => resolve()) as unknown as typeof process.exit;
       });
       process.argv = ["node", CATALOG_SCRIPT, "inspect"];
-      process.stdout.write = ((chunk: string) => {
+      // The script exits from the write callback, once its result is written.
+      process.stdout.write = ((chunk: string, callback?: () => void) => {
         output.push(String(chunk));
+        callback?.();
         return true;
       }) as typeof process.stdout.write;
       process.loadEnvFile = () => {

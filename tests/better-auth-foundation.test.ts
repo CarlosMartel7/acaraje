@@ -2,6 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 
+import { PROJECT_SCRIPT_OUTPUT_LIMIT } from "../src/shared/project-script";
 import { AUTH_SCRIPT, NodeRunner, readEnvFile, runAuthScript, writeBetterAuthFoundation } from "../src/auth/foundation";
 import { databaseCheckFailedMessage, missingStructuresMessage } from "../src/auth/messages";
 import { ResolvedBetterAuth, validateBetterAuth } from "../src/auth/validate";
@@ -164,6 +165,7 @@ describe("runAuthScript", () => {
     expect(run).toHaveBeenCalledWith([path.join(dir, "node_modules", "tsx", "dist", "cli.mjs"), AUTH_SCRIPT, "check"], {
       cwd: dir,
       input: "secret",
+      maxOutput: PROJECT_SCRIPT_OUTPUT_LIMIT,
     });
   });
 

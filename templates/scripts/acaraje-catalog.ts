@@ -98,10 +98,12 @@ async function run(command: string | undefined): Promise<Result> {
   }
 }
 
-// BigInt (integers through some drivers) has no JSON form; Buffers are never catalog text.
-function report(result: Result): void {
+// BigInt (integers through some drivers) has no JSON form; Buffers are never catalog text. The
+// process exits only once the result is written: a large catalog takes more than one pipe write
+// (asynchronous on Windows), and exiting earlier would cut it short.
+function report(result: Result, exitCode: number): void {
   const json = JSON.stringify(result, (_key, value) => (typeof value === "bigint" ? value.toString() : value));
-  process.stdout.write(\`\\n\${RESULT_MARKER}\${json}\\n\`);
+  process.stdout.write(\`\\n\${RESULT_MARKER}\${json}\\n\`, () => process.exit(exitCode));
 }
 
 // .env must be loaded before the database client is, which is why it is imported lazily.
@@ -112,14 +114,8 @@ try {
 }
 
 run(process.argv[2]).then(
-  (result) => {
-    report(result);
-    process.exit(0);
-  },
-  (error: unknown) => {
-    report({ ok: false, error: errorMessage(error) });
-    process.exit(1);
-  },
+  (result) => report(result, 0),
+  (error: unknown) => report({ ok: false, error: errorMessage(error) }, 1),
 );
 `;
 };
