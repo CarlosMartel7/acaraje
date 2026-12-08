@@ -369,6 +369,54 @@ declare namespace SchemaMetadata {
     routines: Routine[] | null;
     unavailable: Unavailable[];
   }
+
+  /**
+   * How the two sources agree on one object: match (both describe it, comparable details agree),
+   * differs (both describe it, some details differ: see differences), declared-only / verified-only
+   * (found in one source; matching is never guessed), unverified (no catalog snapshot to compare with).
+   */
+  type Provenance = "match" | "differs" | "declared-only" | "verified-only" | "unverified";
+
+  interface Compared<T> {
+    status: Provenance;
+    declared: T | null;
+    verified: T | null;
+    /** The details that differ, e.g. "onDelete" or "nullable". */
+    differences: string[];
+  }
+
+  interface TableMetadata {
+    /** The panel model, or null for a table only the database has. */
+    model: string | null;
+    schema: string | null;
+    name: string;
+    status: Provenance;
+    columns: Compared<Column>[];
+    primaryKey: Compared<Key> | null;
+    uniques: Compared<Key>[];
+    checks: Compared<Check>[];
+    indexes: Compared<Index>[];
+    foreignKeys: Compared<ForeignKey>[];
+    /** Declarations (or installed definitions) kept as written because they could not be interpreted. */
+    unparsed: string[];
+  }
+
+  type Verification =
+    /** verifiedAt: when a catalog read last confirmed exactly this content. */
+    | { status: "verified"; verifiedAt: string; dialect: Dialect }
+    | { status: "unverified"; reason: string };
+
+  /** lib/parsed-schema.ts's schemaMetadata: declarations reconciled with one catalog read. */
+  interface Snapshot {
+    verification: Verification;
+    tables: TableMetadata[];
+    unavailable: Unavailable[];
+  }
+
+  /** lib/parsed-routines.ts (server-only), published together with the Snapshot. */
+  type RoutineSnapshot =
+    | { status: "verified"; verifiedAt: string; dialect: Dialect; routines: Routine[] | null; unavailable: Unavailable[] }
+    | { status: "unavailable"; reason: string };
 }
 
 /** PrismaSchema — `lib/schema-parser` (raw Prisma file AST) */

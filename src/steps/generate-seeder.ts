@@ -11,7 +11,14 @@ import writeSeedConfigRoute from '../../templates/api/seed/config/route'
 import writeSeedRouter from '../../templates/trpc/routers/seed'
 import { ApiLayer } from '../shared/api-layer'
 
-export function generateSeeder(schema: PrismaSchema.ParsedSchema, api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
+// `metadata` is the schema metadata to publish with the schema; without one the declarations are
+// recorded as unverified until a catalog read verifies them.
+export function generateSeeder(
+  schema: PrismaSchema.ParsedSchema,
+  api: ApiLayer = "rest",
+  baseDir: string = process.cwd(),
+  metadata?: SchemaMetadata.Snapshot,
+): void {
   const libDir = path.join(baseDir, "lib")
   const seederLibDir = path.join(libDir, "seeder")
   const seedApiDir = path.join(baseDir, "app", "api", "seed")
@@ -19,7 +26,7 @@ export function generateSeeder(schema: PrismaSchema.ParsedSchema, api: ApiLayer 
 
   fs.mkdirSync(seederLibDir, { recursive: true })
 
-  fs.writeFileSync(path.join(libDir, "parsed-schema.ts"), writeParsedSchema(schema).toString())
+  fs.writeFileSync(path.join(libDir, "parsed-schema.ts"), writeParsedSchema(schema, metadata).toString())
 
   const seederLibFiles: Record<string, ReturnType<typeof writeSeederConfig>> = {
     "config.ts": writeSeederConfig(),
