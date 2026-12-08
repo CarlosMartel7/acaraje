@@ -93,7 +93,11 @@ function compared<T>(declared: T | null, verified: T | null, differences: string
   return { status: declared ? "declared-only" : "verified-only", declared, verified, differences: [] };
 }
 
-function columnDifferences(declared: SchemaMetadata.Column, verified: SchemaMetadata.Column, options: ReconcileOptions): string[] {
+// The catalog sections one read couldn't report (Catalog.unavailable). What the schema declares in
+// them stays unverified: an unreadable section is never evidence that something was removed.
+type Unreadable = Set<SchemaMetadata.CatalogSection>;
+
+function columnDifferences(declared: SchemaMetadata.Column, verified: SchemaMetadata.Column, options: ReconcileOptions, unreadable: Unreadable): string[] {
   const differences: string[] = [];
   if (declared.nullable !== null && verified.nullable !== null && declared.nullable !== verified.nullable) differences.push("nullable");
   if (options.sqlDeclarations) {
@@ -103,7 +107,7 @@ function columnDifferences(declared: SchemaMetadata.Column, verified: SchemaMeta
     // A serial or identity column's sequence default is how auto-increment is installed.
     const verifiedDefault = verified.autoIncrement && declared.default === null ? null : verified.default;
     if (normalizeExpression(declared.default) !== normalizeExpression(verifiedDefault)) differences.push("default");
-    if (normalizeExpression(declared.generated) !== normalizeExpression(verified.generated)) differences.push("generated");
+    if (!unreadable.has("generated") && normalizeExpression(declared.generated) !== normalizeExpression(verified.generated)) differences.push("generated");
   }
   if (declared.autoIncrement !== verified.autoIncrement) differences.push("autoIncrement");
   return differences;
@@ -170,13 +174,20 @@ function pair<T>(
   return pairs;
 }
 
-function reconcileTable(model: string | null, declared: Table | null, verified: Table | null, options: ReconcileOptions, hasCatalog: boolean): SchemaMetadata.TableMetadata {
+function reconcileTable(
+  model: string | null,
+  declared: Table | null,
+  verified: Table | null,
+  options: ReconcileOptions,
+  hasCatalog: boolean,
+  unreadable: Unreadable,
+): SchemaMetadata.TableMetadata {
   const empty: Table = { schema: null, name: "", columns: [], primaryKey: null, uniques: [], checks: [], indexes: [], foreignKeys: [], unparsed: [] };
   const d = declared ?? empty;
   const v = verified ?? empty;
 
   const columns = pair(d.columns, v.columns, (column) => column.name, (column) => column.name.toLowerCase()).map(([dc, vc]) =>
-    compared(dc ? { ...dc } : null, vc ? { ...vc, field: dc?.field ?? null } : null, dc && vc ? columnDifferences(dc, vc, options) : [], hasCatalog),
+    compared(dc ? { ...dc } : null, vc ? { ...vc, field: dc?.field ?? null } : null, dc && vc ? columnDifferences(dc, vc, options, unreadable) : [], hasCatalog),
   );
 
   const primaryKey =
@@ -192,9 +203,12 @@ function reconcileTable(model: string | null, declared: Table | null, verified: 
   const keyColumns = (key: SchemaMetadata.Key) => key.columns.map((c) => c.toLowerCase()).join(",");
   const uniques = pair(d.uniques, v.uniques, () => null, keyColumns).map(([dk, vk]) => compared(dk, vk, [], hasCatalog));
 
-  const checks = pair(d.checks, v.checks, (check) => check.name, (check) => normalizeExpression(check.expression) ?? "").map(([dc, vc]) =>
-    compared(dc, vc, dc && vc && normalizeExpression(dc.expression) !== normalizeExpression(vc.expression) ? ["expression"] : [], hasCatalog),
-  );
+  const checks =
+    hasCatalog && verified && unreadable.has("checks")
+      ? d.checks.map((check) => compared(check, null, [], false))
+      : pair(d.checks, v.checks, (check) => check.name, (check) => normalizeExpression(check.expression) ?? "").map(([dc, vc]) =>
+          compared(dc, vc, dc && vc && normalizeExpression(dc.expression) !== normalizeExpression(vc.expression) ? ["expression"] : [], hasCatalog),
+        );
 
   const indexContent = (index: SchemaMetadata.Index) => `${index.unique}|${index.columns.map(indexElementKey).join(",")}|${normalizeExpression(index.predicate)}`;
   const indexes = pair(d.indexes, v.indexes, (index) => index.name, indexContent).map(([di, vi]) =>
@@ -209,7 +223,7 @@ function reconcileTable(model: string | null, declared: Table | null, verified: 
   const status: SchemaMetadata.Provenance = !hasCatalog
     ? "unverified"
     : declared && verified
-      ? children.some((child) => child.status !== "match")
+      ? children.some((child) => child.status !== "match" && child.status !== "unverified")
         ? "differs"
         : "match"
       : declared
@@ -249,15 +263,16 @@ export function reconcileTables(
   options: ReconcileOptions,
 ): SchemaMetadata.TableMetadata[] {
   const installed = catalog?.tables ?? [];
+  const unreadable: Unreadable = new Set((catalog?.unavailable ?? []).map((entry) => entry.section));
   const used = new Set<Table>();
   const tables = declared.map(({ model, table }) => {
     const match = findInstalled(table, installed.filter((candidate) => !used.has(candidate)));
     if (match) used.add(match);
-    return reconcileTable(model, table, match, options, catalog !== null);
+    return reconcileTable(model, table, match, options, catalog !== null, unreadable);
   });
   const hidden = new Set((options.hiddenTables ?? []).map((name) => name.toLowerCase()));
   for (const table of installed) {
-    if (!used.has(table) && !hidden.has(table.name.toLowerCase())) tables.push(reconcileTable(null, null, table, options, true));
+    if (!used.has(table) && !hidden.has(table.name.toLowerCase())) tables.push(reconcileTable(null, null, table, options, true, unreadable));
   }
   return tables;
 }
