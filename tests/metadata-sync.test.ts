@@ -9,7 +9,7 @@ import fs from "fs";
 import path from "path";
 
 import { normalizeCatalog } from "../src/metadata/catalog";
-import { CATALOG_SCRIPT, writeCatalogScriptFile } from "../src/metadata/inspect";
+import { CATALOG_SCRIPT } from "../src/metadata/inspect";
 import { PARSED_ROUTINES_FILE, PARSED_SCHEMA_PATH, publishMetadataSet, readMetadataSet } from "../src/metadata/metadata-files";
 import { normalizeExpression, normalizeType, reconcileTables } from "../src/metadata/reconcile";
 import { unverifiedSet, verifiedSet } from "../src/metadata/snapshot";
@@ -21,10 +21,8 @@ import { cleanupStaging, newStagingDir, planOperations, stageGeneratedState, syn
 import { loadUpdateConfig } from "../src/update/config";
 import { buildUpdatePlan } from "../src/update/plan";
 import { readGeneratedSchema } from "../src/update/generated-state";
-import { CATALOG_SCRIPT_RESULT_MARKER } from "../templates/scripts/acaraje-catalog";
 import { cleanupProjects, generatedProject } from "./helpers/generated-project";
-import { loadGeneratedModule } from "./helpers/generated-module";
-import { createSqliteKysely } from "./helpers/sqlite-kysely";
+import { installFakeTsx, sqliteCatalogOutput } from "./helpers/catalog-script";
 
 afterAll(cleanupProjects);
 
@@ -42,50 +40,12 @@ CREATE TABLE "Order" (
 CREATE INDEX "Order_customer" ON "Order" ("customerId");
 `;
 
-/** What scripts/acaraje-catalog.ts prints for a database holding `ddl`, run in-process. */
-async function catalogOutput(ddl: string): Promise<string> {
-  const dir = fs.mkdtempSync(path.join(require("os").tmpdir(), "acaraje-sync-script-"));
-  try {
-    writeCatalogScriptFile("sqlite", "pure-sql", dir);
-    const { db } = createSqliteKysely(ddl);
-    const output: string[] = [];
-    const saved = { argv: process.argv, write: process.stdout.write, exit: process.exit, loadEnvFile: process.loadEnvFile };
-    try {
-      const exited = new Promise<void>((resolve) => {
-        process.exit = ((() => resolve()) as unknown) as typeof process.exit;
-      });
-      process.argv = ["node", CATALOG_SCRIPT, "inspect"];
-      process.stdout.write = ((chunk: string) => {
-        output.push(String(chunk));
-        return true;
-      }) as typeof process.stdout.write;
-      process.loadEnvFile = () => {
-        throw new Error("no .env");
-      };
-      loadGeneratedModule(dir, CATALOG_SCRIPT, { "@/lib/db": { db } });
-      await exited;
-    } finally {
-      Object.assign(process, { argv: saved.argv, exit: saved.exit, loadEnvFile: saved.loadEnvFile });
-      process.stdout.write = saved.write;
-    }
-    return output.join("");
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-}
-
 const runnerFor = (stdout: string): NodeRunner => jest.fn(() => ({ exitCode: 0, stdout, stderr: "" }));
 const failingRunner: NodeRunner = () => ({ exitCode: 1, stdout: "", stderr: "Error: SQLITE_CANTOPEN: unable to open database file" });
 
-function withTsx(dir: string): void {
-  fs.mkdirSync(path.join(dir, "node_modules", "tsx", "dist"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "node_modules", "tsx", "package.json"), JSON.stringify({ bin: { tsx: "./dist/cli.mjs" } }));
-  fs.writeFileSync(path.join(dir, "node_modules", "tsx", "dist", "cli.mjs"), "");
-}
-
 function sqlProject(): string {
   const dir = generatedProject({ orm: "pure-sql", schema: SCHEMA });
-  withTsx(dir);
+  installFakeTsx(dir);
   return dir;
 }
 
@@ -118,8 +78,8 @@ describe("update-schema synchronization on SQLite", () => {
   let withSqlOnlyIndex: string;
 
   beforeAll(async () => {
-    installed = await catalogOutput(SCHEMA);
-    withSqlOnlyIndex = await catalogOutput(`${SCHEMA}\nCREATE INDEX "Customer_email" ON "Customer" ("email");`);
+    installed = await sqliteCatalogOutput(SCHEMA);
+    withSqlOnlyIndex = await sqliteCatalogOutput(`${SCHEMA}\nCREATE INDEX "Customer_email" ON "Customer" ("email");`);
   });
 
   test("a panel generated before metadata existed is inspected with the staged script and gets a verified set", () => {
