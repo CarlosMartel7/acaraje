@@ -13,7 +13,7 @@ export function authModelNames(auth: BetterAuthConfig): string[] {
 
 export type PanelSchemaResult = { ok: true; schema: PrismaSchema.ParsedSchema } | { ok: false; issues: string[] };
 
-// `schema` without the authentication models. Relations to or from them are dropped, so no business
+// `schema` without the authentication models. Relations (and declared foreign keys) to or from them are dropped, so no business
 // model gets a lookup into them: a Prisma relation field pointing at one disappears, and a foreign-key
 // column referencing one (its Prisma scalar or its SQL column) stays as a plain field. A mapping that
 // names a model the schema doesn't have can't be excluded, so it stops the caller instead.
@@ -29,10 +29,18 @@ export function withoutAuthModels(schema: PrismaSchema.ParsedSchema, auth: Bette
   const pointsAtAuth = (model: string, field: string) =>
     schema.relations.some((relation) => relation.from === model && relation.fromField === field && excluded.has(relation.to));
 
+  // Declared foreign keys name the database tables, which a model may @@map to another name.
+  const excludedTables = new Set(
+    schema.models.filter((model) => excluded.has(model.name)).map((model) => model.table?.name ?? model.mapName ?? model.name),
+  );
+
   const models = schema.models
     .filter((model) => !excluded.has(model.name))
     .map((model) => ({
       ...model,
+      ...(model.table
+        ? { table: { ...model.table, foreignKeys: model.table.foreignKeys.filter((key) => !excludedTables.has(key.references.table)) } }
+        : {}),
       fields: model.fields
         // A Prisma relation field is typed by the model it points at; it isn't a column.
         .filter((field) => !(field.isRelation && excluded.has(field.type)))

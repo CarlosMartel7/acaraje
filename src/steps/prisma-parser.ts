@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { isPrismaImportLedger } from "../shared/import-ledger";
+import { declarePrismaTables } from "../metadata/prisma-declarations";
 
 /** Built-in Prisma scalar types (field type is not another model/enum). */
 const PRISMA_SCALAR_TYPES = new Set([
@@ -210,6 +211,7 @@ export function prismaParser(schemaPath?: string): PrismaSchema.ParsedSchema {
 
   const modelNames = new Set(modelBlocks.map((b) => b.name));
   const enumNames = new Set(enumBlocks.map((b) => b.name));
+  const tables = declarePrismaTables(modelBlocks);
 
   // Parse models
   const models: PrismaSchema.PrismaModel[] = modelBlocks.map(({ name, lines }) => {
@@ -220,6 +222,7 @@ export function prismaParser(schemaPath?: string): PrismaSchema.ParsedSchema {
       fields: parseFields(lines, modelNames, enumNames),
       mapName,
       indexes: indexMatches,
+      ...(tables.has(name) ? { table: tables.get(name)! } : {}),
     };
   });
 

@@ -245,6 +245,89 @@ declare namespace Dashboard {
   }
 }
 
+/**
+ * SchemaMetadata — tables, keys, constraints and indexes as the project schema declares them.
+ * Every list keeps the declared order (composite keys keep their column order). A null detail was
+ * not stated by the source; text the parser could not interpret is kept, as written, in unparsed.
+ */
+declare namespace SchemaMetadata {
+  type ReferentialAction = "CASCADE" | "RESTRICT" | "NO ACTION" | "SET NULL" | "SET DEFAULT";
+  type Direction = "ASC" | "DESC";
+
+  interface Column {
+    /** The column's name in the database (a Prisma field's @map, or the field name). */
+    name: string;
+    /** The panel field it backs, when it backs one (Prisma field names can differ from columns). */
+    field: string | null;
+    /** The type as written: a SQL type, or a Prisma type (its native @db type when given). */
+    type: string | null;
+    nullable: boolean | null;
+    /** The default expression as written, e.g. "CURRENT_TIMESTAMP" or "autoincrement()". */
+    default: string | null;
+    /** The expression of a generated (computed) column. */
+    generated: string | null;
+    autoIncrement: boolean;
+  }
+
+  /** A primary key or UNIQUE constraint: its columns in key order. */
+  interface Key {
+    name: string | null;
+    columns: string[];
+  }
+
+  interface Check {
+    name: string | null;
+    /** The column a column-level CHECK was written on. */
+    column: string | null;
+    expression: string;
+  }
+
+  /** One indexed element: a column, or an expression. */
+  interface IndexColumn {
+    column: string | null;
+    expression: string | null;
+    direction: Direction | null;
+  }
+
+  interface Index {
+    name: string | null;
+    unique: boolean;
+    /** Index columns in index order. */
+    columns: IndexColumn[];
+    /** The WHERE predicate of a partial index. */
+    predicate: string | null;
+    /** The access method or index kind when one was named (e.g. "gin", "Hash", "FULLTEXT"). */
+    method: string | null;
+  }
+
+  interface ForeignKey {
+    name: string | null;
+    /** Referencing columns, paired by position with references.columns. */
+    columns: string[];
+    references: {
+      schema: string | null;
+      table: string;
+      /** null when the key names no columns, which means the referenced table's primary key. */
+      columns: string[] | null;
+    };
+    onDelete: ReferentialAction | null;
+    onUpdate: ReferentialAction | null;
+  }
+
+  interface Table {
+    schema: string | null;
+    name: string;
+    columns: Column[];
+    primaryKey: Key | null;
+    uniques: Key[];
+    checks: Check[];
+    indexes: Index[];
+    foreignKeys: ForeignKey[];
+    /** Declarations kept as written because they could not be interpreted. */
+    unparsed: string[];
+  }
+}
+
 /** PrismaSchema — `lib/schema-parser` (raw Prisma file AST) */
 declare namespace PrismaSchema {
   interface PrismaField {
@@ -270,6 +353,9 @@ declare namespace PrismaSchema {
     fields: PrismaField[];
     mapName?: string;
     indexes: string[];
+    /** The table the model maps to, as the schema declares it. Missing in snapshots written
+     *  before declarations were recorded. */
+    table?: SchemaMetadata.Table;
   }
 
   interface PrismaEnum {
