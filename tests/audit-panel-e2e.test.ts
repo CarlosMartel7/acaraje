@@ -5,132 +5,43 @@
  * panel keeps them unknown. Prisma panels pass the same context through lib/audit/context.ts's
  * Prisma flavour (tests/audit-context.test.ts).
  */
-import fs from "fs";
 import path from "path";
-
-import writeTrpcInit from "../templates/trpc/server/init";
 
 import { auditTableFromModel, auditTriggerSql } from "../src/audit/triggers";
 import { auditLogSql } from "../src/shared/audit-log";
 import { sqlParser } from "../src/steps/sql-parser";
 import { ApiLayer } from "../src/shared/api-layer";
 import { cleanupProjects, generatedProject, read } from "./helpers/generated-project";
-import { loadGeneratedModule, nextServerStub, TEST_ACTOR, TRPCErrorStub } from "./helpers/generated-module";
+import { TEST_ACTOR } from "./helpers/generated-module";
+import { auditPanel } from "./helpers/audit-panel";
 import { createSqliteKysely } from "./helpers/sqlite-kysely";
 
 afterAll(cleanupProjects);
 
-// The panel's own server/trpc/init.ts runs (its session check and internalError are what tRPC
-// callers get), over a "@trpc/server" whose procedures run their middleware, then their resolver
-// with the validated input. `session.signedIn` decides what the panel's login check answers, for
-// REST (requireAuthResponse) and tRPC (requireAuth) alike.
-function panelServer(session: { signedIn: boolean }) {
-  class AuthError extends Error {
-    status = 401 as const;
-  }
-  const builder = (schema?: any, middleware: any[] = []): any => {
-    const procedure = (fn: any) => ({
-      call: async (input: any) => {
-        const run = async (index: number, ctx: any): Promise<any> =>
-          index < middleware.length
-            ? middleware[index]({ ctx, next: (opts?: any) => run(index + 1, opts?.ctx ?? ctx) })
-            : fn({ input: schema ? schema.parse(input) : input, ctx });
-        return run(0, {});
-      },
-    });
-    return {
-      input: (next: any) => builder(next, middleware),
-      use: (fn: any) => builder(schema, [...middleware, fn]),
-      query: procedure,
-      mutation: procedure,
-    };
-  };
-  return {
-    "@trpc/server": { TRPCError: TRPCErrorStub, initTRPC: { context: () => ({ create: () => ({ router: (procedures: any) => procedures, procedure: builder() }) }) } },
-    "@/lib/auth/require-auth": {
-      AuthError,
-      requireAuth: async () => {
-        if (!session.signedIn) throw new AuthError("Unauthorized");
-        return { username: TEST_ACTOR };
-      },
-      requireAuthResponse: async () =>
-        session.signedIn ? { session: { username: TEST_ACTOR } } : { error: nextServerStub.NextResponse.json({ error: "Unauthorized" }, { status: 401 }) },
-    },
-  };
-}
-
 function openPanel(api: ApiLayer) {
   const dir = generatedProject({ orm: "pure-sql", api });
-  if (api === "trpc") {
-    fs.mkdirSync(path.join(dir, "server", "trpc"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "server", "trpc", "init.ts"), writeTrpcInit().toString());
-  }
   const schema = sqlParser(path.join(dir, "database", "schema.sql"), "Sqlite");
   const category = schema.models.find((model) => model.name === "Category")!;
   const table = auditTableFromModel(category, schema.models.map((model) => model.name));
   const triggers = auditTriggerSql("sqlite", table, { operations: ["INSERT", "UPDATE", "DELETE"], fields: ["id", "name"], mode: "Detailed", summaryKeys: false });
   const { db } = createSqliteKysely(`${read(dir, "database/schema.sql")}\n${auditLogSql("sqlite")};\n${triggers.create.join(";\n")};`);
-
-  const session = { signedIn: true };
-  const stubs = { "@/lib/db": { db }, "next/server": nextServerStub, ...panelServer(session) };
-  const { recordVersion } = loadGeneratedModule(dir, "lib/crud/duplication.ts");
-  const router = api === "trpc" ? loadGeneratedModule(dir, "server/trpc/routers/crud/index.ts", stubs).crudRouter : null;
-  const index = () => loadGeneratedModule(dir, "app/api/crud/Category/route.ts", stubs);
-  const byId = () => loadGeneratedModule(dir, "app/api/crud/Category/[id]/route.ts", stubs);
-  const params = (id: unknown) => ({ params: Promise.resolve({ id: String(id) }) });
-  const json = (body: unknown) => ({ json: async () => body });
-  const model = "Category";
-
-  const auditRouter = api === "trpc" ? loadGeneratedModule(dir, "server/trpc/routers/audit.ts", stubs).auditRouter : null;
-  // An audit read as { status, body }: REST's response, or tRPC's result or error.
-  const auditRead = async (procedure: "list" | "event", input: Record<string, unknown>): Promise<{ status: number; body: any }> => {
-    if (auditRouter) {
-      try {
-        return { status: 200, body: await auditRouter[procedure].call(input) };
-      } catch (err: any) {
-        return { status: ({ UNAUTHORIZED: 401, NOT_FOUND: 404, BAD_REQUEST: 400 } as Record<string, number>)[err.code] ?? (err.issues ? 400 : 500), body: { error: err.message } };
-      }
-    }
-    const { id, ...query } = input;
-    const url = "http://panel.test/api/audit" + (procedure === "event" ? "/" + id : "") + "?" + new URLSearchParams(query as Record<string, string>);
-    const route = loadGeneratedModule(dir, procedure === "list" ? "app/api/audit/route.ts" : "app/api/audit/[id]/route.ts", stubs);
-    return procedure === "list" ? route.GET({ url }) : route.GET({ url }, params(id));
-  };
+  const panel = auditPanel({
+    dir,
+    api,
+    model: "Category",
+    client: { "@/lib/db": { db } },
+    readRow: (id) => db.selectFrom("Category").selectAll().where("id", "=", id).executeTakeFirstOrThrow(),
+  });
 
   return {
+    ...panel,
     db,
-    session,
-    auditRead,
-    create: (data: Record<string, unknown>) => (router ? router.create.call({ model, data }) : index().POST(json(data))),
-    update: (id: number, data: Record<string, unknown>) => (router ? router.update.call({ model, id: String(id), data }) : byId().PUT(json(data), params(id))),
-    duplicate: async (id: number, values: Record<string, unknown>) => {
-      const source = await db.selectFrom("Category").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
-      const body = { copies: 1, sourceVersion: recordVersion(source), values };
-      return router ? router.duplicate.call({ model, id: String(id), ...body }) : byId().POST(json(body), params(id));
+    duplicate: (id: number, values: Record<string, unknown>) => panel.duplicate(id, 1, values),
+    removeManyResult: async (ids: number[]) => {
+      const answer = await panel.removeMany(ids);
+      return { status: answer.status, error: answer.body?.error as string | undefined };
     },
-    remove: (id: number) => (router ? router.delete.call({ model, id: String(id) }) : byId().DELETE({}, params(id))),
-    removeMany: (ids: number[]) => (router ? router.deleteMany.call({ model, ids: ids.map(String) }) : index().DELETE(json({ ids }))),
-    // REST answers with a response; tRPC throws a TRPCError: both become { status, error }.
-    removeManyResult: async (ids: number[]): Promise<{ status: number; error?: string }> => {
-      if (!router) {
-        const res = await index().DELETE(json({ ids }));
-        return { status: res.status, error: res.body?.error };
-      }
-      try {
-        await router.deleteMany.call({ model, ids: ids.map(String) });
-        return { status: 200 };
-      } catch (err: any) {
-        return { status: err.code === "PAYLOAD_TOO_LARGE" ? 413 : 500, error: err.message };
-      }
-    },
-    events: () =>
-      db
-        .selectFrom("AuditLogs")
-        .select(["operation", "action", "actor", "source", "affectedCount"])
-        .orderBy("id")
-        .execute(),
-    importBatch: (requestId: string, work: (trx: any) => Promise<unknown>, audit?: unknown) =>
-      loadGeneratedModule(dir, "lib/import/ledger.ts", stubs).runImportBatch(requestId, model, work, audit),
+    events: () => db.selectFrom("AuditLogs").select(["operation", "action", "actor", "source", "affectedCount"]).orderBy("id").execute(),
     names: async () => (await db.selectFrom("Category").select("name").orderBy("id").execute()).map((row: any) => row.name),
   };
 }
