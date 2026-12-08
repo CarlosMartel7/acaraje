@@ -37,15 +37,13 @@ export const protectedProcedure = t.procedure.use(async ({ ctx, next }) => {
   return next({ ctx: { ...ctx, session } });
 });
 
-/** Same "err.message or a fallback" convention every REST route uses for its { error } body.
- *  A TRPCError thrown on purpose (NOT_FOUND, BAD_REQUEST, ...) is passed through untouched. */
+/** An unexpected failure answers \`fallback\`: its own message can hold hosts, SQL or tokens, so it
+ *  is only logged on the server (the route handler logs every INTERNAL_SERVER_ERROR with its
+ *  cause). A TRPCError thrown on purpose (NOT_FOUND, BAD_REQUEST, ...) is passed through untouched,
+ *  so a router keeps an actionable message by throwing one. */
 export function internalError(err: unknown, fallback: string): never {
   if (err instanceof ${TRPCError}) throw err;
-  throw new ${TRPCError}({
-    code: "INTERNAL_SERVER_ERROR",
-    message: err instanceof Error && err.message ? err.message : fallback,
-    cause: err,
-  });
+  throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: fallback, cause: err });
 }
 `;
 

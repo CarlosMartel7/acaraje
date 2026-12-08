@@ -26,14 +26,27 @@ export default function AcarajeCalls_drive_view() {
     setCurrentPrefix(folderId);
   };
 
-  const handleDeleteSelected = async () => {
+  // Deleting asks first; the confirmation names how many folders (with everything inside) go.
+  const [confirmingDelete, setConfirmingDelete] = ${useState}(false);
+
+  const handleDeleteSelected = () => {
     if (selectedItems.folders.length === 0 && selectedItems.files.length === 0) return;
+    setConfirmingDelete(true);
+  };
+
+  const cancelDelete = () => setConfirmingDelete(false);
+
+  // On failure the listing is refetched (see useDeleteDriveSelection), so files a partial deletion
+  // left behind show up again and the message says so.
+  const confirmDelete = async () => {
     try {
       await deleteSelection.mutateAsync({ folders: selectedItems.folders, files: selectedItems.files });
       ${toast}.success(\`Deleted \${selectedItems.folders.length + selectedItems.files.length} item(s)\`);
-      setSelectedItems({ folders: [], files: [] });
     } catch (err) {
       ${toast}.error(err instanceof Error ? err.message : "Failed to delete");
+    } finally {
+      setSelectedItems({ folders: [], files: [] });
+      setConfirmingDelete(false);
     }
   };
 
@@ -49,6 +62,9 @@ export default function AcarajeCalls_drive_view() {
     setSelectedItems,
     handleFolderClick,
     handleDeleteSelected,
+    confirmingDelete,
+    confirmDelete,
+    cancelDelete,
   };
 }
 `;

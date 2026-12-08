@@ -67,12 +67,12 @@ export function generateConfigFiles(
 
   if (betterAuth) {
     // Keeps the database URL and signing secret init already wrote and checked the database with.
-    fs.writeFileSync(path.join(baseDir, ".env"), betterAuthEnv(betterAuth, storage, baseDir))
+    fs.writeFileSync(path.join(baseDir, ".env"), betterAuthEnv(betterAuth, { provider: storage, docker }, baseDir))
   } else {
     const authSecret = crypto.randomBytes(32).toString("base64")
     fs.writeFileSync(
       path.join(baseDir, ".env"),
-      writeEnvFile(dbProvider, storage, username, password, authSecret).toString(),
+      writeEnvFile(dbProvider, { provider: storage, docker }, username, password, authSecret).toString(),
     )
   }
 

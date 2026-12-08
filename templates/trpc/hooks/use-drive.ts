@@ -15,6 +15,12 @@ export interface RawDriveFolder {
   webViewLink?: string;
 }
 
+/** Which storage provider the panel was generated for. */
+export function useStorageConfig() {
+  const trpc = ${useTRPC}();
+  return ${useQuery}(trpc.drive.storageConfig.queryOptions(undefined, { staleTime: Infinity }));
+}
+
 export function useDriveFolders() {
   const trpc = ${useTRPC}();
   return ${useQuery}(trpc.drive.folders.queryOptions());
@@ -36,7 +42,12 @@ export function useDeleteDriveFolder() {
   const queryClient = ${useQueryClient}();
   return ${useMutation}({
     mutationFn: (folderId: string) => trpcClient.drive.deleteFolder.mutate({ folderId }),
-    onSuccess: () => queryClient.invalidateQueries(trpc.drive.folders.queryFilter()),
+    // Refetch after failures too: a partial deletion leaves some files, and the lists must show them.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries(trpc.drive.folders.queryFilter()),
+        queryClient.invalidateQueries(trpc.drive.contents.queryFilter()),
+      ]),
   });
 }
 
@@ -54,16 +65,22 @@ export function useDeleteDriveSelection(prefix: string) {
   const queryClient = ${useQueryClient}();
   return ${useMutation}(
     trpc.drive.deleteSelection.mutationOptions({
-      onSuccess: () => queryClient.invalidateQueries(trpc.drive.contents.queryFilter({ prefix })),
+      // Refetch after failures too: a partial deletion leaves some files, and the lists must show them.
+      onSettled: () =>
+        Promise.all([
+          queryClient.invalidateQueries(trpc.drive.contents.queryFilter({ prefix })),
+          queryClient.invalidateQueries(trpc.drive.folders.queryFilter()),
+        ]),
     }),
   );
 }
 
-/** Takes the FormData files-to-upload.tsx builds (file, folderId, displayName). */
+/** Takes the FormData files-to-upload.tsx builds (file, folderId, displayName, replaceVersion).
+ *  A file already at the path resolves as a conflict for the admin to review, not as an error. */
 export function useDriveUpload() {
   const trpcClient = ${useTRPCClient}();
   return ${useMutation}({
-    mutationFn: (formData: FormData) => trpcClient.drive.upload.mutate(formData),
+    mutationFn: (formData: FormData): Promise<Storage.UploadResult> => trpcClient.drive.upload.mutate(formData),
   });
 }
 `.toString({ prefix: '"use client";' });

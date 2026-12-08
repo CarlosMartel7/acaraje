@@ -2,9 +2,11 @@ import { code, imp } from "ts-poet";
 
 const GcsStorageClient = imp("Storage:GcsStorageClient@@google-cloud/storage");
 const Readable = imp("t:Readable@stream");
+const NodeReadable = imp("Readable:NodeReadable@stream");
 
 export const writeGcsStorage = () => code`
 import { getGcsConfig } from "./config";
+import { StorageConflictError } from "./errors";
 
 let client: ${GcsStorageClient} | null = null;
 let gcsImpl: GcsStorage | null = null;
@@ -64,6 +66,70 @@ export class GcsStorage implements Storage.ObjectStorage {
 
   async deleteFile(key: string): Promise<void> {
     await getGcsClient().bucket(this.bucket).file(key).delete({ ignoreNotFound: true });
+  }
+
+  async statFile(key: string): Promise<Storage.FileVersion | null> {
+    try {
+      const [metadata] = await getGcsClient().bucket(this.bucket).file(key).getMetadata();
+      return {
+        version: String(metadata.generation),
+        size: Number(metadata.size ?? 0),
+        lastModified: new Date(metadata.updated ?? Date.now()),
+      };
+    } catch (err) {
+      if ((err as { code?: number }).code === 404) return null;
+      throw err;
+    }
+  }
+
+  async openFile(key: string): Promise<Storage.OpenedFile | null> {
+    let metadata;
+    try {
+      [metadata] = await getGcsClient().bucket(this.bucket).file(key).getMetadata();
+    } catch (err) {
+      if ((err as { code?: number }).code === 404) return null;
+      throw err;
+    }
+    // Pinned to the generation just read, so the headers always describe the bytes served.
+    const stream = getGcsClient().bucket(this.bucket).file(key, { generation: metadata.generation }).createReadStream();
+    return {
+      body: ${NodeReadable}.toWeb(stream) as ReadableStream<Uint8Array>,
+      size: Number(metadata.size ?? 0),
+      contentType: metadata.contentType ?? "application/octet-stream",
+      version: String(metadata.generation),
+      lastModified: new Date(metadata.updated ?? Date.now()),
+    };
+  }
+
+  /** The bucket is reached only through the panel's server, so there are no direct URLs. */
+  async publicUrl(_key: string): Promise<string | null> {
+    return null;
+  }
+
+  /** The store refuses a stale write itself (ifGenerationMatch). */
+  supportsConditionalReplace(): boolean {
+    return true;
+  }
+
+  async writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<Storage.FileVersion> {
+    // GCS stores the object only if its generation still matches, atomically; generation 0 means
+    // "no object at this path".
+    const file = getGcsClient().bucket(this.bucket).file(key);
+    try {
+      await file.save(data, {
+        contentType: options.contentType,
+        resumable: false,
+        preconditionOpts: { ifGenerationMatch: options.ifVersion ?? 0 },
+      });
+    } catch (err) {
+      if ((err as { code?: number }).code === 412) throw new StorageConflictError(await this.statFile(key));
+      throw err;
+    }
+    return {
+      version: String(file.metadata.generation),
+      size: data.length,
+      lastModified: new Date(file.metadata.updated ?? Date.now()),
+    };
   }
 
   async listFiles(prefix = ""): Promise<Storage.StorageFileEntry[]> {

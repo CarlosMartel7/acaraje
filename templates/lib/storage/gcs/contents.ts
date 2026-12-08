@@ -14,7 +14,9 @@ export async function listFolderContents(
     .bucket(bucket)
     .getFiles({ prefix: normalizedPrefix, delimiter: "/", autoPaginate: false });
 
-  const folders: Storage.FolderEntry[] = ((apiResponse?.prefixes as string[] | undefined) ?? []).map((fullId) => {
+  // The SDK types the raw API response as {}; with a delimiter it carries the subfolder prefixes.
+  const prefixes = (apiResponse as { prefixes?: string[] } | undefined)?.prefixes ?? [];
+  const folders: Storage.FolderEntry[] = prefixes.map((fullId) => {
     const name = fullId.replace(/\\/$/, "").split("/").pop() ?? fullId;
     return { id: fullId, name };
   });

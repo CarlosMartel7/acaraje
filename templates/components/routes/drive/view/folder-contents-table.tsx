@@ -9,6 +9,13 @@ const TableHead = imp("TableHead@@/components/ui/table")
 const TableHeader = imp("TableHeader@@/components/ui/table")
 const TableRow = imp("TableRow@@/components/ui/table")
 const Checkbox = imp("Checkbox@@/components/ui/checkbox")
+const Button = imp("Button@@/components/ui/button")
+const ExternalLink = imp("ExternalLink@lucide-react")
+const Download = imp("Download@lucide-react")
+const LinkIcon = imp("Link@lucide-react")
+const Check = imp("Check@lucide-react")
+const useState = imp("useState@react")
+const driveFileUrl = imp("driveFileUrl@@/lib/storage/file-url")
 
 export const writeFolderContentsTable = () => code`
 function formatSize(bytes: number): string {
@@ -23,6 +30,49 @@ function formatDate(d: Date): string {
     dateStyle: "short",
     timeStyle: "short",
   });
+}
+
+/**
+ * Open, download and, on a public store, copy the direct link of a file. Private files are opened
+ * through the signed-in panel; the link is always built from the file's path when needed.
+ */
+function FileActions({ file }: { file: Storage.FileEntry }) {
+  const [copied, setCopied] = ${useState}(false);
+  const openUrl = file.publicUrl ?? ${driveFileUrl}(file.key);
+
+  const copyLink = async () => {
+    if (!file.publicUrl) return;
+    await navigator.clipboard.writeText(file.publicUrl);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="flex items-center justify-end gap-1">
+      <${Button} asChild variant="ghost" size="icon-sm" className="h-7 w-7" title="Open">
+        <a href={openUrl} target="_blank" rel="noopener noreferrer" aria-label={\`Open \${file.name}\`}>
+          <${ExternalLink} className="h-3.5 w-3.5" />
+        </a>
+      </${Button}>
+      <${Button} asChild variant="ghost" size="icon-sm" className="h-7 w-7" title="Download">
+        <a href={${driveFileUrl}(file.key, { download: true })} aria-label={\`Download \${file.name}\`}>
+          <${Download} className="h-3.5 w-3.5" />
+        </a>
+      </${Button}>
+      {file.publicUrl && (
+        <${Button}
+          variant="ghost"
+          size="icon-sm"
+          className="h-7 w-7"
+          onClick={copyLink}
+          title={copied ? "Link copied" : "Copy public link (anyone with it can open the file)"}
+          aria-label={\`Copy the public link of \${file.name}\`}
+        >
+          {copied ? <${Check} className="h-3.5 w-3.5 text-success" /> : <${LinkIcon} className="h-3.5 w-3.5" />}
+        </${Button}>
+      )}
+    </div>
+  );
 }
 
 interface FolderContentsTableProps {
@@ -105,6 +155,9 @@ export function FolderContentsTable({
             <${TableHead}>Name</${TableHead}>
             <${TableHead}>CreatedAt</${TableHead}>
             <${TableHead}>Size</${TableHead}>
+            <${TableHead} className="w-28 text-right">
+              <span className="sr-only">Actions</span>
+            </${TableHead}>
           </${TableRow}>
         </${TableHeader}>
         <${TableBody}>
@@ -133,6 +186,7 @@ export function FolderContentsTable({
               </${TableCell}>
               <${TableCell} className="text-muted-foreground">—</${TableCell}>
               <${TableCell} className="text-muted-foreground">—</${TableCell}>
+              <${TableCell} />
             </${TableRow}>
           ))}
           {files.map((file) => (
@@ -155,6 +209,9 @@ export function FolderContentsTable({
               </${TableCell}>
               <${TableCell} className="text-muted-foreground font-mono text-xs">
                 {formatSize(file.size)}
+              </${TableCell}>
+              <${TableCell}>
+                <FileActions file={file} />
               </${TableCell}>
             </${TableRow}>
           ))}

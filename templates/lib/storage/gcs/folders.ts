@@ -3,7 +3,9 @@ import { code } from "ts-poet";
 export const writeGcsFolders = () => code`
 import { getGcsClient, getGcsStorage } from "./storage";
 import { getGcsConfig } from "./config";
+import { StorageRequestError } from "./errors";
 import {
+  deletableFolderPrefix,
   normalizeFolderPrefix,
   sanitizeFolderSegment,
   collectFolderPrefixesFromKeys,
@@ -29,7 +31,9 @@ export async function createGcsFolder(parentId: string | undefined, name: string
 
 export async function deleteGcsFolderRecursive(folderId: string): Promise<void> {
   const bucket = getGcsConfig().bucket;
-  const normalized = normalizeFolderPrefix(folderId);
+  // Never the empty prefix, which would match every object in the bucket.
+  const normalized = deletableFolderPrefix(folderId);
+  if (!normalized) throw new StorageRequestError("The storage root can't be deleted: choose a folder");
   await getGcsClient().bucket(bucket).deleteFiles({ prefix: normalized });
 }
 `;

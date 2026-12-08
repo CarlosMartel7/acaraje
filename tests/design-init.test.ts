@@ -122,6 +122,31 @@ describe("initDesignFile", () => {
     });
   });
 
+  test("detects Vercel Blob storage and its access mode from the generated storage config", () => {
+    const dir = project({
+      "database/schema.sql": fs.readFileSync(SQLITE_FIXTURE, "utf-8"),
+      "lib/db.ts": "",
+      "lib/storage/config.ts": 'export const VERCEL_BLOB_ACCESS: Storage.BlobAccess = "public";\nexport function getVercelBlobConfig() {}\n',
+      ".env": "DATABASE_PROVIDER=sqlite\nBLOB_READ_WRITE_TOKEN=\n",
+    });
+
+    const result = initDesignFile(dir);
+
+    expect(result.ok && result.config.STORAGE).toEqual({ enable: true, config: { provider: "vercel-blob", access: "public" } });
+  });
+
+  test("falls back to a private Vercel Blob store when only .env names Blob", () => {
+    const dir = project({
+      "database/schema.sql": fs.readFileSync(SQLITE_FIXTURE, "utf-8"),
+      "lib/db.ts": "",
+      ".env": "DATABASE_PROVIDER=sqlite\nBLOB_READ_WRITE_TOKEN=\n",
+    });
+
+    const result = initDesignFile(dir);
+
+    expect(result.ok && result.config.STORAGE).toEqual({ enable: true, config: { provider: "vercel-blob", access: "private" } });
+  });
+
   test("falls back to lib/db.ts's dialect when .env is missing", () => {
     const dir = project({
       "database/schema.sql": fs.readFileSync(SQLITE_FIXTURE, "utf-8"),

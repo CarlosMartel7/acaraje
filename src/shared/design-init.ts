@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { readAcarajeConfig } from "./api-layer";
+import { StorageSettings } from "./storage";
 import {
   DEFAULT_PANEL_NAME,
   DEFAULT_SCHEMA_PATHS,
@@ -89,8 +90,20 @@ function detectPanelName(baseDir: string): string {
   return segment && panelNameSchema.safeParse(segment).success ? segment : DEFAULT_PANEL_NAME;
 }
 
-function detectStorageProvider(baseDir: string): "minio" | "gcs" {
-  return /^GCS_BUCKET=/m.test(readText(baseDir, ".env") ?? "") ? "gcs" : "minio";
+// The generated lib/storage/config.ts names its provider and, for Vercel Blob, holds the store's
+// access mode. .env is the fallback for projects whose storage code doesn't say.
+function detectStorage(baseDir: string): StorageSettings {
+  const config = readText(baseDir, "lib", "storage", "config.ts") ?? "";
+  if (config.includes("getVercelBlobConfig")) {
+    const access = config.match(/VERCEL_BLOB_ACCESS: Storage\.BlobAccess = "(private|public)"/)?.[1];
+    return { provider: "vercel-blob", access: access === "public" ? "public" : "private" };
+  }
+  if (config.includes("getGcsConfig")) return { provider: "gcs" };
+  if (config.includes("getMinioConfig")) return { provider: "minio" };
+
+  const env = readText(baseDir, ".env") ?? "";
+  if (/^BLOB_READ_WRITE_TOKEN=/m.test(env)) return { provider: "vercel-blob", access: "private" };
+  return /^GCS_BUCKET=/m.test(env) ? { provider: "gcs" } : { provider: "minio" };
 }
 
 // Works out an initial design from the project on disk, without asking anything. Fails only when
@@ -133,7 +146,7 @@ export function inspectProject(baseDir: string = process.cwd()): { ok: true; inp
         },
       },
       DATABASE: { config: database },
-      STORAGE: { enable: true, config: { provider: detectStorageProvider(baseDir) } },
+      STORAGE: { enable: true, config: detectStorage(baseDir) },
     },
   };
 }

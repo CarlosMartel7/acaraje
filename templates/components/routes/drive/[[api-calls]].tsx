@@ -3,6 +3,7 @@ import { code, imp } from "ts-poet";
 const Dispatch = imp("t:Dispatch@react")
 const SetStateAction = imp("t:SetStateAction@react")
 const useCallback = imp("useCallback@react")
+const useState = imp("useState@react")
 const toast = imp("toast@sonner")
 const useCreateDriveFolder = imp("useCreateDriveFolder@@/query/hooks/use-drive")
 const useDeleteDriveFolder = imp("useDeleteDriveFolder@@/query/hooks/use-drive")
@@ -18,24 +19,28 @@ export default function AcarajeCalls_drive(
 ) {
   const deleteFolder = ${useDeleteDriveFolder}();
   const createFolder = ${useCreateDriveFolder}();
+  // The folder whose deletion is waiting for confirmation.
+  const [pendingDelete, setPendingDelete] = ${useState}<Drive.FolderNode | null>(null);
 
-  const handleDelete = ${useCallback}(
-    (folder: Drive.FolderNode) => {
-      ${toast}.promise(
-        (async () => {
-          await deleteFolder.mutateAsync(folder.id);
-          setFolders((prev) => removeFolderFromTree(prev, folder.id));
-          if (value?.folderId === folder.id) onChange(null);
-        })(),
-        {
-          loading: "Deleting folder...",
-          success: "Folder deleted",
-          error: (err) => (err instanceof Error ? err.message : "Failed to delete folder"),
-        },
-      );
-    },
-    [onChange, value, deleteFolder],
-  );
+  const handleDelete = ${useCallback}((folder: Drive.FolderNode) => setPendingDelete(folder), []);
+  const cancelDelete = ${useCallback}(() => setPendingDelete(null), []);
+
+  // On failure the folder list is refetched (see useDeleteDriveFolder), so a partially deleted
+  // folder stays visible with whatever is left in it.
+  const confirmDelete = ${useCallback}(async () => {
+    const folder = pendingDelete;
+    if (!folder) return;
+    try {
+      await deleteFolder.mutateAsync(folder.id);
+      setFolders((prev) => removeFolderFromTree(prev, folder.id));
+      if (value?.folderId === folder.id) onChange(null);
+      ${toast}.success(\`Folder "\${folder.name}" deleted\`);
+    } catch (err) {
+      ${toast}.error(err instanceof Error ? err.message : "Failed to delete folder");
+    } finally {
+      setPendingDelete(null);
+    }
+  }, [pendingDelete, deleteFolder, onChange, value]);
 
   const handleRename = ${useCallback}((folder: Drive.FolderNode, newName: string) => {
     setFolders((prev) => renameFolderInTree(prev, folder.id, newName));
@@ -74,7 +79,15 @@ export default function AcarajeCalls_drive(
     [createFolder],
   );
 
-  return { handleDelete, handleRename, handleCreatefolder };
+  return {
+    handleDelete,
+    handleRename,
+    handleCreatefolder,
+    pendingDelete,
+    confirmDelete,
+    cancelDelete,
+    deletingFolder: deleteFolder.isPending,
+  };
 }
 `;
 
