@@ -22,7 +22,7 @@ type Orm = "prisma" | "pure-sql";
 
 function panel(orm: Orm, api: ApiLayer): string {
   const dir = generatedProject({ orm, api });
-  generateStorage("minio", api, dir);
+  generateStorage({ provider: "minio" }, api, dir);
   generateRestOfApi(api, dir);
   generateComponents("Acaraje", api, dir);
   generateFrontEnd("Acaraje", dir);

@@ -2,6 +2,9 @@ import fs from "fs";
 import path from "path";
 import z from "zod";
 import { API_LAYERS } from "./api-layer";
+import { BLOB_ACCESS_MODES, STORAGE_PROVIDERS, StorageSettings } from "./storage";
+
+export { STORAGE_PROVIDERS } from "./storage";
 
 // acaraje-design.json describes an installation: what `acaraje init` generates and how, and what
 // `acaraje update-schema` must leave alone. It is read by the CLI, never by the generated panel at
@@ -19,7 +22,6 @@ export const DESIGN_FILE = "acaraje-design.json";
 
 export const ORMS = ["prisma", "pure-sql"] as const;
 export const SQL_PROVIDERS = ["postgresql", "mysql", "sqlite"] as const;
-export const STORAGE_PROVIDERS = ["minio", "gcs"] as const;
 
 export const DEFAULT_PANEL_NAME = "Acaraje";
 export const DEFAULT_SCHEMA_PATHS = { prisma: "/prisma", "pure-sql": "/database" } as const;
@@ -99,6 +101,25 @@ const databaseConfig = z.discriminatedUnion("orm", [
 
 const databaseSection = z.strictObject({ config: databaseConfig });
 
+// `access` only exists for Vercel Blob, whose stores are private or public. It defaults to private,
+// so a public store is always an explicit choice; the other providers reject it.
+const storageConfig = z
+  .strictObject({
+    provider: z.enum(STORAGE_PROVIDERS).default("minio"),
+    access: z.enum(BLOB_ACCESS_MODES).optional(),
+  })
+  .superRefine((config, ctx) => {
+    if (config.access !== undefined && config.provider !== "vercel-blob") {
+      ctx.addIssue({ code: "custom", path: ["access"], message: 'only applies to the "vercel-blob" provider' });
+    }
+  })
+  .transform((config): StorageSettings =>
+    config.provider === "vercel-blob"
+      ? { provider: config.provider, access: config.access ?? "private" }
+      : { provider: config.provider },
+  )
+  .prefault({});
+
 // Every generated panel ships a file browser today, so storage can't be switched off yet; the
 // `enable` flag is still part of the section so the shape doesn't change once it can be. An
 // omitted `enable` defaults to true, whether the section is omitted entirely or only partly
@@ -109,11 +130,7 @@ const storageSection = z.strictObject({
       error: "must be true: every generated panel currently includes storage",
     })
     .default(true),
-  config: z
-    .strictObject({
-      provider: z.enum(STORAGE_PROVIDERS).default("minio"),
-    })
-    .prefault({}),
+  config: storageConfig,
 });
 
 // How the panel signs people in. Every panel has sign-in, so AUTH is a core section with only a

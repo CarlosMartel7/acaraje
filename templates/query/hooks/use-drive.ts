@@ -15,6 +15,15 @@ export interface RawDriveFolder {
   webViewLink?: string;
 }
 
+/** Which storage provider the panel was generated for. */
+export function useStorageConfig() {
+  return ${useQuery}({
+    queryKey: ${queryKeys}.drive.storageConfig,
+    queryFn: () => ${apiGet}<Storage.StorageInfo>("/api/drive/storage-config"),
+    staleTime: Infinity,
+  });
+}
+
 export function useDriveFolders() {
   return ${useQuery}({
     queryKey: ${queryKeys}.drive.folders,
@@ -39,8 +48,12 @@ export function useDeleteDriveFolder() {
   return ${useMutation}({
     mutationFn: (folderId: string) =>
       ${apiMutate}(\`/api/drive/folders?folderId=\${encodeURIComponent(folderId)}\`, { method: "DELETE" }),
-    // Settled, not only succeeded: a delete that fails partway may already have removed part of it.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.folders }),
+    // Refetch after failures too: a partial deletion leaves some files, and the lists must show them.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.folders }),
+        queryClient.invalidateQueries({ queryKey: ["drive", "contents"] }),
+      ]),
   });
 }
 
@@ -56,20 +69,27 @@ export function useDeleteDriveSelection(prefix: string) {
   return ${useMutation}({
     mutationFn: (payload: { folders: string[]; files: string[] }) =>
       ${apiMutate}("/api/drive/delete", { method: "POST", body: payload }),
-    // Settled, not only succeeded: a delete that fails partway may already have removed some items.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.contents(prefix) }),
+    // Refetch after failures too: a partial deletion leaves some files, and the lists must show them.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.contents(prefix) }),
+        queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.folders }),
+      ]),
   });
 }
 
-/** Takes the FormData files-to-upload.tsx builds (file, folderId, displayName). Posted as-is
- *  rather than through apiMutate, which JSON-encodes its body. */
+/** Takes the FormData files-to-upload.tsx builds (file, folderId, displayName, replaceVersion).
+ *  Posted as-is rather than through apiMutate, which JSON-encodes its body. A file already at the
+ *  path (409) resolves as a conflict for the admin to review, not as an error. */
 export function useDriveUpload() {
   return ${useMutation}({
-    mutationFn: async (formData: FormData) => {
+    mutationFn: async (formData: FormData): Promise<Storage.UploadResult> => {
       const res = await fetch("/api/drive/upload", { method: "POST", body: formData, credentials: "include" });
       const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data?.status === "conflict") return data as Storage.UploadResult;
+      if (res.status === 413 && !data?.error) throw new Error("The file is larger than the panel's server accepts.");
       if (!res.ok) throw new Error(data?.error || \`Upload failed: \${res.status}\`);
-      return data as { id: string; name: string; webViewLink?: string; mimeType: string; size: string };
+      return data as Storage.UploadResult;
     },
   });
 }

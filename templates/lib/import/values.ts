@@ -18,8 +18,10 @@ const DECIMAL = /^[+-]?(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?$/;
 const ISO_DATE = /^(\\d{4})-(\\d{2})-(\\d{2})(?:[T ](\\d{2}):(\\d{2})(?::(\\d{2})(?:\\.(\\d{1,9}))?)?(Z|[+-]\\d{2}:?\\d{2})?)?$/i;
 const INT_MIN = -2147483648;
 const INT_MAX = 2147483647;
-const BIGINT_MIN = -(BigInt(2) ** BigInt(63));
-const BIGINT_MAX = BigInt(2) ** BigInt(63) - BigInt(1);
+// The signed 64-bit range, written out: panels compile with target es5, where ** on bigint (ES2016)
+// and bigint literals (ES2020) don't type-check.
+const BIGINT_MIN = BigInt("-9223372036854775808");
+const BIGINT_MAX = BigInt("9223372036854775807");
 
 const KIND_NAMES: Record<${ImportValueKind}, string> = {
   string: "text",

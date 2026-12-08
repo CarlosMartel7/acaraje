@@ -13,6 +13,7 @@ export const queryKeys = {
     all: (model: string) => ["crud", model] as const,
   },
   drive: {
+    storageConfig: ["drive", "storage-config"] as const,
     folders: ["drive", "folders"] as const,
     contents: (prefix: string) => ["drive", "contents", prefix] as const,
   },

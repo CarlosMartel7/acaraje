@@ -26,25 +26,37 @@ export default function AcarajeCalls_drive_view() {
     setCurrentPrefix(folderId);
   };
 
-  // The route deletes every item or stops at the first failure without saying how far it got, so
-  // a failure reports no count; the contents refresh either way and show what remains.
-  const handleDeleteSelected = async () => {
+  // Deleting asks first; the confirmation names how many folders (with everything inside) go.
+  const [confirmingDelete, setConfirmingDelete] = ${useState}(false);
+
+  const handleDeleteSelected = () => {
+    if (selectedItems.folders.length === 0 && selectedItems.files.length === 0) return;
+    setConfirmingDelete(true);
+  };
+
+  const cancelDelete = () => setConfirmingDelete(false);
+
+  // One toast per confirmed deletion. On failure the listing is refetched (see
+  // useDeleteDriveSelection), so files a partial deletion left behind show up again; the route's
+  // message says how many remain and is written for the admin (lib/storage/errors.ts).
+  const confirmDelete = async () => {
     const count = selectedItems.folders.length + selectedItems.files.length;
-    if (count === 0) return;
     const items = \`\${count.toLocaleString()} \${count === 1 ? "item" : "items"}\`;
     try {
       await ${notify}.track(deleteSelection.mutateAsync({ folders: selectedItems.folders, files: selectedItems.files }), {
         loading: \`Deleting \${items}…\`,
         success: \`Deleted \${items}\`,
-        error: {
+        error: (err) => ({
           title: count === 1 ? "Couldn't delete the item" : "Couldn't delete every selected item",
-          description: count === 1 ? "The storage service reported an error. Try again." : "Some may already be gone. The list now shows what remains.",
-        },
+          description: err instanceof Error && err.message ? err.message : "Try again.",
+        }),
       });
     } catch {
-      return;
+      // Reported above.
+    } finally {
+      setSelectedItems({ folders: [], files: [] });
+      setConfirmingDelete(false);
     }
-    setSelectedItems({ folders: [], files: [] });
   };
 
   return {
@@ -59,6 +71,9 @@ export default function AcarajeCalls_drive_view() {
     setSelectedItems,
     handleFolderClick,
     handleDeleteSelected,
+    confirmingDelete,
+    confirmDelete,
+    cancelDelete,
   };
 }
 `;

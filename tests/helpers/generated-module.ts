@@ -66,3 +66,29 @@ export const trpcInitStub = {
     throw err;
   },
 };
+
+/**
+ * "@/server/trpc/init" with a procedure builder that keeps each resolver and its input schema, so
+ * a generated router's procedures can be called directly: `procedure.call(rawInput)`.
+ */
+export function trpcRouterStub() {
+  type Resolver = (opts: { input: unknown; ctx: unknown }) => unknown;
+  const procedure = (schema: { parse(value: unknown): unknown } | undefined, resolve: Resolver) => ({
+    call: async (raw?: unknown) => resolve({ input: schema ? schema.parse(raw) : undefined, ctx: {} }),
+  });
+  const builder = {
+    input: (schema: { parse(value: unknown): unknown }) => ({
+      query: (resolve: Resolver) => procedure(schema, resolve),
+      mutation: (resolve: Resolver) => procedure(schema, resolve),
+    }),
+    query: (resolve: Resolver) => procedure(undefined, resolve),
+    mutation: (resolve: Resolver) => procedure(undefined, resolve),
+  };
+  return {
+    router: (procedures: Record<string, unknown>) => procedures,
+    protectedProcedure: builder,
+    internalError: (err: unknown) => {
+      throw err;
+    },
+  };
+}

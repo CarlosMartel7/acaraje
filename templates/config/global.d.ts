@@ -18,9 +18,9 @@ declare namespace Auth {
   }
 }
 
-/** Drive — MinIO object browser UI */
+/** Drive — object browser UI for the panel's storage provider */
 declare namespace Drive {
-  type DriveType = "minio";
+  type DriveType = Storage.StorageDriver;
 
   interface SelectedFolder {
     folderId: string;
@@ -31,8 +31,12 @@ declare namespace Drive {
     file: File;
     id: string;
     displayName: string;
-    status: "pending" | "uploading" | "success" | "error";
+    status: "pending" | "uploading" | "success" | "error" | "conflict";
     error?: string;
+    /** Set when a file already exists at the upload's path: what's there now. */
+    conflict?: Storage.FileConflict;
+    /** The version of the existing file the admin reviewed and chose to replace. */
+    replaceVersion?: string;
   }
 
   interface FolderNode {
@@ -48,9 +52,44 @@ declare namespace Drive {
   }
 }
 
-/** Storage — MinIO / S3-compatible or Google Cloud Storage object storage */
+/** Storage — MinIO / S3-compatible, Google Cloud Storage or Vercel Blob object storage */
 declare namespace Storage {
-  type StorageDriver = "minio" | "gcs";
+  type StorageDriver = "minio" | "gcs" | "vercel-blob";
+
+  /** Vercel Blob store access: private files need the store's credentials to be read. */
+  type BlobAccess = "private" | "public";
+
+  /** The provider the panel was generated for and who can open its files, as
+   *  /api/drive/storage-config reports it. MinIO and GCS files are always private. */
+  interface StorageInfo {
+    driver: StorageDriver;
+    access: BlobAccess;
+    /** Largest file Drive uploads accept, in bytes; null when the panel sets no limit. */
+    uploadLimitBytes: number | null;
+    /** Whether an existing file can be replaced: only on stores that enforce the reviewed version. */
+    replaceSupported: boolean;
+  }
+
+  /** A store-assigned tag that changes on every write to a path (ETag, or GCS generation). */
+  interface FileVersion {
+    version: string;
+    size: number;
+    lastModified: Date;
+  }
+
+  /** What a Drive upload answers: the stored file, or the file already at its path. */
+  type UploadResult =
+    | { status: "uploaded"; file: { id: string; name: string; mimeType: string; size: string; version: string } }
+    | { status: "conflict"; message: string; conflict: FileConflict };
+
+  /** The file already at an upload's path, for the admin to review before replacing it. */
+  interface FileConflict {
+    key: string;
+    name: string;
+    version: string;
+    size: number;
+    lastModified: string;
+  }
 
   interface MinioEnvConfig {
     endPoint: string;
@@ -68,6 +107,11 @@ declare namespace Storage {
     apiEndpoint?: string;
   }
 
+  /** Credentials come from the server environment (BLOB_READ_WRITE_TOKEN), never from here. */
+  interface VercelBlobConfig {
+    access: BlobAccess;
+  }
+
   interface FolderRecord {
     id: string;
     name: string;
@@ -83,6 +127,19 @@ declare namespace Storage {
     key: string;
     name: string;
     size: number;
+    lastModified: Date;
+    /** The file's direct URL, which anyone can open, on a public Vercel Blob store; absent on
+     *  private stores, whose files are served by the panel at /api/drive/file. */
+    publicUrl?: string;
+  }
+
+  /** A stored file opened for reading. */
+  interface OpenedFile {
+    body: ReadableStream<Uint8Array>;
+    /** Length in bytes, or null when the store didn't say. */
+    size: number | null;
+    contentType: string;
+    version: string;
     lastModified: Date;
   }
 
@@ -107,6 +164,22 @@ declare namespace Storage {
     downloadFile(key: string): Promise<Buffer>;
     deleteFile(key: string): Promise<void>;
     listFiles(prefix?: string): Promise<StorageFileEntry[]>;
+    /** The file's current version, or null when nothing is stored at \`key\`. */
+    statFile(key: string): Promise<FileVersion | null>;
+    /** The file's contents as a stream, or null when nothing is stored at \`key\`. */
+    openFile(key: string): Promise<OpenedFile | null>;
+    /** The file's direct URL on a public store (no credentials in it), or null on a private one. */
+    publicUrl(key: string): Promise<string | null>;
+    /**
+     * Writes \`key\` only if it is still in the state the caller saw: absent (\`ifVersion: null\`) or
+     * at that version. Throws StorageConflictError, carrying what is there now, otherwise.
+     */
+    writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<FileVersion>;
+    /**
+     * Whether the store itself refuses a write whose \`ifVersion\` is no longer current. Where it
+     * doesn't, replacing a file can't be made safe, so writeFile refuses \`ifVersion\` writes.
+     */
+    supportsConditionalReplace(): boolean;
   }
 }
 

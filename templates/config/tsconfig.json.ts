@@ -2,9 +2,8 @@ import { code } from "ts-poet";
 
 const tsconfigJson = {
   compilerOptions: {
-    // The type-check target for `next build` (SWC compiles for the browsers). Generated code uses
-    // BigInt, including ** on bigint values (lib/import/values.ts), which needs ES2020.
-    target: "es2020",
+    target: "es5",
+    downlevelIteration: true,
     lib: ["dom", "dom.iterable", "esnext"],
     allowJs: true,
     skipLibCheck: true,

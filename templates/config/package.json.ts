@@ -62,6 +62,7 @@ const packageJson = {
     "@tanstack/react-form": "^1.33.5",
     "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-table": "^9.1.2",
+    "@vercel/blob": "^2.9.0",
     "@xyflow/react": "^12.10.1",
     autoprefixer: "^10.4.27",
     "class-variance-authority": "^0.7.1",

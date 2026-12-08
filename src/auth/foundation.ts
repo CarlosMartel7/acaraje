@@ -6,8 +6,7 @@ import path from "path";
 import writeBetterAuthServer from "../../templates/lib/auth/better-auth";
 import { writePanelAccess } from "../../templates/lib/auth/better-auth-panel";
 import writeAuthScript, { AUTH_SCRIPT_RESULT_MARKER } from "../../templates/scripts/acaraje-auth";
-import { StorageProvider } from "../../templates/config/docker-compose.yml";
-import { writeBetterAuthEnvFile } from "../../templates/config/.env";
+import { StorageEnv, writeBetterAuthEnvFile } from "../../templates/config/.env";
 import writePackageJson from "../../templates/config/package.json";
 import writeTsconfigJson from "../../templates/config/tsconfig.json";
 import { ApiLayer } from "../shared/api-layer";
@@ -26,7 +25,7 @@ export type FoundationOptions = {
   resolved: ResolvedBetterAuth;
   orm: "prisma" | "pure-sql";
   api: ApiLayer;
-  storage: StorageProvider;
+  storage: StorageEnv;
 };
 
 // KEY=value lines of an existing .env, values exactly as written (quotes included).
@@ -47,7 +46,7 @@ export function readEnvFile(baseDir: string): Record<string, string> {
 
 // The .env a Better Auth panel runs with. Running init again keeps the database URL, signing
 // secret and URL already there, so it checks and writes the same database every time.
-export function betterAuthEnv(resolved: ResolvedBetterAuth, storage: StorageProvider, baseDir: string): string {
+export function betterAuthEnv(resolved: ResolvedBetterAuth, storage: StorageEnv, baseDir: string): string {
   const existing = readEnvFile(baseDir);
   return writeBetterAuthEnvFile(resolved.provider, storage, {
     databaseUrl: existing.DATABASE_URL || undefined,

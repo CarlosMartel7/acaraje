@@ -3,6 +3,7 @@ import { code, imp } from "ts-poet";
 const Dispatch = imp("t:Dispatch@react")
 const SetStateAction = imp("t:SetStateAction@react")
 const useCallback = imp("useCallback@react")
+const useState = imp("useState@react")
 const notify = imp("notify@@/lib/notify")
 const useCreateDriveFolder = imp("useCreateDriveFolder@@/query/hooks/use-drive")
 const useDeleteDriveFolder = imp("useDeleteDriveFolder@@/query/hooks/use-drive")
@@ -18,10 +19,20 @@ export default function AcarajeCalls_drive(
 ) {
   const deleteFolder = ${useDeleteDriveFolder}();
   const createFolder = ${useCreateDriveFolder}();
+  // The folder whose deletion is waiting for confirmation.
+  const [pendingDelete, setPendingDelete] = ${useState}<Drive.FolderNode | null>(null);
 
-  const handleDelete = ${useCallback}(
-    (folder: Drive.FolderNode) => {
-      ${notify}.track(
+  const handleDelete = ${useCallback}((folder: Drive.FolderNode) => setPendingDelete(folder), []);
+  const cancelDelete = ${useCallback}(() => setPendingDelete(null), []);
+
+  // One toast per confirmed deletion. On failure the folder list is refetched (see
+  // useDeleteDriveFolder), so a partially deleted folder stays visible with whatever is left in it;
+  // the storage routes' messages are written for the admin (lib/storage/errors.ts).
+  const confirmDelete = ${useCallback}(async () => {
+    const folder = pendingDelete;
+    if (!folder) return;
+    try {
+      await ${notify}.track(
         (async () => {
           await deleteFolder.mutateAsync(folder.id);
           setFolders((prev) => removeFolderFromTree(prev, folder.id));
@@ -30,13 +41,15 @@ export default function AcarajeCalls_drive(
         {
           loading: \`Deleting "\${folder.name}"…\`,
           success: \`Folder "\${folder.name}" deleted\`,
-          // The storage service's error text stays out of the toast; the tree refreshes to what remains.
-          error: { title: \`Couldn't delete "\${folder.name}"\`, description: "Part of it may already be gone. The folder list now shows what remains." },
+          error: (err) => ({ title: \`Couldn't delete "\${folder.name}"\`, description: err instanceof Error && err.message ? err.message : "Try again." }),
         },
-      ).catch(() => {});
-    },
-    [onChange, value, deleteFolder],
-  );
+      );
+    } catch {
+      // Reported above.
+    } finally {
+      setPendingDelete(null);
+    }
+  }, [pendingDelete, deleteFolder, onChange, value]);
 
   const handleRename = ${useCallback}((folder: Drive.FolderNode, newName: string) => {
     setFolders((prev) => renameFolderInTree(prev, folder.id, newName));
@@ -68,14 +81,22 @@ export default function AcarajeCalls_drive(
         {
           loading: "Creating folder…",
           success: (data) => \`Folder "\${data?.name ?? "New folder"}" created\`,
-          error: { title: "Couldn't create the folder", description: "The storage service reported an error. Try again." },
+          error: (err) => ({ title: "Couldn't create the folder", description: err instanceof Error && err.message ? err.message : "Try again." }),
         },
       ).catch(() => {});
     },
     [createFolder],
   );
 
-  return { handleDelete, handleRename, handleCreatefolder };
+  return {
+    handleDelete,
+    handleRename,
+    handleCreatefolder,
+    pendingDelete,
+    confirmDelete,
+    cancelDelete,
+    deletingFolder: deleteFolder.isPending,
+  };
 }
 `;
 
