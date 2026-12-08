@@ -48,6 +48,7 @@ import writeImportClient from '../../templates/lib/import/client'
 import writeImportPreviewRoute from '../../templates/api/import/[model]/preview/route'
 import writeImportCommitRoute from '../../templates/api/import/[model]/commit/route'
 import writeImportInfoRoute from '../../templates/api/import/[model]/route'
+import writeAuditContract from '../../templates/lib/audit/contract'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
 import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
@@ -149,6 +150,7 @@ export function generateCRUD(
   )
 
   generateImport(schema, orm, baseDir)
+  generateAudit(baseDir)
 
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)
@@ -207,6 +209,13 @@ function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir:
   fs.writeFileSync(path.join(routesDir, "preview", "route.ts"), writeImportPreviewRoute().toString())
   fs.mkdirSync(path.join(routesDir, "commit"), { recursive: true })
   fs.writeFileSync(path.join(routesDir, "commit", "route.ts"), writeImportCommitRoute().toString())
+}
+
+// Audit Logs' server code, under lib/audit/: the event contract the panel reads and writes.
+function generateAudit(baseDir: string) {
+  const auditDir = path.join(baseDir, "lib", "audit")
+  fs.mkdirSync(auditDir, { recursive: true })
+  fs.writeFileSync(path.join(auditDir, "contract.ts"), writeAuditContract().toString())
 }
 
 // One crud router (server/trpc/routers/crud/index.ts) dispatching on input.model to per-model
