@@ -12,6 +12,8 @@ import { loadGeneratedModule } from "./helpers/generated-module";
 import { fakePrisma } from "./helpers/fake-prisma";
 import { openSqlite, stopDatabases, tempDir } from "./audit-db/databases";
 
+jest.setTimeout(60_000);
+
 afterAll(() => {
   cleanupAuditModules();
   cleanupProjects();

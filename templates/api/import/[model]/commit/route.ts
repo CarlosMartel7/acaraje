@@ -1,5 +1,6 @@
 import { code, imp } from "ts-poet";
 
+const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
 const NextRequest = imp("NextRequest@next/server");
 const NextResponse = imp("NextResponse@next/server");
 const requireAuthResponse = imp("requireAuthResponse@@/lib/auth/require-auth");
@@ -138,6 +139,9 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
     }
     if (err instanceof ${ImportRequestConflictError}) {
       return ${NextResponse}.json({ error: err.message, code: "REQUEST_CONFLICT" }, { status: 409 });
+    }
+    if (err instanceof ${AuditEventTooLargeError}) {
+      return ${NextResponse}.json({ error: err.message, code: "AUDIT_EVENT_TOO_LARGE" }, { status: 413 });
     }
     const known = ${importErrorStatus}(err);
     if (known) return ${NextResponse}.json({ error: known.error, code: known.code }, { status: known.status });

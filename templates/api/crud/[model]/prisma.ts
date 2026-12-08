@@ -2,6 +2,7 @@ import { code, imp } from "ts-poet";
 import { RecordIdKind } from "../../../lib/crud/record-ids";
 
 // Ts-poet imports
+const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
 const NextRequest = imp("NextRequest@next/server");
 const NextResponse = imp("NextResponse@next/server");
 const parseFiltersParam = imp("parseFiltersParam@@/lib/crud/resolve-filters");
@@ -102,6 +103,8 @@ export const writeCreateFoo = (
 
     return ${NextResponse}.json(record, { status: 201 });
   } catch (err: any) {
+    // Nothing was changed; the message tells the user to retry in smaller batches.
+    if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json({ error: err.message || "Failed to create record" }, { status: 500 });
   }
 }
@@ -140,6 +143,8 @@ export async function DELETE(
     const result = await ${withAuditContext}(prisma, audit, (tx) => ${inTransaction(prisma)}.deleteMany({ where: { id: { in: ids } } }));
     return ${NextResponse}.json({ success: true, deleted: result.count });
   } catch (err: any) {
+    // Nothing was changed; the message tells the user to retry in smaller batches.
+    if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json(
       { error: err.message || "Failed to delete records" },
       { status: 500 }

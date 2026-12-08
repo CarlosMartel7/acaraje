@@ -174,6 +174,14 @@ function contextSql(dialect: AuditDialect, column: "action" | "actor" | "source"
   return `(SELECT ${quoteIdent(dialect, column)} FROM ${t} WHERE ${quoteIdent(dialect, "operation")} = 'CONTEXT' LIMIT 1)`;
 }
 
+// A change outside the panel is its own event (affectedCount 1). Inside a panel transaction (its
+// context has a source) the trigger writes a pending row (affectedCount 0) that the panel folds,
+// with the transaction's other changes, into one event per table and operation before it commits
+// (closeAuditContext in lib/audit/context.ts). A committed row never has affectedCount 0.
+function affectedCount(source: string): string {
+  return `CASE WHEN ${source} IS NULL THEN 1 ELSE 0 END`;
+}
+
 // Whether a column differs between OLD and NEW, nulls included.
 function differs(p: Plan, name: string): string {
   const col = quoteIdent(p.dialect, name);
@@ -231,7 +239,7 @@ ${changedChecks}
   SELECT "action", "actor", "source" INTO context_action, context_actor, context_source
     FROM ${quoteIdent("postgresql", AUDIT_LOG_TABLE)} WHERE "operation" = 'CONTEXT' LIMIT 1;
   INSERT INTO ${quoteIdent("postgresql", AUDIT_LOG_TABLE)} ("tableName", "operation", "action", "actor", "source", "captureMode", "affectedCount", "payload")
-  VALUES (${literal(p.table.table)}, TG_OP, context_action, context_actor, context_source, ${literal(mode)}, 1, jsonb_build_object('version', 1, 'fields', changed${keepRecords ? ", 'records', jsonb_build_array(record_change)" : ""}));
+  VALUES (${literal(p.table.table)}, TG_OP, context_action, context_actor, context_source, ${literal(mode)}, ${affectedCount('context_source')}, jsonb_build_object('version', 1, 'fields', changed${keepRecords ? ", 'records', jsonb_build_array(record_change)" : ""}));
   RETURN NULL;
 END;`;
 
@@ -264,7 +272,7 @@ function mysql(p: Plan): AuditTriggerSql {
   const record = (key: string, sides: string) => (mode === "Detailed" ? `JSON_OBJECT('key', ${key}${sides})` : `JSON_OBJECT('key', ${key})`);
   const insert = (operation: AuditOperation, fields: string, recordSql: string) =>
     `INSERT INTO ${quoteIdent("mysql", AUDIT_LOG_TABLE)} (\`tableName\`, \`operation\`, \`action\`, \`actor\`, \`source\`, \`captureMode\`, \`affectedCount\`, \`payload\`)
-    VALUES (${literal(p.table.table)}, '${operation}', context_action, context_actor, context_source, ${literal(mode)}, 1, JSON_OBJECT('version', 1, 'fields', ${fields}${keepRecords ? `, 'records', JSON_ARRAY(${recordSql})` : ""}));`;
+    VALUES (${literal(p.table.table)}, '${operation}', context_action, context_actor, context_source, ${literal(mode)}, ${affectedCount('context_source')}, JSON_OBJECT('version', 1, 'fields', ${fields}${keepRecords ? `, 'records', JSON_ARRAY(${recordSql})` : ""}));`;
   // MySQL refuses an INSERT whose values read the table it inserts into, so the panel's context is
   // read into variables first, by statements of their own.
   const declareContext = `DECLARE context_action TEXT;
@@ -337,7 +345,7 @@ function sqlite(p: Plan): AuditTriggerSql {
   const record = (key: string, sides: string) => (mode === "Detailed" ? `json_object('key', ${key}${sides})` : `json_object('key', ${key})`);
   const insert = (operation: AuditOperation, fields: string, recordSql: string) =>
     `INSERT INTO ${quoteIdent("sqlite", AUDIT_LOG_TABLE)} ("tableName", "operation", "action", "actor", "source", "captureMode", "affectedCount", "payload")
-  VALUES (${literal(p.table.table)}, '${operation}', ${contextSql("sqlite", "action")}, ${contextSql("sqlite", "actor")}, ${contextSql("sqlite", "source")}, ${literal(mode)}, 1, json_object('version', 1, 'fields', json(${fields})${keepRecords ? `, 'records', json_array(${recordSql})` : ""}));`;
+  VALUES (${literal(p.table.table)}, '${operation}', ${contextSql("sqlite", "action")}, ${contextSql("sqlite", "actor")}, ${contextSql("sqlite", "source")}, ${literal(mode)}, ${affectedCount(contextSql("sqlite", "source"))}, json_object('version', 1, 'fields', json(${fields})${keepRecords ? `, 'records', json_array(${recordSql})` : ""}));`;
 
   const bodies: Record<AuditOperation, { when?: string; body: string }> = {
     INSERT: { body: insert("INSERT", allFields, record(keySql(p, "NEW"), `, 'after', ${values("NEW")}`)) },

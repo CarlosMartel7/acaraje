@@ -1,6 +1,7 @@
 import { code, imp } from "ts-poet";
 
 // Ts-poet imports
+const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
 const NextRequest = imp("NextRequest@next/server");
 const NextResponse = imp("NextResponse@next/server");
 const parseFiltersParam = imp("parseFiltersParam@@/lib/crud/resolve-filters");
@@ -117,6 +118,8 @@ export const writeCreateFoo = (
 
     return ${NextResponse}.json(record, { status: 201 });
   } catch (err: any) {
+    // Nothing was changed; the message tells the user to retry in smaller batches.
+    if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json({ error: err.message || "Failed to create record" }, { status: 500 });
   }
 }
@@ -151,6 +154,8 @@ export async function DELETE(
     const result = await ${withAuditContext}(${db}, audit, (trx) => trx.deleteFrom("${table}").where("id", "in", ids).executeTakeFirst());
     return ${NextResponse}.json({ success: true, deleted: Number(result.numDeletedRows ?? 0) });
   } catch (err: any) {
+    // Nothing was changed; the message tells the user to retry in smaller batches.
+    if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json(
       { error: err.message || "Failed to delete records" },
       { status: 500 }

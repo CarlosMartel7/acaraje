@@ -1,6 +1,7 @@
 import { code, imp } from "ts-poet";
 import { RecordIdKind } from "../../../../lib/crud/record-ids";
 
+const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
 const NextRequest = imp("NextRequest@next/server");
 const NextResponse = imp("NextResponse@next/server");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
@@ -61,6 +62,8 @@ export async function PUT(
     const record = await ${withAuditContext}(prisma, await ${panelAuditContext}("Update"), (tx) => ${inTransaction(prisma)}.update({ where: { id }, data: sanitized }));
     return ${NextResponse}.json(record);
   } catch (err: any) {
+    // Nothing was changed; the message tells the user to retry in smaller batches.
+    if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json({ error: err.message }, { status: 500 });
   }
 }
@@ -82,6 +85,8 @@ export async function DELETE(
     await ${withAuditContext}(prisma, await ${panelAuditContext}("Delete"), (tx) => ${inTransaction(prisma)}.delete({ where: { id } }));
     return ${NextResponse}.json({ success: true });
   } catch (err: any) {
+    // Nothing was changed; the message tells the user to retry in smaller batches.
+    if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json({ error: err.message }, { status: 500 });
   }
 }
@@ -111,6 +116,8 @@ export async function POST(
     });
     return ${NextResponse}.json(outcome, { status: 201 });
   } catch (err: any) {
+    // Nothing was changed; the message tells the user to retry in smaller batches.
+    if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     if (err instanceof ${DuplicationError}) {
       return ${NextResponse}.json({ error: err.message, issues: err.issues }, { status: err.status });
     }

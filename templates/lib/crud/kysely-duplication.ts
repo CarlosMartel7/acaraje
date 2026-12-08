@@ -91,9 +91,9 @@ export function duplicateKyselyRecord(db: ${Kysely}<any>, options: KyselyDuplica
     request: options.request,
     transaction: (work) =>
       db.transaction().execute(async (trx) => {
-        const opened = await ${openAuditContext}(trx, options.audit);
+        const audited = await ${openAuditContext}(trx, options.audit);
         const outcome = await work(storeFor(trx));
-        await ${closeAuditContext}(trx, opened);
+        await ${closeAuditContext}(trx, audited);
         return outcome;
       }),
     describeError: describeKyselyError,

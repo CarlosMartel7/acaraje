@@ -803,8 +803,12 @@ mode, how many records it changed, and a JSON payload:
 - A column that appears with `null` was captured as null; a column that doesn't appear wasn't
   captured. An update that changed only columns you don't monitor is still recorded, with no
   values. An update that changes nothing is not.
-- One event's payload is limited to 4 MiB. On MySQL, `max_allowed_packet` must be larger (it is
-  64 MB by default on MySQL 8).
+- One change from the panel is one event per table and operation: a bulk delete of 300 records is
+  a single `DELETE` event of 300, and a duplication or an import batch a single `INSERT` event. A
+  change made outside the panel is one event per record.
+- One event's payload is limited to 4 MiB. A panel change whose event would be larger is refused
+  and rolled back, so nothing is changed, and the panel asks to make it again in smaller batches.
+  On MySQL, `max_allowed_packet` must be larger (it is 64 MB by default on MySQL 8).
 
 ### Who made a change
 

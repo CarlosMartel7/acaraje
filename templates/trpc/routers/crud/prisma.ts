@@ -1,5 +1,6 @@
 import { code, imp } from "ts-poet";
 
+const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
 const TRPCError = imp("TRPCError@@trpc/server");
 const internalError = imp("internalError@@/server/trpc/init");
 const CrudHandlers = imp("t:CrudHandlers@@/server/trpc/routers/crud/types");
@@ -139,6 +140,7 @@ export const handlers: ${CrudHandlers} = {
       });
     } catch (err) {
       if (err instanceof ${DuplicationError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });
+      if (err instanceof ${AuditEventTooLargeError}) throw new ${TRPCError}({ code: "PAYLOAD_TOO_LARGE", message: err.message });
       // Unexpected: the driver's message can carry hosts, credentials or row values, so it stays in the server log.
       console.error("Failed to duplicate record", err);
       throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "Failed to duplicate record" });

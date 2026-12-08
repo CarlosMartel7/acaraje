@@ -117,11 +117,11 @@ export async function runImportBatch<T>(
   try {
     const outcome = await ${prisma}.$transaction(
       async (tx: ImportTransaction) => {
-        const opened = audit ? await ${openAuditContext}(tx, audit) : false;
+        const audited = audit ? await ${openAuditContext}(tx, audit) : null;
         await ledgerOf(tx).create({ data: { id: requestId, model, outcome: "null" } });
         const result = await work(tx);
         await ledgerOf(tx).update({ where: { id: requestId }, data: { outcome: JSON.stringify(result) } });
-        await ${closeAuditContext}(tx, opened);
+        await ${closeAuditContext}(tx, audited);
         return result;
       },
       { maxWait: 10_000, timeout: TRANSACTION_TIMEOUT_MS },
@@ -212,14 +212,14 @@ export async function runImportBatch<T>(
 
   try {
     const outcome = await ${db}.transaction().execute(async (trx) => {
-      const opened = audit ? await ${openAuditContext}(trx, audit) : false;
+      const audited = audit ? await ${openAuditContext}(trx, audit) : null;
       await trx
         .insertInto(LEDGER_TABLE)
         .values({ id: requestId, model, outcome: "null", created_at: new Date().toISOString() })
         .execute();
       const result = await work(trx);
       await trx.updateTable(LEDGER_TABLE).set({ outcome: JSON.stringify(result) }).where("id", "=", requestId).execute();
-      await ${closeAuditContext}(trx, opened);
+      await ${closeAuditContext}(trx, audited);
       return result;
     });
     return { replayed: false, outcome };

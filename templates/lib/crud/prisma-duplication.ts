@@ -55,9 +55,9 @@ export function duplicatePrismaRecord(prisma: any, options: PrismaDuplicationOpt
     transaction: (work) =>
       prisma.$transaction(
         async (tx: any) => {
-          const opened = await ${openAuditContext}(tx, options.audit);
+          const audited = await ${openAuditContext}(tx, options.audit);
           const outcome = await work(storeFor(tx));
-          await ${closeAuditContext}(tx, opened);
+          await ${closeAuditContext}(tx, audited);
           return outcome;
         },
         { maxWait: 10_000, timeout: 60_000 },

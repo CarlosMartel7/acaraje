@@ -5,7 +5,8 @@ import path from "path";
 import writeAuditContract from "../../templates/lib/audit/contract";
 import { writeAuditContext } from "../../templates/lib/audit/context";
 import { loadGeneratedModule } from "./generated-module";
-import { events, insertProduct, prepare, products } from "./audit-capture";
+import { auditTriggerSql } from "../../src/audit/triggers";
+import { DETAILED, PRODUCT, dropTriggers, events, insertProduct, prepare, products } from "./audit-capture";
 import type { Dialect, TestDatabase } from "../audit-db/databases";
 
 // Audit context checks written once and run on every database: tests/audit-context.test.ts on
@@ -36,6 +37,16 @@ async function markers(db: TestDatabase): Promise<number> {
 }
 
 const ADMIN = { action: "Create", actor: "admin" };
+
+// Inserts `count` products named after their position, in chunks a statement can carry.
+async function insertMany(trx: any, count: number, name: (i: number) => string, from = 0): Promise<void> {
+  for (let start = from; start < from + count; start += 500) {
+    const end = Math.min(start + 500, from + count);
+    await trx.insertInto("Product").values(Array.from({ length: end - start }, (_, i) => ({ name: name(start + i), status: "DRAFT" }))).execute();
+  }
+}
+
+const SUMMARY = { ...DETAILED, mode: "Summary" as const };
 
 export type ContextScenario = [name: string, run: (db: TestDatabase, modules: { contract: any; context: any }) => Promise<void>];
 
@@ -82,10 +93,9 @@ export const CONTEXT_SCENARIOS: ContextScenario[] = [
         await trx.insertInto("Product").values({ name: "Lamp" }).execute();
       });
       const all = await events(db, contract);
-      expect(all.map((event) => [event.operation, event.action])).toEqual([
-        ["INSERT", "Create"],
-        ["INSERT", "Duplicate"],
-        ["INSERT", "Duplicate"],
+      expect(all.map((event) => [event.operation, event.action, event.affectedCount])).toEqual([
+        ["INSERT", "Create", 1],
+        ["INSERT", "Duplicate", 2],
       ]);
     },
   ],
@@ -135,4 +145,104 @@ export const CONTEXT_SCENARIOS: ContextScenario[] = [
       expect((await db.query(`SELECT ${q(db, "name")} FROM ${q(db, "Product")}`)).map((row) => row.name)).toEqual(["Lamp"]);
     },
   ],
+  [
+    "a bulk edit of hundreds of records is one event holding every changed record, and no-op rows are left out",
+    async (db, { contract, context }) => {
+      await prepare(db);
+      await insertMany(db.db, 300, (i) => `Lamp ${i}`);
+      // 50 of them already have the new status: the database skips their no-op updates' events.
+      await db.db.updateTable("Product").set({ status: "SOLD" }).where("id", "<=", 50).execute();
+      await context.withAuditContext(db.db, { action: "Update", actor: "admin" }, (trx: any) => trx.updateTable("Product").set({ status: "SOLD" }).execute());
+      const update = (await events(db, contract)).filter((event) => event.action === "Update");
+      expect(update).toHaveLength(1);
+      expect(update[0]).toMatchObject({ operation: "UPDATE", affectedCount: 250, actor: "admin", source: "panel", captureMode: "Detailed" });
+      expect(update[0].payload.payload.fields).toEqual(["status"]);
+      expect(update[0].payload.payload.records).toHaveLength(250);
+      expect(update[0].payload.payload.records[0]).toEqual({ key: { id: "51" }, before: { status: "DRAFT" }, after: { status: "SOLD" } });
+      expect(await pendingRows(db)).toBe(0);
+    },
+  ],
+  [
+    "a bulk delete is one event with each record's last values",
+    async (db, { contract, context }) => {
+      await prepare(db);
+      await insertMany(db.db, 120, (i) => `Lamp ${i}`);
+      await context.withAuditContext(db.db, { action: "Delete", actor: "admin" }, (trx: any) => trx.deleteFrom("Product").execute());
+      const deletes = (await events(db, contract)).filter((event) => event.operation === "DELETE");
+      expect(deletes).toHaveLength(1);
+      expect(deletes[0]).toMatchObject({ action: "Delete", affectedCount: 120 });
+      expect(deletes[0].payload.payload.records.map((record: any) => record.before.name)).toEqual(Array.from({ length: 120 }, (_, i) => `Lamp ${i}`));
+    },
+  ],
+  [
+    "each operation and table of one transaction is its own event, in the order first made",
+    async (db, { contract, context }) => {
+      await prepare(db);
+      await insertProduct(db, { name: "Old" });
+      await context.withAuditContext(db.db, { action: "Import", actor: "admin" }, async (trx: any) => {
+        await insertMany(trx, 3, (i) => `New ${i}`);
+        await trx.updateTable("Product").set({ status: "SOLD" }).where("name", "=", "Old").execute();
+        await insertMany(trx, 2, (i) => `Newer ${i}`);
+      });
+      const panel = (await events(db, contract)).filter((event) => event.source === "panel");
+      expect(panel.map((event) => [event.operation, event.affectedCount])).toEqual([
+        ["INSERT", 5],
+        ["UPDATE", 1],
+      ]);
+      expect(panel[0].payload.payload.records.map((record: any) => record.after.name)).toEqual(["New 0", "New 1", "New 2", "Newer 0", "Newer 1"]);
+    },
+  ],
+  [
+    "Summary keeps the changed fields and count, and the records' keys only when enabled",
+    async (db, { contract, context }) => {
+      await prepare(db, SUMMARY);
+      await insertMany(db.db, 3, (i) => `Lamp ${i}`);
+      await context.withAuditContext(db.db, { action: "Update", actor: "admin" }, (trx: any) => trx.updateTable("Product").set({ status: "SOLD", stock: 9 }).execute());
+      const [withoutKeys] = (await events(db, contract)).filter((event) => event.action === "Update");
+      expect(withoutKeys).toMatchObject({ captureMode: "Summary", affectedCount: 3, payload: { ok: true, payload: { version: 1, fields: ["status"] } } });
+      expect(withoutKeys.payload.payload.records).toBeUndefined();
+
+      await recapture(db, { ...SUMMARY, summaryKeys: true });
+      const keys = (await products(db)).map((product) => String(product.id));
+      await context.withAuditContext(db.db, { action: "Delete", actor: "admin" }, (trx: any) => trx.deleteFrom("Product").execute());
+      const [withKeys] = (await events(db, contract)).filter((event) => event.action === "Delete");
+      expect(withKeys).toMatchObject({ captureMode: "Summary", affectedCount: 3 });
+      expect(withKeys.payload.payload.records).toEqual(keys.map((id) => ({ key: { id } })));
+    },
+  ],
+  [
+    "a change whose event would pass the size limit rolls back with guidance, and succeeds in smaller batches",
+    async (db, { contract, context }) => {
+      await prepare(db);
+      // About 330 bytes a record: 16,000 records pass the 4 MiB limit, 4,000 stay well under it.
+      const name = (i: number) => `${i}`.padEnd(250, "x");
+      const err = await context
+        .withAuditContext(db.db, { action: "Import", actor: "admin" }, (trx: any) => insertMany(trx, 16_000, name))
+        .catch((caught: unknown) => caught);
+      expect(err).toBeInstanceOf(context.AuditEventTooLargeError);
+      expect(err).toMatchObject({ status: 413, tableName: "Product" });
+      expect(err.message).toMatch(/Nothing was changed: make it again in smaller batches/);
+      expect(await products(db)).toEqual([]);
+      expect(await events(db, contract)).toEqual([]);
+
+      for (let batch = 0; batch < 4; batch++) {
+        await context.withAuditContext(db.db, { action: "Import", actor: "admin" }, (trx: any) => insertMany(trx, 4_000, name, batch * 4_000));
+      }
+      const imports = await events(db, contract);
+      expect(imports.map((event) => [event.action, event.affectedCount])).toEqual(Array(4).fill(["Import", 4_000]));
+      expect(await pendingRows(db)).toBe(0);
+    },
+  ],
 ];
+
+// Rows a panel transaction left pending (there should never be any once it ends).
+async function pendingRows(db: TestDatabase): Promise<number> {
+  const [row] = await db.query(`SELECT COUNT(*) AS ${q(db, "n")} FROM ${q(db, "AuditLogs")} WHERE ${q(db, "affectedCount")} = 0`);
+  return Number(row.n);
+}
+
+// Reinstalls Product's triggers with `capture`.
+async function recapture(db: TestDatabase, capture: typeof DETAILED): Promise<void> {
+  await dropTriggers(db);
+  for (const statement of auditTriggerSql(db.dialect, PRODUCT, capture).create) await db.exec(statement);
+}
