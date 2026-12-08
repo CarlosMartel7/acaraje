@@ -57,7 +57,9 @@ describe("Prisma context", () => {
     const { prisma, raw, tables } = fakePrisma({ product: [] });
     await context.withAuditContext(prisma, { action: "Create", actor: "admin" }, (tx: any) => tx.product.create({ data: { name: "Lamp" } }));
     expect(tables().product).toEqual([expect.objectContaining({ name: "Lamp" })]);
-    expect(raw.map((statement) => statement.inTransaction)).toEqual([true]);
+    // The table is looked for before the transaction opens, so a capturing transaction's first
+    // statement is its marker (tests/audit-db/regressions/concurrent-panel-writes.test.ts).
+    expect(raw.map((statement) => statement.inTransaction)).toEqual([false]);
     expect(raw.some((statement) => /INSERT/i.test(statement.sql))).toBe(false);
   });
 

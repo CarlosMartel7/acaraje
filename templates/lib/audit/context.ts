@@ -1,4 +1,5 @@
 import { code, imp } from "ts-poet";
+import { AUDIT_MARKER_VARIABLE } from "../../../src/shared/audit-log";
 
 const Kysely = imp("t:Kysely@kysely");
 const sql = imp("sql@kysely");
@@ -22,6 +23,18 @@ const PRESENCE_SQL: Record<Dialect, string> = {
 
 const q = (dialect: Dialect, name: string) => (dialect === "mysql" ? "`" + name + "`" : `"${name}"`);
 
+// On MySQL, what keeps the marker's key in the session for the triggers (see AUDIT_MARKER_VARIABLE
+// in src/shared/audit-log.ts), reads it back, and clears it; null on the other databases, whose
+// triggers find the marker themselves.
+function markerVariableStatements(dialect: Dialect) {
+  if (dialect !== "mysql") return { remember: null, read: null, forget: null };
+  return {
+    remember: `SET ${AUDIT_MARKER_VARIABLE} = LAST_INSERT_ID()`,
+    read: `SELECT ${AUDIT_MARKER_VARIABLE} AS \`id\``,
+    forget: `SET ${AUDIT_MARKER_VARIABLE} = NULL`,
+  };
+}
+
 // The raw statements the Prisma flavour runs (Kysely's builder writes its own), with the
 // dialect's placeholders. A pending row is one the triggers wrote in this transaction.
 function prismaStatements(dialect: Dialect) {
@@ -31,11 +44,16 @@ function prismaStatements(dialect: Dialect) {
   const columns = ["tableName", "operation", "action", "actor", "source", "captureMode", "affectedCount", "payload"].map(c).join(", ");
   const pending = `${c("id")} > ${p(1)} AND ${c("affectedCount")} = 0 AND ${c("operation")} <> 'CONTEXT'`;
   const json = dialect === "postgresql" ? `${p(8)}::jsonb` : p(8);
+  const variable = markerVariableStatements(dialect);
   return {
     insertMarker: `INSERT INTO ${t} (${columns}) VALUES ('', 'CONTEXT', ${p(1)}, ${p(2)}, ${p(3)}, '', 0, '{"version":1,"fields":[]}')`,
-    markerId: `SELECT ${c("id")} FROM ${t} WHERE ${c("operation")} = 'CONTEXT'`,
+    rememberMarker: variable.remember,
+    markerId: variable.read ?? `SELECT ${c("id")} FROM ${t} WHERE ${c("operation")} = 'CONTEXT'`,
+    forgetMarker: variable.forget,
     readPending: `SELECT ${["id", "tableName", "operation", "captureMode", "payload"].map(c).join(", ")} FROM ${t} WHERE ${pending} ORDER BY ${c("id")} LIMIT ${PENDING_PAGE}`,
-    deletePending: `DELETE FROM ${t} WHERE ${pending}`,
+    // Followed by the page's keys in parentheses: rows are deleted by key, so the statement locks
+    // only them (a range would also lock the gaps other transactions insert into, on MySQL).
+    deletePending: `DELETE FROM ${t} WHERE ${c("id")} IN `,
     insertEvent: `INSERT INTO ${t} (${columns}) VALUES (${[1, 2, 3, 4, 5, 6, 7].map(p).join(", ")}, ${json})`,
     deleteMarker: `DELETE FROM ${t} WHERE ${c("id")} = ${p(1)}`,
   };
@@ -171,6 +189,48 @@ export class AuditEventFolder {
 }
 `;
 
+// How the Kysely flavour learns its marker's key, as `const marker`: on MySQL from the session
+// variable the triggers read (set from the insert's own key), elsewhere by finding the marker,
+// which only this transaction can see.
+function kyselyMarkerId(dialect: Dialect) {
+  const variable = markerVariableStatements(dialect);
+  if (!variable.remember || !variable.read) {
+    return code`  // Only this transaction's marker is visible to it.
+  const marker = await trx.selectFrom("AuditLogs").select("id").where("operation", "=", "CONTEXT").executeTakeFirstOrThrow();`;
+  }
+  return code`  // MySQL: the triggers find the marker by the key kept in the session.
+  await ${sql}.raw(${JSON.stringify(variable.remember)}).execute(trx);
+  const { rows: [marker] } = await ${sql}.raw<{ id: number | bigint }>(${JSON.stringify(variable.read)}).execute(trx);`;
+}
+
+function kyselyForgetMarker(dialect: Dialect) {
+  const { forget } = markerVariableStatements(dialect);
+  return forget ? code`  await ${sql}.raw(${JSON.stringify(forget)}).execute(trx);
+` : "";
+}
+
+// SQLite has one writer, and Prisma's SQLite connector can't make an interactive transaction on
+// one pooled connection wait for another's: under concurrent writes about half fail with
+// "Operations timed out". So on SQLite this process runs the panel's write transactions in turn.
+function prismaSerialTransactions(dialect: Dialect): string {
+  if (dialect !== "sqlite") return "";
+  return `
+// SQLite has one writer, and Prisma's SQLite connector can't make an interactive transaction wait
+// for another one on a different pooled connection (one of them fails with "Operations timed
+// out"). So this process runs the panel's write transactions one at a time. The queue lives on
+// globalThis, like the Prisma client, so every route bundle and dev reload shares it.
+const writes = globalThis as unknown as { acarajeAuditWriteQueue?: Promise<unknown> };
+
+function serially<T>(run: () => Promise<T>): () => Promise<T> {
+  return () => {
+    const next = (writes.acarajeAuditWriteQueue ?? Promise.resolve()).then(run);
+    writes.acarajeAuditWriteQueue = next.catch(() => undefined);
+    return next;
+  };
+}
+`;
+}
+
 /**
  * lib/audit/context.ts: carries the panel's audit context into a write's transaction and records
  * the transaction's changes as grouped events, for the project's client (Kysely or Prisma) and
@@ -184,18 +244,36 @@ ${shared}
 const PENDING_PAGE = ${PENDING_PAGE};
 
 /**
- * Starts the context inside an open Kysely transaction. Returns its handle (null without an
- * AuditLogs table); pass it to closeAuditContext before the transaction commits.
+ * \`context\` for a database that records audit events (it has an AuditLogs table), from
+ * prepareAuditContext.
  */
-export async function openAuditContext(trx: ${Kysely}<any>, context: AuditContext): Promise<AuditContextHandle | null> {
-  const { rows } = await ${sql}.raw<{ present: unknown }>(${JSON.stringify(PRESENCE_SQL[dialect])}).execute(trx);
-  if (!isPresent(rows[0]?.present)) return null;
+export interface PreparedAuditContext {
+  readonly context: AuditContext;
+}
+
+/**
+ * Prepares \`context\` for a write: null when the database has no AuditLogs table. Run it before
+ * the write's transaction opens, so the marker is the transaction's first statement: a SQLite
+ * transaction that has already read can't wait for another writer, and fails instead.
+ */
+export async function prepareAuditContext(db: ${Kysely}<any>, context: AuditContext): Promise<PreparedAuditContext | null> {
+  const { rows } = await ${sql}.raw<{ present: unknown }>(${JSON.stringify(PRESENCE_SQL[dialect])}).execute(db);
+  return isPresent(rows[0]?.present) ? { context } : null;
+}
+
+/**
+ * Starts the context as the first statement of an open Kysely transaction. Returns its handle
+ * (null for a database without an AuditLogs table); pass it to closeAuditContext before the
+ * transaction commits.
+ */
+export async function openAuditContext(trx: ${Kysely}<any>, prepared: PreparedAuditContext | null): Promise<AuditContextHandle | null> {
+  if (!prepared) return null;
+  const { context } = prepared;
   await trx
     .insertInto("AuditLogs")
     .values({ tableName: "", operation: "CONTEXT", action: context.action, actor: context.actor, source: ${AUDIT_SOURCE_PANEL}, captureMode: "", affectedCount: 0, payload: '{"version":1,"fields":[]}' })
     .execute();
-  // Only this transaction's marker is visible to it.
-  const marker = await trx.selectFrom("AuditLogs").select("id").where("operation", "=", "CONTEXT").executeTakeFirstOrThrow();
+${kyselyMarkerId(dialect)}
   return { context, markerId: marker.id };
 }
 
@@ -218,18 +296,20 @@ export async function closeAuditContext(trx: ${Kysely}<any>, handle: AuditContex
       .limit(PENDING_PAGE)
       .execute();
     for (const row of rows) folder.add(row);
+    if (rows.length > 0) {
+      // By key, so only these rows are locked (a range would also lock the gaps other
+      // transactions insert into, on MySQL).
+      const deleted = await trx
+        .deleteFrom("AuditLogs")
+        .where("id", "in", rows.map((row) => row.id))
+        .executeTakeFirst();
+      if (Number(deleted.numDeletedRows) !== rows.length) throw new AuditContextError("The audit log of this change couldn't be recorded");
+    }
     if (rows.length < PENDING_PAGE) break;
     after = rows[rows.length - 1].id;
   }
   const events = folder.events();
 
-  const pending = await trx
-    .deleteFrom("AuditLogs")
-    .where("id", ">", handle.markerId)
-    .where("affectedCount", "=", 0)
-    .where("operation", "<>", "CONTEXT")
-    .executeTakeFirst();
-  if (Number(pending.numDeletedRows) !== folder.count) throw new AuditContextError("The audit log of this change couldn't be recorded");
   for (const event of events) {
     await trx
       .insertInto("AuditLogs")
@@ -238,12 +318,13 @@ export async function closeAuditContext(trx: ${Kysely}<any>, handle: AuditContex
   }
   const marker = await trx.deleteFrom("AuditLogs").where("id", "=", handle.markerId).executeTakeFirst();
   if (Number(marker.numDeletedRows) !== 1) throw new AuditContextError("The audit context of this change couldn't be closed");
-}
+${kyselyForgetMarker(dialect)}}
 
 /** Runs \`work\` in one transaction that carries \`context\` to the audit triggers. */
-export function withAuditContext<T>(db: ${Kysely}<any>, context: AuditContext, work: (trx: ${Kysely}<any>) => Promise<T>): Promise<T> {
+export async function withAuditContext<T>(db: ${Kysely}<any>, context: AuditContext, work: (trx: ${Kysely}<any>) => Promise<T>): Promise<T> {
+  const prepared = await prepareAuditContext(db, context);
   return db.transaction().execute(async (trx) => {
-    const handle = await openAuditContext(trx, context);
+    const handle = await openAuditContext(trx, prepared);
     const result = await work(trx);
     await closeAuditContext(trx, handle);
     return result;
@@ -263,16 +344,42 @@ const SQL = ${JSON.stringify(statements, null, 2)};
 const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 60_000 };
 
 /**
- * Starts the context inside an open Prisma interactive transaction (\`tx\`). Returns its handle
- * (null without an AuditLogs table); pass it to closeAuditContext before the transaction commits.
+ * \`context\` for a database that records audit events (it has an AuditLogs table), from
+ * prepareAuditContext.
  */
-export async function openAuditContext(tx: any, context: AuditContext): Promise<AuditContextHandle | null> {
-  const rows: { present: unknown }[] = await tx.$queryRawUnsafe(${JSON.stringify(PRESENCE_SQL[dialect])});
-  if (!isPresent(rows[0]?.present)) return null;
+export interface PreparedAuditContext {
+  readonly context: AuditContext;
+}
+
+/**
+ * Prepares \`context\` for a write: null when the database has no AuditLogs table. Run it before
+ * the write's transaction opens, so the marker is the transaction's first statement: a SQLite
+ * transaction that has already read can't wait for another writer, and fails instead.
+ */
+export async function prepareAuditContext(prisma: any, context: AuditContext): Promise<PreparedAuditContext | null> {
+  const rows: { present: unknown }[] = await prisma.$queryRawUnsafe(${JSON.stringify(PRESENCE_SQL[dialect])});
+  return isPresent(rows[0]?.present) ? { context } : null;
+}
+
+/**
+ * Starts the context as the first statement of an open Prisma interactive transaction (\`tx\`).
+ * Returns its handle (null for a database without an AuditLogs table); pass it to
+ * closeAuditContext before the transaction commits.
+ */
+export async function openAuditContext(tx: any, prepared: PreparedAuditContext | null): Promise<AuditContextHandle | null> {
+  if (!prepared) return null;
+  const { context } = prepared;
   await tx.$executeRawUnsafe(SQL.insertMarker, context.action, context.actor, ${AUDIT_SOURCE_PANEL});
+  // MySQL: the triggers find the marker by the key kept in the session.
+  if (SQL.rememberMarker) await tx.$executeRawUnsafe(SQL.rememberMarker);
   // Only this transaction's marker is visible to it.
   const [marker]: { id: number | bigint }[] = await tx.$queryRawUnsafe(SQL.markerId);
   return { context, markerId: marker.id };
+}
+
+// "?, ?, ?" or "$1, $2, $3": placeholders for a page of keys.
+function keyPlaceholders(count: number): string {
+  return Array.from({ length: count }, (_, i) => ${dialect === "postgresql" ? '"$" + (i + 1)' : '"?"'}).join(", ");
 }
 
 /**
@@ -286,29 +393,49 @@ export async function closeAuditContext(tx: any, handle: AuditContextHandle | nu
   for (;;) {
     const rows: PendingAuditRow[] = await tx.$queryRawUnsafe(SQL.readPending, after);
     for (const row of rows) folder.add(row);
+    if (rows.length > 0) {
+      const deleted = await tx.$executeRawUnsafe(SQL.deletePending + "(" + keyPlaceholders(rows.length) + ")", ...rows.map((row) => row.id));
+      if (Number(deleted) !== rows.length) throw new AuditContextError("The audit log of this change couldn't be recorded");
+    }
     if (rows.length < PENDING_PAGE) break;
     after = rows[rows.length - 1].id;
   }
   const events = folder.events();
 
-  const pending = await tx.$executeRawUnsafe(SQL.deletePending, handle.markerId);
-  if (Number(pending) !== folder.count) throw new AuditContextError("The audit log of this change couldn't be recorded");
   const { action, actor } = handle.context;
   for (const event of events) {
     await tx.$executeRawUnsafe(SQL.insertEvent, event.tableName, event.operation, action, actor, ${AUDIT_SOURCE_PANEL}, event.captureMode, event.affectedCount, event.payload);
   }
   const marker = await tx.$executeRawUnsafe(SQL.deleteMarker, handle.markerId);
   if (Number(marker) !== 1) throw new AuditContextError("The audit context of this change couldn't be closed");
+  if (SQL.forgetMarker) await tx.$executeRawUnsafe(SQL.forgetMarker);
+}
+
+${prismaSerialTransactions(dialect)}
+/**
+ * Runs \`work\` in one interactive transaction that carries \`context\` (when given) to the audit
+ * triggers. Every panel write transaction goes through here${dialect === "sqlite" ? ", one at a time" : ""}.
+ */
+export async function auditedTransaction<T>(
+  prisma: ${PrismaClient},
+  context: AuditContext | null,
+  work: (tx: ${Prisma}.TransactionClient) => Promise<T>,
+  options: { maxWait: number; timeout: number } = TRANSACTION_OPTIONS,
+): Promise<T> {
+  return ${dialect === "sqlite" ? "serially" : ""}(async () => {
+    const prepared = context ? await prepareAuditContext(prisma, context) : null;
+    return prisma.$transaction(async (tx) => {
+      const handle = await openAuditContext(tx, prepared);
+      const result = await work(tx);
+      await closeAuditContext(tx, handle);
+      return result;
+    }, options);
+  })();
 }
 
 /** Runs \`work\` in one interactive transaction that carries \`context\` to the audit triggers. */
 export function withAuditContext<T>(prisma: ${PrismaClient}, context: AuditContext, work: (tx: ${Prisma}.TransactionClient) => Promise<T>): Promise<T> {
-  return prisma.$transaction(async (tx) => {
-    const handle = await openAuditContext(tx, context);
-    const result = await work(tx);
-    await closeAuditContext(tx, handle);
-    return result;
-  }, TRANSACTION_OPTIONS);
+  return auditedTransaction(prisma, context, work);
 }
 `;
 };

@@ -822,6 +822,10 @@ actor or source (unknown), never someone else's. When the panel can't verify a s
 action and source are still recorded and the actor stays unknown. The seeder writes from
 outside the panel, so its changes appear as external.
 
+With Prisma on SQLite, the panel runs these write transactions one at a time: SQLite has a single
+writer, and Prisma can't make one of its SQLite transactions wait for another, so concurrent
+ones would fail.
+
 ### Reading the log
 
 **Audit Logs** in the sidebar lists the events newest first. Filter them, then open one to see who

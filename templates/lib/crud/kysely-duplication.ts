@@ -5,6 +5,7 @@ const duplicateRecord = imp("duplicateRecord@@/lib/crud/duplicate-records");
 const DuplicateOutcome = imp("t:DuplicateOutcome@@/lib/crud/duplicate-records");
 const DuplicateStore = imp("t:DuplicateStore@@/lib/crud/duplicate-records");
 const AuditContext = imp("t:AuditContext@@/lib/audit/context");
+const prepareAuditContext = imp("prepareAuditContext@@/lib/audit/context");
 const openAuditContext = imp("openAuditContext@@/lib/audit/context");
 const closeAuditContext = imp("closeAuditContext@@/lib/audit/context");
 
@@ -89,13 +90,15 @@ export function duplicateKyselyRecord(db: ${Kysely}<any>, options: KyselyDuplica
     model,
     sourceId: options.sourceId,
     request: options.request,
-    transaction: (work) =>
-      db.transaction().execute(async (trx) => {
-        const audited = await ${openAuditContext}(trx, options.audit);
+    transaction: async (work) => {
+      const prepared = await ${prepareAuditContext}(db, options.audit);
+      return db.transaction().execute(async (trx) => {
+        const audited = await ${openAuditContext}(trx, prepared);
         const outcome = await work(storeFor(trx));
         await ${closeAuditContext}(trx, audited);
         return outcome;
-      }),
+      });
+    },
     describeError: describeKyselyError,
   });
 }

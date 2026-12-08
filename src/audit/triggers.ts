@@ -1,4 +1,4 @@
-import { AUDIT_LOG_TABLE } from "../shared/audit-log";
+import { AUDIT_LOG_TABLE, AUDIT_MARKER_VARIABLE } from "../shared/audit-log";
 
 // The SQL of Audit Logs' capture triggers: for one table, the triggers that record every enabled
 // operation into AuditLogs, following the event contract (lib/audit/contract.ts in a panel). The
@@ -20,7 +20,9 @@ import { AUDIT_LOG_TABLE } from "../shared/audit-log";
 //   inserts a context marker into AuditLogs (operation 'CONTEXT') for the length of its
 //   transaction (see lib/audit/context.ts), and the triggers copy it onto the event. A marker is
 //   visible only inside its own uncommitted transaction, so any other change, from a script, the
-//   seeder or another client, has no action, an unknown actor and an unknown source.
+//   seeder or another client, has no action, an unknown actor and an unknown source. On MySQL the
+//   triggers look the marker up by the key the panel keeps in AUDIT_MARKER_VARIABLE, since MySQL
+//   locks what they read (see contextSql).
 
 export type AuditDialect = "postgresql" | "mysql" | "sqlite";
 export type AuditOperation = "INSERT" | "UPDATE" | "DELETE";
@@ -167,11 +169,16 @@ function keySql(p: Plan, row: "NEW" | "OLD"): string {
   return `${fn}(${parts.join(", ")})`;
 }
 
-// The context marker's column, or NULL outside a panel transaction. The marker is found through
-// the README templates' index on operation.
+// The context marker's column, or NULL outside a panel transaction. On PostgreSQL and SQLite the
+// marker is found through the README templates' index on operation: only the transaction's own
+// marker is visible to it, and reading takes no locks. MySQL locks the rows a write's triggers
+// read, other transactions' markers included, so there the marker is looked up by the key the
+// panel put in AUDIT_MARKER_VARIABLE (a key that names no marker finds nothing).
 function contextSql(dialect: AuditDialect, column: "action" | "actor" | "source"): string {
   const t = quoteIdent(dialect, AUDIT_LOG_TABLE);
-  return `(SELECT ${quoteIdent(dialect, column)} FROM ${t} WHERE ${quoteIdent(dialect, "operation")} = 'CONTEXT' LIMIT 1)`;
+  const operation = `${quoteIdent(dialect, "operation")} = 'CONTEXT'`;
+  if (dialect === "mysql") return `(SELECT ${quoteIdent(dialect, column)} FROM ${t} WHERE ${quoteIdent(dialect, "id")} = ${AUDIT_MARKER_VARIABLE} AND ${operation})`;
+  return `(SELECT ${quoteIdent(dialect, column)} FROM ${t} WHERE ${operation} LIMIT 1)`;
 }
 
 // A change outside the panel is its own event (affectedCount 1). Inside a panel transaction (its
@@ -274,12 +281,17 @@ function mysql(p: Plan): AuditTriggerSql {
     `INSERT INTO ${quoteIdent("mysql", AUDIT_LOG_TABLE)} (\`tableName\`, \`operation\`, \`action\`, \`actor\`, \`source\`, \`captureMode\`, \`affectedCount\`, \`payload\`)
     VALUES (${literal(p.table.table)}, '${operation}', context_action, context_actor, context_source, ${literal(mode)}, ${affectedCount('context_source')}, JSON_OBJECT('version', 1, 'fields', ${fields}${keepRecords ? `, 'records', JSON_ARRAY(${recordSql})` : ""}));`;
   // MySQL refuses an INSERT whose values read the table it inserts into, so the panel's context is
-  // read into variables first, by statements of their own.
+  // read into variables first, by statements of their own; outside a panel transaction (no marker
+  // key in the session) nothing is read.
   const declareContext = `DECLARE context_action TEXT;
   DECLARE context_actor TEXT;
   DECLARE context_source TEXT;`;
   const readContext = (indent: string) =>
-    (["action", "actor", "source"] as const).map((column) => `${indent}SET context_${column} = ${contextSql("mysql", column)};`).join("\n");
+    [
+      `${indent}IF ${AUDIT_MARKER_VARIABLE} IS NOT NULL THEN`,
+      ...(["action", "actor", "source"] as const).map((column) => `${indent}  SET context_${column} = ${contextSql("mysql", column)};`),
+      `${indent}END IF;`,
+    ].join("\n");
 
   const bodies: Record<AuditOperation, string> = {
     INSERT: `BEGIN

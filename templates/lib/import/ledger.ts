@@ -7,6 +7,8 @@ const db = imp("db@@/lib/db");
 const Transaction = imp("t:Transaction@kysely");
 const sql = imp("sql@kysely");
 const AuditContext = imp("t:AuditContext@@/lib/audit/context");
+const prepareAuditContext = imp("prepareAuditContext@@/lib/audit/context");
+const auditedTransaction = imp("auditedTransaction@@/lib/audit/context");
 const openAuditContext = imp("openAuditContext@@/lib/audit/context");
 const closeAuditContext = imp("closeAuditContext@@/lib/audit/context");
 
@@ -115,13 +117,13 @@ export async function runImportBatch<T>(
   if (earlier) return replay(earlier, requestId, model);
 
   try {
-    const outcome = await ${prisma}.$transaction(
+    const outcome = await ${auditedTransaction}(
+      ${prisma},
+      audit ?? null,
       async (tx: ImportTransaction) => {
-        const audited = audit ? await ${openAuditContext}(tx, audit) : null;
         await ledgerOf(tx).create({ data: { id: requestId, model, outcome: "null" } });
         const result = await work(tx);
         await ledgerOf(tx).update({ where: { id: requestId }, data: { outcome: JSON.stringify(result) } });
-        await ${closeAuditContext}(tx, audited);
         return result;
       },
       { maxWait: 10_000, timeout: TRANSACTION_TIMEOUT_MS },
@@ -211,8 +213,10 @@ export async function runImportBatch<T>(
   if (earlier) return replay(earlier, requestId, model);
 
   try {
+    // Before the transaction, so its marker is the transaction's first statement.
+    const prepared = audit ? await ${prepareAuditContext}(${db}, audit) : null;
     const outcome = await ${db}.transaction().execute(async (trx) => {
-      const audited = audit ? await ${openAuditContext}(trx, audit) : null;
+      const audited = await ${openAuditContext}(trx, prepared);
       await trx
         .insertInto(LEDGER_TABLE)
         .values({ id: requestId, model, outcome: "null", created_at: new Date().toISOString() })

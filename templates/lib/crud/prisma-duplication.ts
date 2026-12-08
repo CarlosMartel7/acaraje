@@ -4,8 +4,7 @@ const duplicateRecord = imp("duplicateRecord@@/lib/crud/duplicate-records");
 const DuplicateOutcome = imp("t:DuplicateOutcome@@/lib/crud/duplicate-records");
 const DuplicateStore = imp("t:DuplicateStore@@/lib/crud/duplicate-records");
 const AuditContext = imp("t:AuditContext@@/lib/audit/context");
-const openAuditContext = imp("openAuditContext@@/lib/audit/context");
-const closeAuditContext = imp("closeAuditContext@@/lib/audit/context");
+const auditedTransaction = imp("auditedTransaction@@/lib/audit/context");
 
 // Written to lib/crud/prisma-duplication.ts for orm "prisma": the duplication workflow
 // (lib/crud/duplicate-records.ts) over Prisma, in one interactive transaction.
@@ -52,16 +51,7 @@ export function duplicatePrismaRecord(prisma: any, options: PrismaDuplicationOpt
     sourceId: options.sourceId,
     request: options.request,
     // A batch of up to 100 inserts can outlast Prisma's 5-second default.
-    transaction: (work) =>
-      prisma.$transaction(
-        async (tx: any) => {
-          const audited = await ${openAuditContext}(tx, options.audit);
-          const outcome = await work(storeFor(tx));
-          await ${closeAuditContext}(tx, audited);
-          return outcome;
-        },
-        { maxWait: 10_000, timeout: 60_000 },
-      ),
+    transaction: (work) => ${auditedTransaction}(prisma, options.audit, (tx: any) => work(storeFor(tx)), { maxWait: 10_000, timeout: 60_000 }),
     describeError: describePrismaError,
   });
 }

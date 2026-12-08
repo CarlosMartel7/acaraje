@@ -24,6 +24,15 @@
 /** The audit table's name, in every database. */
 export const AUDIT_LOG_TABLE = "AuditLogs";
 
+/**
+ * On MySQL, the session variable naming the id of the panel transaction's context marker. MySQL
+ * locks what a write's triggers read, so they look up their own marker by its key instead of
+ * searching for markers (which would lock, and wait on, every concurrent transaction's). A value
+ * a pooled connection keeps after its transaction names a marker that no longer exists, so it
+ * attributes nothing.
+ */
+export const AUDIT_MARKER_VARIABLE = "@acaraje_audit_marker";
+
 /** The columns every compatible audit table has. Extra columns are allowed and ignored. */
 export const AUDIT_LOG_COLUMNS = [
   "id",
