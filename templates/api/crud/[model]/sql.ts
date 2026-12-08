@@ -12,6 +12,7 @@ const applyKyselyOrder = imp("applyKyselyOrder@@/lib/crud/kysely-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
 const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
+const insertRecord = imp("insertRecord@@/lib/crud/kysely-writes");
 
 /** The database a pure-SQL project targets, as the Kysely adapter (lib/crud/kysely-filters.ts) names it. */
 export type SqlDialect = "postgresql" | "mysql" | "sqlite";
@@ -106,14 +107,9 @@ export const writeCreateFoo = (
     const body = await req.json();
     const sanitized = ${sanitizeInput}(body);
 
-    // .returningAll() works on Postgres and SQLite; MySQL has no RETURNING clause, so swap this
-    // for a plain .execute() followed by a re-fetch on that dialect.
+    // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
     const record = await ${withAuditContext}(${db}, await ${panelAuditContext}("Create"), (trx) =>
-      trx
-        .insertInto("${table}")
-        .values(sanitized as any)
-        .returningAll()
-        .executeTakeFirstOrThrow(),
+      ${insertRecord}(trx, "${table}", sanitized),
     );
 
     return ${NextResponse}.json(record, { status: 201 });

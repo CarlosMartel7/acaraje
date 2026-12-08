@@ -30,6 +30,7 @@ import writeExportBudget from '../../templates/lib/export/budget'
 import writeExportRead from '../../templates/lib/export/read'
 import writeExportRoute from '../../templates/api/export/[model]/route'
 import writeRecordIds, { recordIdKind } from '../../templates/lib/crud/record-ids'
+import writeKyselyWrites from '../../templates/lib/crud/kysely-writes'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -138,6 +139,8 @@ export function generateCRUD(
     // (it comes straight from the validated "prov" prompt), so this cast is safe.
     const dbProvider = schema.datasource!.provider as "postgresql" | "mysql" | "sqlite"
     generateDatabaseClient("pure-sql", dbProvider, baseDir)
+    // Creating and updating a record, answered with the record as stored on this database.
+    fs.writeFileSync(path.join(libCrudDir, "kysely-writes.ts"), writeKyselyWrites(dbProvider).toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())

@@ -8,6 +8,7 @@ const duplicateKyselyRecord = imp("duplicateKyselyRecord@@/lib/crud/kysely-dupli
 const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
+const updateRecord = imp("updateRecord@@/lib/crud/kysely-writes");
 
 export const writeReadFoo = (db: string, table: string) => {
 
@@ -45,15 +46,9 @@ export async function PUT(
   try {
     const body = await req.json();
     const sanitized = ${sanitizeInput}(body);
-    // .returningAll() works on Postgres and SQLite; MySQL has no RETURNING clause, so swap this
-    // for a plain .execute() followed by a re-fetch on that dialect.
+    // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
     const record = await ${withAuditContext}(${db}, await ${panelAuditContext}("Update"), (trx) =>
-      trx
-        .updateTable("${table}")
-        .set(sanitized as any)
-        .where("id", "=", id)
-        .returningAll()
-        .executeTakeFirstOrThrow(),
+      ${updateRecord}(trx, "${table}", id, sanitized),
     );
     return ${NextResponse}.json(record);
   } catch (err: any) {

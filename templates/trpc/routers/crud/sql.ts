@@ -12,6 +12,8 @@ const buildKyselyWhere = imp("buildKyselyWhere@@/lib/crud/kysely-filters");
 const applyKyselyOrder = imp("applyKyselyOrder@@/lib/crud/kysely-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
 const duplicateKyselyRecord = imp("duplicateKyselyRecord@@/lib/crud/kysely-duplication");
+const insertRecord = imp("insertRecord@@/lib/crud/kysely-writes");
+const updateRecord = imp("updateRecord@@/lib/crud/kysely-writes");
 const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
@@ -93,16 +95,11 @@ export const handlers: ${CrudHandlers} = {
     return record;
   },
 
-  // .returningAll() works on Postgres and SQLite; MySQL has no RETURNING clause, so swap these
-  // for a plain .execute() followed by a re-fetch on that dialect.
+  // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
   async create(data) {
     try {
       return await ${withAuditContext}(${db}, await ${panelAuditContext}("Create"), (trx) =>
-        trx
-          .insertInto(${tableName} as any)
-          .values(${sanitizeInput}(data) as any)
-          .returningAll()
-          .executeTakeFirstOrThrow(),
+        ${insertRecord}(trx, ${tableName}, ${sanitizeInput}(data)),
       );
     } catch (err) {
       ${internalError}(err, "Failed to create record");
@@ -112,12 +109,7 @@ export const handlers: ${CrudHandlers} = {
   async update(id, data) {
     try {
       return await ${withAuditContext}(${db}, await ${panelAuditContext}("Update"), (trx) =>
-        trx
-          .updateTable(${tableName} as any)
-          .set(${sanitizeInput}(data) as any)
-          .where("id" as any, "=", id)
-          .returningAll()
-          .executeTakeFirstOrThrow(),
+        ${updateRecord}(trx, ${tableName}, id, ${sanitizeInput}(data)),
       );
     } catch (err) {
       ${internalError}(err, "Failed to update record");

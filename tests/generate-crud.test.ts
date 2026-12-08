@@ -150,7 +150,7 @@ test("pure-sql: index route exposes GET, POST, and DELETE against the Kysely db 
   // Writes go through a transaction that carries the audit context.
   expect(index).toContain('panelAuditContext("Create")');
   expect(index).toContain('panelAuditContext("Delete")');
-  expect(index).toContain('.insertInto("OrderItem")');
+  expect(index).toContain('insertRecord(trx, "OrderItem", sanitized)');
   expect(index).toContain('.deleteFrom("OrderItem")');
 });
 
@@ -162,7 +162,7 @@ test("pure-sql: [id] route exposes GET, PUT, and DELETE against the Kysely db in
   expect(id).toContain('db.selectFrom("Review")');
   expect(id).toContain('panelAuditContext("Update")');
   expect(id).toContain('panelAuditContext("Delete")');
-  expect(id).toContain('.updateTable("Review")');
+  expect(id).toContain('updateRecord(trx, "Review", id, sanitized)');
   expect(id).toContain('.deleteFrom("Review")');
 });
 
