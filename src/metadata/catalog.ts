@@ -81,6 +81,9 @@ WHERE ${PG_USER_SCHEMAS}
 ORDER BY n.nspname, t.relname, i.relname`,
       ],
     },
+    // Routines in the panel connection's search path, by information_schema.routines' rule: listed
+    // when the role owns the routine (or belongs to the owning role) or may execute it, with its
+    // definition only when it owns it. pg_get_functiondef alone would show any routine's body.
     routines: {
       required: false,
       sql: [
@@ -91,11 +94,13 @@ ORDER BY n.nspname, t.relname, i.relname`,
        array_to_json(COALESCE(p.proargmodes::text[], ARRAY[]::text[]))::text AS argument_modes,
        array_to_json(ARRAY(SELECT pg_catalog.format_type(u.t, NULL)
          FROM unnest(COALESCE(p.proallargtypes, p.proargtypes::oid[])) WITH ORDINALITY AS u(t, o) ORDER BY u.o))::text AS argument_types,
-       CASE WHEN p.prokind IN ('a', 'w') THEN NULL ELSE pg_catalog.pg_get_functiondef(p.oid) END AS definition
+       CASE WHEN p.prokind IN ('a', 'w') OR NOT pg_catalog.pg_has_role(p.proowner, 'USAGE') THEN NULL
+         ELSE pg_catalog.pg_get_functiondef(p.oid) END AS definition
 FROM pg_catalog.pg_proc p
 JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
 JOIN pg_catalog.pg_language l ON l.oid = p.prolang
-WHERE ${PG_USER_SCHEMAS}
+WHERE n.nspname = ANY (pg_catalog.current_schemas(false))
+  AND (pg_catalog.pg_has_role(p.proowner, 'USAGE') OR pg_catalog.has_function_privilege(p.oid, 'EXECUTE'))
   AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend d WHERE d.classid = 'pg_catalog.pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
 ORDER BY n.nspname, p.proname, identity_arguments`,
       ],
@@ -442,7 +447,17 @@ function postgresCatalog(results: QueryResults): SchemaMetadata.Catalog {
   if (routineError) {
     unavailable.push({ section: "routines", kind: "inaccessible", reason: routineError });
   } else {
-    routines = rowsOf(results, "routines").map((row) => {
+    const rows = rowsOf(results, "routines");
+    // pg_get_functiondef always gives a function's or procedure's definition, so a missing one was
+    // withheld (aggregates and window functions have none to give).
+    if (rows.some((row) => nonEmpty(row.definition) === null && text(row.kind) !== "a" && text(row.kind) !== "w")) {
+      unavailable.push({
+        section: "routine-definitions",
+        kind: "inaccessible",
+        reason: "PostgreSQL shows a routine's definition only to its owner (or a member of the owning role), so the panel's database role can't read the others.",
+      });
+    }
+    routines = rows.map((row) => {
       const schema = text(row.schema_name);
       const name = text(row.routine_name)!;
       const names = jsonArray<string>(row.argument_names);
