@@ -141,6 +141,13 @@ export declare function internalError(err: unknown, fallback: string): never;
         // lib/seeder and lib/model-store.
         "../app/api/seed/**/*.ts",
         "../server/trpc/routers/seed.ts",
+        // The Schemas and Relations endpoints serve the schema metadata (lib/schema-metadata.ts),
+        // and lib/parsed-routines.ts is the routine snapshot, when the panel has them.
+        "../app/api/schemas/**/*.ts",
+        "../app/api/relations/**/*.ts",
+        "../server/trpc/routers/schemas.ts",
+        "../server/trpc/routers/relations.ts",
+        "../lib/parsed-routines.ts",
       ],
     }),
   );

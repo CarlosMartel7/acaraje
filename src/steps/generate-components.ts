@@ -57,6 +57,7 @@ import writeSchemasApiCalls from '../../templates/components/routes/schemas/[[ap
 import writeSchemaEnumsTab from '../../templates/components/routes/schemas/enums'
 import writeSchemasContent from '../../templates/components/routes/schemas/index'
 import writeSchemaModelsTab from '../../templates/components/routes/schemas/models'
+import writeSchemaMetadata from '../../templates/components/routes/schemas/metadata'
 import writeSchemaModelViewer from '../../templates/components/routes/schemas/viewer'
 
 import writeSeederApiCallsComponent from '../../templates/components/routes/seeder/[[api-calls]]'
@@ -127,6 +128,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/schemas/[[api-calls]].tsx': writeSchemasApiCalls,
   'routes/schemas/enums.tsx': writeSchemaEnumsTab,
   'routes/schemas/index.tsx': writeSchemasContent,
+  'routes/schemas/metadata.tsx': writeSchemaMetadata,
   'routes/schemas/models.tsx': writeSchemaModelsTab,
   'routes/schemas/viewer.tsx': writeSchemaModelViewer,
 

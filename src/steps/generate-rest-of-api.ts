@@ -7,8 +7,13 @@ import writeStatsRoute from '../../templates/api/stats/route'
 import writeSchemasRouter from '../../templates/trpc/routers/schemas'
 import writeRelationsRouter from '../../templates/trpc/routers/relations'
 import writeStatsRouter from '../../templates/trpc/routers/stats'
+import writeSchemaMetadataLib from '../../templates/lib/schema-metadata'
 
 export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
+  // Shared by the Relations route of both API layers.
+  fs.mkdirSync(path.join(baseDir, "lib"), { recursive: true })
+  fs.writeFileSync(path.join(baseDir, "lib", "schema-metadata.ts"), writeSchemaMetadataLib().toString())
+
   if (api === "trpc") {
     const routersDir = path.join(baseDir, "server", "trpc", "routers")
     fs.mkdirSync(routersDir, { recursive: true })

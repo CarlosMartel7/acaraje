@@ -232,6 +232,12 @@ declare namespace Schema {
     datasource: { provider: string; url: string } | null;
     generator: { provider: string } | null;
   }
+
+  /** What the Schemas endpoints return: the schema plus its published metadata. */
+  interface SchemasResponse extends SchemaData {
+    /** Tables, keys, constraints and indexes, declared and as the last catalog read verified them. */
+    metadata: SchemaMetadata.Snapshot;
+  }
 }
 
 /** Dashboard — stats overview */
@@ -500,6 +506,27 @@ declare namespace Relations {
     fromField: string;
     to: string;
     type: "one-to-one" | "one-to-many" | "many-to-one" | "many-to-many";
+  }
+
+  /** A relation with the foreign key behind it, as declared and as verified in the database. */
+  interface RelationMetadata extends Relation {
+    /** The constraint's columns: each referencing column (on 'from') and the column it references (on 'to'), in key order. */
+    columnPairs: { from: string; to: string }[];
+    /** null when no foreign key in either source has the relation's columns. */
+    foreignKey: SchemaMetadata.Compared<SchemaMetadata.ForeignKey> | null;
+  }
+
+  /** A foreign key the database has but the schema doesn't declare as a relation. */
+  interface DatabaseOnlyForeignKey {
+    table: string;
+    model: string | null;
+    foreignKey: SchemaMetadata.Compared<SchemaMetadata.ForeignKey>;
+  }
+
+  interface RelationsData {
+    relations: RelationMetadata[];
+    databaseOnly: DatabaseOnlyForeignKey[];
+    verification: SchemaMetadata.Verification;
   }
 }
 

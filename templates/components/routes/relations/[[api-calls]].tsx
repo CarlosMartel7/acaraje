@@ -8,6 +8,8 @@ export default function AcarajeCalls_relations() {
 
   return {
     allRelations: data?.relations || [],
+    databaseOnly: data?.databaseOnly || [],
+    verification: data?.verification ?? null,
     loading: isLoading,
   };
 }

@@ -27,13 +27,27 @@ export function SchemasContent() {
 
   const searchParams = ${useSearchParams}();
   const selectedModelName = searchParams.get("model");
+  const selectedTableName = searchParams.get("table");
   const tabParam = searchParams.get("tab");
 
-  const { data, filteredModels, filteredEnums, selectedModel, recordCounts, handleSelectModel } = ${AcarajeCalls_schemas}({
+  const {
+    data,
+    filteredModels,
+    modelMatches,
+    filteredTables,
+    filteredEnums,
+    selectedModel,
+    selectedModelTable,
+    selectedTable,
+    recordCounts,
+    handleSelectModel,
+    handleSelectTable,
+  } = ${AcarajeCalls_schemas}({
     search,
     setActiveTab,
     tabParam: tabParam ?? "models",
     selectedModelName: selectedModelName ?? "",
+    selectedTableName: selectedTableName ?? "",
     router,
   });
 
@@ -69,8 +83,8 @@ export function SchemasContent() {
                 <${Input}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder={activeTab === "models" ? "Filter models…" : "Filter enums…"}
-                  aria-label={activeTab === "models" ? "Filter models" : "Filter enums"}
+                  placeholder={activeTab === "models" ? "Filter models and columns…" : "Filter enums…"}
+                  aria-label={activeTab === "models" ? "Filter models and columns" : "Filter enums"}
                   className="h-[38px] pl-9 text-xs"
                 />
               </div>
@@ -78,8 +92,12 @@ export function SchemasContent() {
               <${TabsContent} value="models" className="max-h-[calc(100vh-18rem)] overflow-y-auto">
                 <${SchemaModelsTab}
                   models={filteredModels}
+                  matches={modelMatches}
+                  databaseOnlyTables={filteredTables}
                   selectedModelName={selectedModel?.name ?? null}
+                  selectedTableName={selectedTable?.name ?? null}
                   onSelectModel={handleSelectModel}
+                  onSelectTable={handleSelectTable}
                 />
               </${TabsContent}>
               <${TabsContent} value="enums" className="max-h-[calc(100vh-18rem)] overflow-y-auto">
@@ -94,6 +112,8 @@ export function SchemasContent() {
         ) : (
           <${SchemaModelViewer}
             model={selectedModel}
+            table={selectedModelTable ?? selectedTable}
+            snapshot={data.metadata}
             recordCount={selectedModel ? recordCounts[selectedModel.name] : undefined}
             modelsCount={data.models.length}
             enumNames={new Set(data.enums.map((e) => e.name))}

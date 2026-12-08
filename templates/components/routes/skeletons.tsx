@@ -155,7 +155,7 @@ export function SchemasSkeleton() {
 }
 
 export function RelationsHeader({ summary }: { summary?: string }) {
-  return <PageHeader title="Relations" description={summary ?? "Model relationships inferred from your Prisma schema"} />;
+  return <PageHeader title="Relations" description={summary ?? "Model relationships and the foreign keys behind them"} />;
 }
 
 export function RelationsBodySkeleton() {
