@@ -53,6 +53,9 @@ import writeRelationsContent from '../../templates/components/routes/relations/i
 import writeRelationModelCard from '../../templates/components/routes/relations/relation-model-card'
 import writeRelationsConstants from '../../templates/components/routes/relations/relations-constants'
 
+import writeRoutinesApiCalls from '../../templates/components/routes/routines/[[api-calls]]'
+import writeRoutinesContent from '../../templates/components/routes/routines/index'
+import writeRoutineDetail from '../../templates/components/routes/routines/detail'
 import writeSchemasApiCalls from '../../templates/components/routes/schemas/[[api-calls]]'
 import writeSchemaEnumsTab from '../../templates/components/routes/schemas/enums'
 import writeSchemasContent from '../../templates/components/routes/schemas/index'
@@ -124,6 +127,10 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/relations/index.tsx': writeRelationsContent,
   'routes/relations/relation-model-card.tsx': writeRelationModelCard,
   'routes/relations/relations-constants.ts': writeRelationsConstants,
+
+  'routes/routines/[[api-calls]].tsx': writeRoutinesApiCalls,
+  'routes/routines/detail.tsx': writeRoutineDetail,
+  'routes/routines/index.tsx': writeRoutinesContent,
 
   'routes/schemas/[[api-calls]].tsx': writeSchemasApiCalls,
   'routes/schemas/enums.tsx': writeSchemaEnumsTab,

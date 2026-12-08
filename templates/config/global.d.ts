@@ -530,6 +530,31 @@ declare namespace Relations {
   }
 }
 
+/** Functions & Procedures: the routines the last catalog read listed (lib/parsed-routines.ts). */
+declare namespace Routines {
+  /** A routine as the list shows it: everything but its definition, which only the detail serves. */
+  type Summary = Omit<SchemaMetadata.Routine, "definition"> & { hasDefinition: boolean };
+
+  type ListData =
+    | {
+        status: "verified";
+        verifiedAt: string;
+        dialect: SchemaMetadata.Dialect;
+        /** null when this database has no routines to list (e.g. SQLite). */
+        routines: Summary[] | null;
+        unavailable: SchemaMetadata.Unavailable[];
+      }
+    | { status: "unavailable"; reason: string };
+
+  interface Detail {
+    routine: SchemaMetadata.Routine;
+    verifiedAt: string;
+    dialect: SchemaMetadata.Dialect;
+    /** Why the definition is missing, when the catalog couldn't give it. */
+    definitionUnavailable: SchemaMetadata.Unavailable | null;
+  }
+}
+
 /** Boards — manually-configured dashboard pages and chart widgets */
 declare namespace Boards {
   type ChartType = "pie" | "bar" | "line" | "stat" | "table";

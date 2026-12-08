@@ -148,6 +148,9 @@ export declare function internalError(err: unknown, fallback: string): never;
         "../server/trpc/routers/schemas.ts",
         "../server/trpc/routers/relations.ts",
         "../lib/parsed-routines.ts",
+        // Functions & Procedures (lib/routines.ts is the only importer of lib/parsed-routines.ts).
+        "../app/api/routines/**/*.ts",
+        "../server/trpc/routers/routines.ts",
       ],
     }),
   );
