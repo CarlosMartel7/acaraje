@@ -82,12 +82,12 @@ function numbered(statement: string): string {
   return statement.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|\?/g, (match) => (match === "?" ? `$${++index}` : match));
 }
 
-async function connect(server: Server, database: string): Promise<TestDatabase> {
+async function connect(server: Server, database: string, connections = 4): Promise<TestDatabase> {
   const url = serverUrl(server, database);
   if (server.dialect === "postgresql") {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { Pool } = require("pg");
-    const pool = new Pool({ connectionString: url, max: 4 });
+    const pool = new Pool({ connectionString: url, max: connections });
     await pool.query("SELECT 1");
     return {
       dialect: "postgresql",
@@ -101,7 +101,7 @@ async function connect(server: Server, database: string): Promise<TestDatabase> 
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const mysql = require("mysql2");
   // The local container answers with MySQL 8's default caching_sha2_password over plain TCP.
-  const pool = mysql.createPool({ uri: url, connectionLimit: 4, multipleStatements: true, allowPublicKeyRetrieval: true });
+  const pool = mysql.createPool({ uri: url, connectionLimit: connections, multipleStatements: true, allowPublicKeyRetrieval: true });
   const promisePool = pool.promise();
   await promisePool.query("SELECT 1");
   return {
@@ -119,15 +119,18 @@ async function connect(server: Server, database: string): Promise<TestDatabase> 
 
 let databaseCount = 0;
 
-/** A fresh, empty database on a server started for this test run (or a new SQLite file). */
-export async function freshDatabase(dialect: Dialect): Promise<TestDatabase> {
+/**
+ * A fresh, empty database on a server started for this test run (or a new SQLite file, always one
+ * connection). \`connections\` sizes the client's pool: 1 makes every query reuse one connection.
+ */
+export async function freshDatabase(dialect: Dialect, connections = 4): Promise<TestDatabase> {
   const name = `audit_${process.pid}_${++databaseCount}`;
   if (dialect === "sqlite") return openSqlite(path.join(tempDir("sqlite"), `${name}.db`));
   const server = await startServer(dialect);
   const admin = await connect(server, dialect === "postgresql" ? "postgres" : "mysql");
   await admin.exec(`CREATE DATABASE ${name}`);
   await admin.close();
-  return connect(server, name);
+  return connect(server, name, connections);
 }
 
 /** A SQLite database file, through node:sqlite (the same SQLite every driver embeds). */

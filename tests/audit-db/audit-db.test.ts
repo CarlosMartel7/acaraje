@@ -17,6 +17,7 @@ import { cleanupProjects, generatedProject } from "../helpers/generated-project"
 import { loadGeneratedModule } from "../helpers/generated-module";
 import { REPRESENTATIVE_EVENTS } from "../helpers/audit-fixtures";
 import { CAPTURE_SCENARIOS } from "../helpers/audit-capture";
+import { CONTEXT_SCENARIOS, auditModules, cleanupAuditModules } from "../helpers/audit-context";
 import { DIALECTS, Dialect, TestDatabase, freshDatabase, openSqlite, stopDatabases, tableColumns, tempDir } from "./databases";
 
 const ENABLED = process.env.npm_lifecycle_event === "test:audit-db" || process.env.ACARAJE_AUDIT_DB === "1";
@@ -133,6 +134,21 @@ suite("capture triggers on real databases", () => {
       const database = await freshDatabase(dialect);
       try {
         await run(database, contractModule());
+      } finally {
+        await database.close();
+      }
+    });
+  });
+});
+
+suite("panel audit context on real databases", () => {
+  afterAll(cleanupAuditModules);
+  describe.each(DIALECTS)("%s", (dialect) => {
+    test.each(CONTEXT_SCENARIOS)("%s", async (_, run) => {
+      // One connection, so a later write reuses the connection the panel's transaction used.
+      const database = await freshDatabase(dialect, 1);
+      try {
+        await run(database, auditModules(dialect));
       } finally {
         await database.close();
       }

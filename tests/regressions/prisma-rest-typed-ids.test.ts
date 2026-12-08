@@ -42,11 +42,16 @@ class FakeResponse {
 // A Prisma delegate that records the arguments of every call and returns them.
 function recordingPrisma() {
   const calls: { model: string; method: string; args: any }[] = [];
-  const prisma = new Proxy(
+  const prisma: any = new Proxy(
     {},
     {
       get: (_target, model: string) =>
-        new Proxy(
+        // Writes run in an interactive transaction; this database has no AuditLogs table.
+        model === "$transaction"
+          ? (work: (tx: unknown) => unknown) => work(prisma)
+          : model === "$queryRawUnsafe"
+            ? async () => [{ present: 0 }]
+            : new Proxy(
           {},
           {
             get: (_t, method: string) => async (args: any) => {

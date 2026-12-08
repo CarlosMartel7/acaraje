@@ -4,6 +4,9 @@ const Kysely = imp("t:Kysely@kysely");
 const duplicateRecord = imp("duplicateRecord@@/lib/crud/duplicate-records");
 const DuplicateOutcome = imp("t:DuplicateOutcome@@/lib/crud/duplicate-records");
 const DuplicateStore = imp("t:DuplicateStore@@/lib/crud/duplicate-records");
+const AuditContext = imp("t:AuditContext@@/lib/audit/context");
+const openAuditContext = imp("openAuditContext@@/lib/audit/context");
+const closeAuditContext = imp("closeAuditContext@@/lib/audit/context");
 
 // Written to lib/crud/kysely-duplication.ts for orm "pure-sql": the duplication workflow
 // (lib/crud/duplicate-records.ts) over Kysely, in one transaction.
@@ -16,6 +19,8 @@ export interface KyselyDuplicationOptions {
   sourceId: string;
   request: unknown;
   dialect: DuplicationDialect;
+  /** Carried to the audit triggers: who duplicates, as a Duplicate. */
+  audit: ${AuditContext};
 }
 
 function isPlainObject(value: unknown): boolean {
@@ -84,7 +89,13 @@ export function duplicateKyselyRecord(db: ${Kysely}<any>, options: KyselyDuplica
     model,
     sourceId: options.sourceId,
     request: options.request,
-    transaction: (work) => db.transaction().execute((trx) => work(storeFor(trx))),
+    transaction: (work) =>
+      db.transaction().execute(async (trx) => {
+        const opened = await ${openAuditContext}(trx, options.audit);
+        const outcome = await work(storeFor(trx));
+        await ${closeAuditContext}(trx, opened);
+        return outcome;
+      }),
     describeError: describeKyselyError,
   });
 }

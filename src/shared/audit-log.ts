@@ -62,6 +62,10 @@ export function isSqlAuditLog(table: { name: string; columnNames: string[] }): b
   return table.name === AUDIT_LOG_TABLE && hasEveryColumn(table.columnNames);
 }
 
+// Both indexes matter: (occurredAt, id) serves the viewer's newest-first pages, and operation
+// lets every capture trigger find the panel's context marker (operation 'CONTEXT') without
+// scanning the log.
+//
 // The templates the README documents (tests/audit-contract.test.ts keeps them in step). Prisma's
 // differ by provider: Prisma 5 has no Json type on SQLite, and occurredAt is mapped to a column
 // type that stores an absolute instant (PostgreSQL TIMESTAMPTZ, MySQL TIMESTAMP), whatever time
@@ -86,6 +90,7 @@ const prismaModel = (provider: Provider): string => {
     "  originalEventId Int?",
     "",
     '  @@index([occurredAt, id], map: "audit_logs_occurred_at_id_idx")',
+    '  @@index([operation], map: "audit_logs_operation_idx")',
     '  @@map("AuditLogs")',
     "}",
   ].join("\n");
@@ -107,7 +112,10 @@ const SQL_TEMPLATES: Record<Provider, string> = {
 );
 
 CREATE INDEX audit_logs_occurred_at_id_idx
-  ON "AuditLogs" ("occurredAt", "id");`,
+  ON "AuditLogs" ("occurredAt", "id");
+
+CREATE INDEX audit_logs_operation_idx
+  ON "AuditLogs" ("operation");`,
   mysql: `CREATE TABLE \`AuditLogs\` (
   \`id\` INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   \`occurredAt\` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -120,7 +128,8 @@ CREATE INDEX audit_logs_occurred_at_id_idx
   \`affectedCount\` INT NOT NULL,
   \`payload\` JSON NOT NULL,
   \`originalEventId\` INT,
-  INDEX audit_logs_occurred_at_id_idx (\`occurredAt\`, \`id\`)
+  INDEX audit_logs_occurred_at_id_idx (\`occurredAt\`, \`id\`),
+  INDEX audit_logs_operation_idx (\`operation\`)
 ) ENGINE=InnoDB;`,
   sqlite: `CREATE TABLE "AuditLogs" (
   "id" INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -138,7 +147,10 @@ CREATE INDEX audit_logs_occurred_at_id_idx
 );
 
 CREATE INDEX audit_logs_occurred_at_id_idx
-  ON "AuditLogs" ("occurredAt", "id");`,
+  ON "AuditLogs" ("occurredAt", "id");
+
+CREATE INDEX audit_logs_operation_idx
+  ON "AuditLogs" ("operation");`,
 };
 
 /** The Prisma model a project adds for the audit table, for its datasource provider. */

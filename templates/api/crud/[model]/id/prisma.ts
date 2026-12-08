@@ -8,6 +8,11 @@ const duplicatePrismaRecord = imp("duplicatePrismaRecord@@/lib/crud/prisma-dupli
 const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 const parseRecordId = imp("parseRecordId@@/lib/crud/record-ids");
 const Prisma = imp("Prisma@@prisma/client");
+const withAuditContext = imp("withAuditContext@@/lib/audit/context");
+const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
+
+// The delegate expression ("prisma.product") as reached through a transaction client ("tx.product").
+const inTransaction = (prisma: string) => prisma.replace(/^prisma\./, "tx.");
 
 // The URL's [id] converted to the model's id type, or a 400 when it can't be.
 const parsedId = (idKind: RecordIdKind) => code`
@@ -53,7 +58,7 @@ export async function PUT(
   try {
     const body = await req.json();
     const sanitized = ${sanitizeInput}(body) as ${Prisma}.${modelName}UncheckedUpdateInput;
-    const record = await ${prisma}.update({ where: { id }, data: sanitized });
+    const record = await ${withAuditContext}(prisma, await ${panelAuditContext}("Update"), (tx) => ${inTransaction(prisma)}.update({ where: { id }, data: sanitized }));
     return ${NextResponse}.json(record);
   } catch (err: any) {
     return ${NextResponse}.json({ error: err.message }, { status: 500 });
@@ -74,7 +79,7 @@ export async function DELETE(
   ${parsedId(idKind)}
 
   try {
-    await ${prisma}.delete({ where: { id } });
+    await ${withAuditContext}(prisma, await ${panelAuditContext}("Delete"), (tx) => ${inTransaction(prisma)}.delete({ where: { id } }));
     return ${NextResponse}.json({ success: true });
   } catch (err: any) {
     return ${NextResponse}.json({ error: err.message }, { status: 500 });
@@ -102,6 +107,7 @@ export async function POST(
       delegate: ${JSON.stringify(delegate)},
       sourceId: id,
       request,
+      audit: await ${panelAuditContext}("Duplicate"),
     });
     return ${NextResponse}.json(outcome, { status: 201 });
   } catch (err: any) {

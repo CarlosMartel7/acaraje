@@ -10,6 +10,8 @@ const buildPrismaListArgs = imp("buildPrismaListArgs@@/lib/crud/prisma-filters")
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
 const duplicatePrismaRecord = imp("duplicatePrismaRecord@@/lib/crud/prisma-duplication");
 const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
+const withAuditContext = imp("withAuditContext@@/lib/audit/context");
+const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -81,7 +83,7 @@ export const handlers: ${CrudHandlers} = {
 
   async create(data) {
     try {
-      return await ${delegate}.create({ data: ${sanitizeInput}(data) as any });
+      return await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Create"), (tx) => tx.${modelVar}.create({ data: ${sanitizeInput}(data) as any }));
     } catch (err) {
       ${internalError}(err, "Failed to create record");
     }
@@ -89,7 +91,9 @@ export const handlers: ${CrudHandlers} = {
 
   async update(id, data) {
     try {
-      return await ${delegate}.update({ where: { id } as any, data: ${sanitizeInput}(data) as any });
+      return await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Update"), (tx) =>
+        tx.${modelVar}.update({ where: { id } as any, data: ${sanitizeInput}(data) as any }),
+      );
     } catch (err) {
       ${internalError}(err, "Failed to update record");
     }
@@ -97,7 +101,7 @@ export const handlers: ${CrudHandlers} = {
 
   async delete(id) {
     try {
-      await ${delegate}.delete({ where: { id } as any });
+      await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Delete"), (tx) => tx.${modelVar}.delete({ where: { id } as any }));
       return { success: true };
     } catch (err) {
       ${internalError}(err, "Failed to delete record");
@@ -106,7 +110,9 @@ export const handlers: ${CrudHandlers} = {
 
   async deleteMany(ids) {
     try {
-      const result = await ${delegate}.deleteMany({ where: { id: { in: ids } } as any });
+      const result = await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Delete"), (tx) =>
+        tx.${modelVar}.deleteMany({ where: { id: { in: ids } } as any }),
+      );
       return { success: true, deleted: result.count };
     } catch (err) {
       ${internalError}(err, "Failed to delete records");
@@ -115,7 +121,7 @@ export const handlers: ${CrudHandlers} = {
 
   async deleteAll() {
     try {
-      const result = await ${delegate}.deleteMany({});
+      const result = await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Delete"), (tx) => tx.${modelVar}.deleteMany({}));
       return { success: true, deleted: result.count };
     } catch (err) {
       ${internalError}(err, "Failed to delete records");
@@ -129,6 +135,7 @@ export const handlers: ${CrudHandlers} = {
         delegate: ${JSON.stringify(modelVar)},
         sourceId: id,
         request,
+        audit: await ${panelAuditContext}("Duplicate"),
       });
     } catch (err) {
       if (err instanceof ${DuplicationError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });

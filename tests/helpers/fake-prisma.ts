@@ -12,6 +12,9 @@ export type FakePrismaOptions = {
   keys?: Record<string, "int" | "bigint">;
 };
 
+/** A raw statement the panel ran (Audit Logs' context marker), and whether inside a transaction. */
+export type RawStatement = { sql: string; params: unknown[]; inTransaction: boolean };
+
 const LEDGER = "acarajeImportBatch";
 
 /**
@@ -26,6 +29,8 @@ const LEDGER = "acarajeImportBatch";
  * - `tables()`: the committed rows.
  * - `hooks.beforeCreate`: runs before each create; throw from it to fail an insert part-way.
  * - `transactions`: the options each $transaction call was given.
+ * - `raw`: every raw statement. The database has no AuditLogs table, so Audit Logs' presence check
+ *   answers 0 and no context marker is written.
  */
 export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
   const copy = (tables: Tables): Tables => Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.map((r) => ({ ...r }))]));
@@ -33,6 +38,17 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
   const created: { model: string; data: Row }[] = [];
   const hooks: { beforeCreate?: (model: string, data: Row) => void } = {};
   const transactions: unknown[] = [];
+  const raw: RawStatement[] = [];
+  const rawClient = (inTransaction: boolean) => ({
+    $queryRawUnsafe: async (sql: string, ...params: unknown[]) => {
+      raw.push({ sql, params, inTransaction });
+      return [{ present: 0 }];
+    },
+    $executeRawUnsafe: async (sql: string, ...params: unknown[]) => {
+      raw.push({ sql, params, inTransaction });
+      return 0;
+    },
+  });
   let nextTextId = 1;
 
   const matches = (row: Row, where: Record<string, any> = {}): boolean =>
@@ -101,15 +117,16 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
 
   const prisma: Record<string, any> = {
     ...client(() => committed, created),
+    ...rawClient(false),
     $transaction: async (fn: (tx: any) => Promise<unknown>, transactionOptions?: unknown) => {
       transactions.push(transactionOptions);
       const staged = copy(committed);
       const pending: typeof created = [];
-      const result = await fn(client(() => staged, pending));
+      const result = await fn({ ...client(() => staged, pending), ...rawClient(true) });
       committed = staged;
       created.push(...pending);
       return result;
     },
   };
-  return { prisma, created, tables: () => committed, hooks, transactions };
+  return { prisma, created, tables: () => committed, hooks, transactions, raw };
 }

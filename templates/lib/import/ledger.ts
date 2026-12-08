@@ -6,6 +6,9 @@ const prisma = imp("prisma@@/lib/prisma");
 const db = imp("db@@/lib/db");
 const Transaction = imp("t:Transaction@kysely");
 const sql = imp("sql@kysely");
+const AuditContext = imp("t:AuditContext@@/lib/audit/context");
+const openAuditContext = imp("openAuditContext@@/lib/audit/context");
+const closeAuditContext = imp("closeAuditContext@@/lib/audit/context");
 
 // What both flavors of lib/import/ledger.ts share: the request id format, the result of running a
 // batch, and the error for a request id reused for another table.
@@ -106,6 +109,7 @@ export async function runImportBatch<T>(
   requestId: string,
   model: string,
   work: (tx: ImportTransaction) => Promise<T>,
+  audit?: ${AuditContext},
 ): Promise<ImportBatchResult<T>> {
   const earlier = await findImportBatch<T>(requestId);
   if (earlier) return replay(earlier, requestId, model);
@@ -113,9 +117,11 @@ export async function runImportBatch<T>(
   try {
     const outcome = await ${prisma}.$transaction(
       async (tx: ImportTransaction) => {
+        const opened = audit ? await ${openAuditContext}(tx, audit) : false;
         await ledgerOf(tx).create({ data: { id: requestId, model, outcome: "null" } });
         const result = await work(tx);
         await ledgerOf(tx).update({ where: { id: requestId }, data: { outcome: JSON.stringify(result) } });
+        await ${closeAuditContext}(tx, opened);
         return result;
       },
       { maxWait: 10_000, timeout: TRANSACTION_TIMEOUT_MS },
@@ -199,18 +205,21 @@ export async function runImportBatch<T>(
   requestId: string,
   model: string,
   work: (trx: ImportTransaction) => Promise<T>,
+  audit?: ${AuditContext},
 ): Promise<ImportBatchResult<T>> {
   const earlier = await findImportBatch<T>(requestId);
   if (earlier) return replay(earlier, requestId, model);
 
   try {
     const outcome = await ${db}.transaction().execute(async (trx) => {
+      const opened = audit ? await ${openAuditContext}(trx, audit) : false;
       await trx
         .insertInto(LEDGER_TABLE)
         .values({ id: requestId, model, outcome: "null", created_at: new Date().toISOString() })
         .execute();
       const result = await work(trx);
       await trx.updateTable(LEDGER_TABLE).set({ outcome: JSON.stringify(result) }).where("id", "=", requestId).execute();
+      await ${closeAuditContext}(trx, opened);
       return result;
     });
     return { replayed: false, outcome };

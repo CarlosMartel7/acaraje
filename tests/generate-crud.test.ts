@@ -147,8 +147,11 @@ test("pure-sql: index route exposes GET, POST, and DELETE against the Kysely db 
   expect(index).toContain("export async function POST(");
   expect(index).toContain("export async function DELETE(");
   expect(index).toContain('db.selectFrom("OrderItem")');
-  expect(index).toContain('db.insertInto("OrderItem")');
-  expect(index).toContain('db.deleteFrom("OrderItem")');
+  // Writes go through a transaction that carries the audit context.
+  expect(index).toContain('panelAuditContext("Create")');
+  expect(index).toContain('panelAuditContext("Delete")');
+  expect(index).toContain('.insertInto("OrderItem")');
+  expect(index).toContain('.deleteFrom("OrderItem")');
 });
 
 test("pure-sql: [id] route exposes GET, PUT, and DELETE against the Kysely db instance and table name", () => {
@@ -157,8 +160,10 @@ test("pure-sql: [id] route exposes GET, PUT, and DELETE against the Kysely db in
   expect(id).toContain("export async function PUT(");
   expect(id).toContain("export async function DELETE(");
   expect(id).toContain('db.selectFrom("Review")');
-  expect(id).toContain('db.updateTable("Review")');
-  expect(id).toContain('db.deleteFrom("Review")');
+  expect(id).toContain('panelAuditContext("Update")');
+  expect(id).toContain('panelAuditContext("Delete")');
+  expect(id).toContain('.updateTable("Review")');
+  expect(id).toContain('.deleteFrom("Review")');
 });
 
 test("pure-sql: options route exposes a single GET handler against the Kysely db instance and table name", () => {

@@ -653,6 +653,7 @@ model AuditLog {
   originalEventId Int?
 
   @@index([occurredAt, id], map: "audit_logs_occurred_at_id_idx")
+  @@index([operation], map: "audit_logs_operation_idx")
   @@map("AuditLogs")
 }
 ```
@@ -674,6 +675,7 @@ model AuditLog {
   originalEventId Int?
 
   @@index([occurredAt, id], map: "audit_logs_occurred_at_id_idx")
+  @@index([operation], map: "audit_logs_operation_idx")
   @@map("AuditLogs")
 }
 ```
@@ -695,6 +697,7 @@ model AuditLog {
   originalEventId Int?
 
   @@index([occurredAt, id], map: "audit_logs_occurred_at_id_idx")
+  @@index([operation], map: "audit_logs_operation_idx")
   @@map("AuditLogs")
 }
 ```
@@ -718,6 +721,9 @@ CREATE TABLE "AuditLogs" (
 
 CREATE INDEX audit_logs_occurred_at_id_idx
   ON "AuditLogs" ("occurredAt", "id");
+
+CREATE INDEX audit_logs_operation_idx
+  ON "AuditLogs" ("operation");
 ```
 
 MySQL:
@@ -735,7 +741,8 @@ CREATE TABLE `AuditLogs` (
   `affectedCount` INT NOT NULL,
   `payload` JSON NOT NULL,
   `originalEventId` INT,
-  INDEX audit_logs_occurred_at_id_idx (`occurredAt`, `id`)
+  INDEX audit_logs_occurred_at_id_idx (`occurredAt`, `id`),
+  INDEX audit_logs_operation_idx (`operation`)
 ) ENGINE=InnoDB;
 ```
 
@@ -759,9 +766,14 @@ CREATE TABLE "AuditLogs" (
 
 CREATE INDEX audit_logs_occurred_at_id_idx
   ON "AuditLogs" ("occurredAt", "id");
+
+CREATE INDEX audit_logs_operation_idx
+  ON "AuditLogs" ("operation");
 ```
 
-A table with other columns as well still works; one that is missing any of these columns is
+Keep both indexes: one serves the newest-first list, the other lets every audit trigger find the
+panel's context for its transaction without scanning the log. A table with other columns as well
+still works; one that is missing any of these columns is
 reported as incompatible and stays an ordinary table of your project. `occurredAt` stores an
 absolute instant (MySQL's `TIMESTAMP` holds dates up to 2038). Retention and cleanup are yours:
 the panel only reads the table.
@@ -793,6 +805,18 @@ mode, how many records it changed, and a JSON payload:
   values. An update that changes nothing is not.
 - One event's payload is limited to 4 MiB. On MySQL, `max_allowed_packet` must be larger (it is
   64 MB by default on MySQL 8).
+
+### Who made a change
+
+Changes are recorded by the triggers installed on the tables you monitor, so nothing is captured
+until they are configured. The panel tells those triggers who is acting: every create, update,
+delete, duplicate and import runs in one transaction that records the action, the signed-in
+account (its username, plus its user id with Better Auth) and `panel` as the source. That context
+belongs to the transaction alone. It is gone when the transaction commits or rolls back, so a
+change made later on the same database connection, or from outside the panel, has no action,
+actor or source (unknown), never someone else's. When the panel can't verify a session, the
+action and source are still recorded and the actor stays unknown. The seeder writes from
+outside the panel, so its changes appear as external.
 
 ## Dashboard Technologies
 
