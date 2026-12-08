@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { UpdateConfig, loadUpdateConfig } from "../update/config";
 import { UpdatePlan, buildUpdatePlan } from "../update/plan";
+import { importLedgerCollision } from "../shared/import-ledger";
 import { DRY_RUN_COMMAND, DRY_RUN_FILE, OLD_DRY_RUN_FILE, affectedRouteLines, buildImpactReport } from "../update/report";
 import { applyOperations, cleanupStaging, hasOperations, newStagingDir, planOperations, stageGeneratedState, verifyStaging } from "../update/apply";
 import { assessMigration, coordinateMigration, generatePrismaClient, migrationSummary } from "../update/migration";
@@ -26,9 +27,13 @@ function loadConfigOrExit(): UpdateConfig {
 
 function planOrExit(config: UpdateConfig): UpdatePlan {
   const result = buildUpdatePlan(config);
-  if (result.ok) return result.plan;
-  p.cancel(result.message);
-  process.exit(1);
+  if (!result.ok) {
+    p.cancel(result.message);
+    process.exit(1);
+  }
+  const collision = importLedgerCollision(result.plan.currentSchema.models, config.orm);
+  if (collision) p.log.warn(`Data Import will be off in the panel. ${collision}.`);
+  return result.plan;
 }
 
 // Every question defaults to "no": nothing happens unless the developer explicitly agrees.

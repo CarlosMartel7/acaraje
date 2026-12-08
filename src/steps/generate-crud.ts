@@ -12,6 +12,10 @@ import writePrismaFilters from '../../templates/lib/crud/prisma-filters'
 import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
 import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
+import writeDuplication from '../../templates/lib/crud/duplication'
+import writeDuplicateRecords from '../../templates/lib/crud/duplicate-records'
+import writePrismaDuplication from '../../templates/lib/crud/prisma-duplication'
+import writeKyselyDuplication from '../../templates/lib/crud/kysely-duplication'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
 import writeExportRequest from '../../templates/lib/export/request'
@@ -30,11 +34,26 @@ import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
 import writeEnumValues from '../../templates/lib/enum-values'
+import writeImportMetadata from '../../templates/lib/import/metadata'
+import writeImportSchema from '../../templates/lib/import/import-schema'
+import writeImportLedger from '../../templates/lib/import/ledger'
+import writeImportParse from '../../templates/lib/import/parse'
+import writeImportMapping from '../../templates/lib/import/mapping'
+import writeImportUpload from '../../templates/lib/import/upload'
+import writeImportValues from '../../templates/lib/import/values'
+import writeImportValidate from '../../templates/lib/import/validate'
+import writeImportStore from '../../templates/lib/import/store'
+import writeImportCommit from '../../templates/lib/import/commit'
+import writeImportClient from '../../templates/lib/import/client'
+import writeImportPreviewRoute from '../../templates/api/import/[model]/preview/route'
+import writeImportCommitRoute from '../../templates/api/import/[model]/commit/route'
+import writeImportInfoRoute from '../../templates/api/import/[model]/route'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
 import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
 import writeKyselyCrudHandlers from '../../templates/trpc/routers/crud/sql'
 import { ApiLayer } from '../shared/api-layer'
+import { importLedgerCollision } from '../shared/import-ledger'
 
 // The project's database client singleton: lib/prisma.ts, or lib/db.ts built for the SQL provider.
 // Better Auth panels also need it before the rest of the panel exists, to check the database.
@@ -74,6 +93,9 @@ export function generateCRUD(
   // Derived from lib/parsed-schema.ts, which generate-seeder writes alongside on init and update.
   fs.writeFileSync(path.join(libCrudDir, "filter-schema.ts"), writeFilterSchema().toString())
   fs.writeFileSync(path.join(libCrudDir, "build-form-schema.ts"), writeBuildFormSchema().toString())
+  // Record duplication policy, shared by the duplicate handlers and the table's duplicate controls.
+  fs.writeFileSync(path.join(libCrudDir, "duplication.ts"), writeDuplication().toString())
+  fs.writeFileSync(path.join(libCrudDir, "duplicate-records.ts"), writeDuplicateRecords().toString())
   // Data export: which columns each model exports, derived from lib/parsed-schema.ts like the
   // filter schema, so `acaraje update schema` keeps them in step with the schema.
   const libExportDir = path.join(libDir, "export")
@@ -97,12 +119,14 @@ export function generateCRUD(
   // lib/model-store.ts wraps that same client for the Stats and Seeder code (written by
   // generate-rest-of-api and generate-seeder), which imports only "@/lib/model-store" and so
   // never needs to know which client the project uses.
+  // Converts ids to each model's id type: used by the Prisma REST routes, and by duplication
+  // (lib/crud/duplicate-records.ts), which both ORMs share.
+  fs.writeFileSync(path.join(libCrudDir, "record-ids.ts"), writeRecordIds().toString())
   if (orm === "prisma") {
     generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
+    fs.writeFileSync(path.join(libCrudDir, "prisma-duplication.ts"), writePrismaDuplication().toString())
     fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
-    // The REST routes convert ids to each model's id type through it.
-    fs.writeFileSync(path.join(libCrudDir, "record-ids.ts"), writeRecordIds().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
     // sql-parser.ts only ever sets datasource.provider to one of postgresql/mysql/sqlite
@@ -110,6 +134,7 @@ export function generateCRUD(
     const dbProvider = schema.datasource!.provider as "postgresql" | "mysql" | "sqlite"
     generateDatabaseClient("pure-sql", dbProvider, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
+    fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
@@ -122,6 +147,8 @@ export function generateCRUD(
     path.join(exportRouteDir, "route.ts"),
     writeExportRoute(orm, schema.datasource?.provider ?? "postgresql").toString(),
   )
+
+  generateImport(schema, orm, baseDir)
 
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)
@@ -146,6 +173,40 @@ export function generateCRUD(
     fs.writeFileSync(path.join(idDir, "route.ts"), idCode.toString())
     fs.writeFileSync(path.join(optionsDir, "route.ts"), optionsCode.toString())
   }
+}
+
+// Data Import's server code. Under lib/import/: the per-model import metadata (derived from
+// lib/parsed-schema.ts like lib/crud/filter-schema.ts), file parsing within the configured limits,
+// column mapping, the bounded upload reader, value reading, row validation and confirmation, and,
+// for the client the project uses, the store that reads and creates records and the ledger that
+// commits each confirmed import exactly once. Its routes are plain HTTP in both API layers (a file upload isn't a tRPC call), one
+// per action serving every model, so update-schema never adds or removes them per model.
+function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir: string) {
+  const importDir = path.join(baseDir, "lib", "import")
+  fs.mkdirSync(importDir, { recursive: true })
+  fs.writeFileSync(path.join(importDir, "metadata.ts"), writeImportMetadata().toString())
+  const client = orm === "prisma" ? "prisma" : "pure-sql"
+  fs.writeFileSync(path.join(importDir, "import-schema.ts"), writeImportSchema(importLedgerCollision(schema.models, client)).toString())
+  fs.writeFileSync(path.join(importDir, "parse.ts"), writeImportParse().toString())
+  fs.writeFileSync(path.join(importDir, "mapping.ts"), writeImportMapping().toString())
+  fs.writeFileSync(path.join(importDir, "upload.ts"), writeImportUpload().toString())
+  fs.writeFileSync(path.join(importDir, "values.ts"), writeImportValues().toString())
+  fs.writeFileSync(path.join(importDir, "validate.ts"), writeImportValidate().toString())
+  fs.writeFileSync(path.join(importDir, "commit.ts"), writeImportCommit().toString())
+  fs.writeFileSync(path.join(importDir, "client.ts"), writeImportClient().toString())
+  const provider = schema.datasource?.provider ?? "unknown"
+  fs.writeFileSync(path.join(importDir, "store.ts"), writeImportStore(client, provider).toString())
+  fs.writeFileSync(
+    path.join(importDir, "ledger.ts"),
+    writeImportLedger(client, provider).toString(),
+  )
+
+  const routesDir = path.join(baseDir, "app", "api", "import", "[model]")
+  fs.mkdirSync(path.join(routesDir, "preview"), { recursive: true })
+  fs.writeFileSync(path.join(routesDir, "route.ts"), writeImportInfoRoute().toString())
+  fs.writeFileSync(path.join(routesDir, "preview", "route.ts"), writeImportPreviewRoute().toString())
+  fs.mkdirSync(path.join(routesDir, "commit"), { recursive: true })
+  fs.writeFileSync(path.join(routesDir, "commit", "route.ts"), writeImportCommitRoute().toString())
 }
 
 // One crud router (server/trpc/routers/crud/index.ts) dispatching on input.model to per-model
@@ -206,6 +267,8 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
     ${P_id.writeUpdateFoo(prisma, idKind, currModel.name)}
 
     ${P_id.writeDeleteFoo(prisma, idKind)}
+
+    ${P_id.writeDuplicateFoo(currModel.name, modelVar)}
   `
 
   const optionsCode = code`
@@ -242,6 +305,8 @@ function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
     ${S_id.writeUpdateFoo(db, table)}
 
     ${S_id.writeDeleteFoo(db, table)}
+
+    ${S_id.writeDuplicateFoo(db, table, sqlDialect(schema))}
   `
 
   const optionsCode = code`

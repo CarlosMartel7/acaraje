@@ -11,7 +11,7 @@ const STUBS_DIR = ".acaraje-type-check";
 /**
  * Type-checks the schema-dependent code `acaraje init` and `acaraje update-schema` generate in a
  * panel (`dir`): the CRUD routes (REST) or crud router and handlers (tRPC), the seed endpoints and
- * the lib/seeder code they use, lib/crud, lib/export, the export route and lib/parsed-schema.ts. Compiled with the repository's own `tsc` in strict mode against the real
+ * the lib/seeder code they use, lib/crud, lib/export, lib/import, the export and import routes and lib/parsed-schema.ts. Compiled with the repository's own `tsc` in strict mode against the real
  * Kysely, zod and fflate types; only what the CLI repository doesn't install — Next.js, tRPC and the
  * database clients — is stubbed, by its public shape. Returns "" when the compiler exits cleanly,
  * its diagnostics (or a note about the exit code) when it fails, and throws when it can't start.
@@ -31,7 +31,7 @@ export declare class NextResponse extends Response {
 }
 `,
   );
-  // The export route checks the session itself (lib/auth/require-auth.ts reads the cookie).
+  // The export and import routes check the session themselves (lib/auth/require-auth.ts reads the cookie).
   fs.writeFileSync(
     path.join(stubs, "next-headers.d.ts"),
     `export declare function cookies(): Promise<{ get(name: string): { name: string; value: string } | undefined }>;\n`,
@@ -41,12 +41,13 @@ export declare class NextResponse extends Response {
   fs.writeFileSync(path.join(stubs, "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
   fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: Record<string, any>;\n`);
   // The Prisma REST routes type the request body with the generated client's input types, which
-  // exist once per model; declare them for every model the panel has routes for.
+  // exist once per model; declare them for every model the panel has routes for. Data Import also
+  // writes Prisma's null sentinels (Prisma.DbNull).
   const crudDir = path.join(dir, "app", "api", "crud");
   const models = fs.existsSync(crudDir) ? fs.readdirSync(crudDir).filter((name) => fs.statSync(path.join(crudDir, name)).isDirectory()) : [];
   fs.writeFileSync(
     path.join(stubs, "prisma-client.d.ts"),
-    `export declare namespace Prisma {\n${models
+    `export declare namespace Prisma {\n  const DbNull: unknown;\n  const JsonNull: unknown;\n${models
       .map((model) => `  type ${model}UncheckedCreateInput = Record<string, unknown>;\n  type ${model}UncheckedUpdateInput = Record<string, unknown>;\n`)
       .join("")}}\n`,
   );
@@ -120,10 +121,13 @@ export declare function internalError(err: unknown, fallback: string): never;
         "global.d.ts",
         "../lib/crud/**/*.ts",
         "../lib/export/**/*.ts",
+        "../lib/import/**/*.ts",
         "../lib/parsed-schema.ts",
         "../app/api/crud/**/*.ts",
-        // The export download route, in both API layers; it pulls in lib/export and lib/auth.
+        // The export download and import routes, in both API layers; they pull in lib/export,
+        // lib/import and lib/auth (the real login check, lib/auth/require-auth.ts).
         "../app/api/export/**/*.ts",
+        "../app/api/import/**/*.ts",
         "../server/trpc/routers/crud/**/*.ts",
         // The seed endpoints build a Schema.SchemaData from lib/parsed-schema.ts; they pull in
         // lib/seeder and lib/model-store.
@@ -151,14 +155,21 @@ export declare function internalError(err: unknown, fallback: string): never;
  * Type-checks a Better Auth panel's lib/auth, scripts/acaraje-auth.ts, app/api/auth and proxy.ts in `dir`
  * against the real Better Auth and Kysely types (both devDependencies of the CLI repository), so
  * the generated configuration and every Better Auth API the script calls are checked by the
- * compiler. Only the project's database clients are stubbed: lib/prisma.ts needs a generated
- * Prisma client, and the Kysely client needs a driver. Same result contract as typeCheckPanel.
+ * compiler. When the panel's CRUD code was generated too, the Data Import routes and lib/import
+ * are checked with them, against this login check's session rather than the classic one. Only
+ * the project's database clients (and the generated Prisma Client's namespace) are stubbed:
+ * lib/prisma.ts needs a generated Prisma client, and the Kysely client needs a driver. Same result
+ * contract as typeCheckPanel.
  */
 export function typeCheckBetterAuth(dir: string): string {
   const stubs = path.join(dir, STUBS_DIR);
   fs.mkdirSync(stubs, { recursive: true });
   fs.writeFileSync(path.join(stubs, "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
   fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: any;\n`);
+  // The generated Prisma Client's namespace, for the sentinels Data Import writes (Prisma.DbNull).
+  fs.writeFileSync(path.join(stubs, "prisma-client.d.ts"), `export declare namespace Prisma {\n  const DbNull: unknown;\n  const JsonNull: unknown;\n}\n`);
+  // lib/parsed-schema.ts is typed with the panel's global PrismaSchema types.
+  fs.writeFileSync(path.join(stubs, "global.d.ts"), writeGlobalTypes().toString());
   // The parts of Next.js the generated auth routes and proxy use (Next isn't installed here).
   fs.writeFileSync(
     path.join(stubs, "next-server.d.ts"),
@@ -195,13 +206,23 @@ export declare class NextResponse extends Response {
         paths: {
           "@/lib/db": ["./db.d.ts"],
           "@/lib/prisma": ["./prisma.d.ts"],
+          "@prisma/client": ["./prisma-client.d.ts"],
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
           "next/headers": ["./next-headers.d.ts"],
         },
       },
-      // proxy.ts and app/api/auth exist once the whole panel is generated.
-      include: ["../lib/auth/**/*.ts", "../scripts/**/*.ts", "../app/api/auth/**/*.ts", "../proxy.ts"],
+      // proxy.ts and app/api/auth exist once the whole panel is generated, and app/api/import with
+      // lib/import once its CRUD code is.
+      include: [
+        "global.d.ts",
+        "../lib/auth/**/*.ts",
+        "../scripts/**/*.ts",
+        "../app/api/auth/**/*.ts",
+        "../proxy.ts",
+        "../lib/import/**/*.ts",
+        "../app/api/import/**/*.ts",
+      ],
     }),
   );
   // Package imports (better-auth and its subpaths, kysely) resolve through the repository's own

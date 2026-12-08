@@ -1,4 +1,6 @@
-import { code } from "ts-poet";
+import { code, imp } from "ts-poet";
+
+const DuplicateOutcome = imp("t:DuplicateOutcome@@/lib/crud/duplicate-records");
 
 // Written to server/trpc/routers/crud/types.ts. Every generated server/trpc/routers/crud/models/
 // <Model>.ts implements this — the prisma and kysely flavors only differ in how they do it.
@@ -21,6 +23,8 @@ export interface CrudHandlers {
   deleteMany(ids: string[]): Promise<{ success: true; deleted: number }>;
   deleteAll(): Promise<{ success: true; deleted: number }>;
   options(page: number, search: string): Promise<Crud.OptionsPage>;
+  /** Optional so a protected handler file written before duplication existed still satisfies it. */
+  duplicate?(id: string, request: unknown): Promise<${DuplicateOutcome}>;
 }
 `;
 

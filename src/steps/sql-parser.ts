@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { isSqlImportLedger } from "../shared/import-ledger";
 
 export type SqlDatabaseType = "Sqlite" | "Mysql" | "PostgreSql";
 
@@ -322,14 +323,16 @@ export function sqlParser(schemaPath: string, dbType: SqlDatabaseType): PrismaSc
   // SQLite `@enum` convention and needs to survive until `parseColumnField` reads it.
   const content = rawContent.replace(/\/\*[\s\S]*?\*\//g, "");
 
-  const tableBlocks = extractTableBlocks(content);
   const fksByTable = new Map<string, ForeignKeyRef[]>();
-
-  const models: PrismaSchema.PrismaModel[] = tableBlocks.map(({ name, lines }) => {
+  const models: PrismaSchema.PrismaModel[] = [];
+  for (const { name, lines } of extractTableBlocks(content)) {
     const { fields, indexes, fks } = parseTableBody(lines);
+    // The Data Import ledger table is the panel's own bookkeeping, never a table it manages. A
+    // project table that only shares its name is kept (see importLedgerCollision).
+    if (isSqlImportLedger({ name, columnNames: fields.map((f) => f.name) })) continue;
     fksByTable.set(name, fks);
-    return { name, fields, indexes };
-  });
+    models.push({ name, fields, indexes });
+  }
 
   // Only PostgreSQL has a separate named-enum construct (`CREATE TYPE ... AS ENUM`). MySQL
   // enums are inline on the column (see `parseColumnField`'s `pseudoEnumValues`), and SQLite

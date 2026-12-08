@@ -11,6 +11,9 @@ const COMPONENT_PATHS = [
   "topbar.tsx",
 
   "providers/query-provider.tsx",
+  "routes/crud/[model]/[[api-calls]].tsx",
+  "routes/crud/[model]/duplicate-modal.tsx",
+  "routes/crud/[model]/index.tsx",
   "routes/dashboard/[[api-calls]].tsx",
   "routes/dashboard/index.tsx",
   "routes/dashboard/models.tsx",
@@ -48,6 +51,7 @@ const COMPONENT_PATHS = [
   "ui/sonner.tsx",
   "ui/table.tsx",
   "ui/tabs.tsx",
+  "ui/tooltip.tsx",
 ];
 
 function componentPath(outDir: string, relative: string) {
@@ -161,6 +165,24 @@ test("ui components import their real dependencies (radix, cva, cn)", () => {
   expect(files["ui/button.tsx"]).toMatch(/from "@radix-ui\/react-slot"/);
   expect(files["ui/button.tsx"]).toMatch(/from "class-variance-authority"/);
   expect(files["ui/tabs.tsx"]).toMatch(/from "@radix-ui\/react-tabs"/);
+  expect(files["ui/tooltip.tsx"]).toMatch(/from "@radix-ui\/react-tooltip"/);
+  expect(files["ui/tooltip.tsx"]).toMatch(/^"use client";\nimport /);
+});
+
+test("the record table wires duplication: the shared policy, the duplicate hook, the Tooltip and the Edit before modal", () => {
+  const calls = files["routes/crud/[model]/[[api-calls]].tsx"];
+  expect(calls).toMatch(/useCrudDuplicate[^;]*from "@\/query\/hooks\/use-crud"/);
+  expect(calls).toMatch(/planDuplication[^;]*from "@\/lib\/crud\/duplication"/);
+
+  const table = files["routes/crud/[model]/index.tsx"];
+  expect(table).toMatch(/directDuplicationIssues[^;]*from "@\/lib\/crud\/duplication"/);
+  expect(table).toMatch(/from "@\/components\/ui\/tooltip"/);
+  expect(table).toMatch(/import DuplicateModal from "\.\/duplicate-modal"/);
+  expect(table).toContain("Edit before");
+
+  const modal = files["routes/crud/[model]/duplicate-modal.tsx"];
+  expect(modal).toMatch(/^"use client";\nimport /);
+  expect(modal).toMatch(/buildDuplicatePrefill[^;]*from "@\/lib\/crud\/duplication"/);
 });
 
 test("query-provider.tsx wires up TanStack Query's client provider", () => {
@@ -246,4 +268,28 @@ test("is idempotent — running twice doesn't throw and produces the same output
   expect(() => generateComponents("Acaraje", "rest", outDir)).not.toThrow();
   const after = fs.readFileSync(componentPath(outDir, "ui/button.tsx"), "utf-8");
   expect(after).toBe(before);
+});
+
+test("the CRUD table offers Import, enabled only for a model that takes imports, and opens the import dialog", () => {
+  const list = fs.readFileSync(componentPath(outDir, "routes/crud/[model]/index.tsx"), "utf-8");
+  const dialog = fs.readFileSync(componentPath(outDir, "routes/crud/[model]/import-dialog.tsx"), "utf-8");
+
+  expect(list).toMatch(/import ImportDialog from "\.\/import-dialog"/);
+  expect(list).toMatch(/disabled=\{!importInfo\}/);
+  expect(list).toMatch(/<ImportDialog\s+info=\{importInfo\}\s+onClose=\{\(\) => setImportOpen\(false\)\}\s+onImported=\{fetchData\}\s*\/>/);
+  expect(dialog.startsWith('"use client";')).toBe(true);
+  // Confirming sends the preview shown with the file that preview was made from, and a preview
+  // answering after a newer request (another file, edited mappings) is dropped.
+  expect(dialog).toMatch(/requestImportCommit\(model, file, current, requestId\.current\)/);
+  expect(dialog).toMatch(/const file = step\.file;/);
+  expect(dialog).toMatch(/setStep\(\{ name: "preview", file: chosen, preview: res\.body, refreshing: false \}\)/);
+  expect(dialog).toMatch(/const isLatest = previews\.next\(\);[\s\S]*?await requestImportPreview\([^)]*\);\s+if \(!isLatest\(\)\) \{\s+return;\s+\}/);
+  expect(dialog).toMatch(/disabled=\{!action\.enabled \|\| busy\}/);
+  expect(dialog).toMatch(/aria-label="Rejected rows"/);
+  // A file name is remembered only once its import succeeded, and the warning never disables confirm.
+  expect(dialog.indexOf("rememberImportedFile(storage")).toBeGreaterThan(dialog.indexOf("if (res.ok) {"));
+  expect(dialog).toMatch(/recentImportWarning\(storage, info\.sessionKey, chosen\.name\)/);
+  // It must compile as TSX (React isn't installed here, so it isn't type-checked; see production-build).
+  const { transformSync } = require("@swc/core");
+  expect(() => transformSync(dialog, { filename: "import-dialog.tsx", jsc: { parser: { syntax: "typescript", tsx: true } } })).not.toThrow();
 });
