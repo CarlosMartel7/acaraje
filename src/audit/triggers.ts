@@ -1,0 +1,335 @@
+import { AUDIT_LOG_TABLE } from "../shared/audit-log";
+
+// The SQL of Audit Logs' capture triggers: for one table, the triggers that record every enabled
+// operation into AuditLogs, following the event contract (lib/audit/contract.ts in a panel). The
+// Trigger Manager reviews, migrates and synchronizes them; this module only says what they are.
+//
+// Capture semantics, the same in every database:
+// - Only the enabled operations are captured, and only the selected columns keep values. A
+//   recognized credential or a binary column never does, even when selected.
+// - INSERT keeps the captured initial values, DELETE the captured last values, UPDATE the before
+//   and after of each captured column whose value changed.
+// - An UPDATE that changes only unmonitored columns is still recorded, with no values. An UPDATE
+//   that changes nothing at all is not recorded.
+// - Record keys are stored as text; Decimal and BigInt values as text too, so no digit is lost
+//   when the panel parses the JSON. Other values keep the database's own JSON form.
+// - The event is written by the statement that made the change, so it commits or rolls back with
+//   it: if the audit write fails, the change fails too.
+// - The audit table itself is never captured.
+
+export type AuditDialect = "postgresql" | "mysql" | "sqlite";
+export type AuditOperation = "INSERT" | "UPDATE" | "DELETE";
+export type CaptureMode = "Detailed" | "Summary";
+
+export const AUDIT_OPERATIONS: AuditOperation[] = ["INSERT", "UPDATE", "DELETE"];
+
+/** How a column's value is captured: as-is, as text (exact numbers), or never (binary). */
+export type AuditColumnKind = "value" | "exact" | "binary";
+
+export interface AuditColumn {
+  name: string;
+  kind: AuditColumnKind;
+}
+
+/** The captured table, as the database names it. */
+export interface AuditTable {
+  table: string;
+  /** Every column of the table, in table order. */
+  columns: AuditColumn[];
+  /** The primary-key columns: a captured record's identity. */
+  primaryKey: string[];
+}
+
+/** What a table's triggers capture. */
+export interface AuditCapture {
+  operations: AuditOperation[];
+  /** The columns whose values are captured (monitored columns). */
+  fields: string[];
+  mode: CaptureMode;
+  /** Summary only: also store each changed record's key, so record lookup finds the event. */
+  summaryKeys: boolean;
+}
+
+export interface AuditTriggerSql {
+  /** Statements that install the triggers, in order. Each is one complete statement. */
+  create: string[];
+  /** Statements that remove every Audit Logs trigger of the table, whatever was enabled. */
+  drop: string[];
+}
+
+/**
+ * Whether a column holds credentials: passwords, hashes, tokens and secrets. The same rule as
+ * record duplication's (isCredentialField in lib/crud/duplication.ts).
+ */
+export function isCredentialColumn(name: string): boolean {
+  return /password|passwd|secret|token/i.test(name) || /hash$/i.test(name);
+}
+
+/** Whether a column can keep values in an event: not a credential and not binary. */
+export function isCapturable(column: AuditColumn): boolean {
+  return column.kind !== "binary" && !isCredentialColumn(column.name);
+}
+
+const EXACT_TYPE = /^(decimal|bigint|numeric|int8|bigserial|money)\b/i;
+const BINARY_TYPE = /^(bytes|bytea|blob|tinyblob|mediumblob|longblob|binary|varbinary)\b/i;
+
+const columnKind = (type: string): AuditColumnKind =>
+  BINARY_TYPE.test(type) ? "binary" : EXACT_TYPE.test(type) ? "exact" : "value";
+
+// A Prisma field's column: its @map name, or the field's own.
+const columnName = (field: PrismaSchema.PrismaField): string =>
+  field.attributes.map((attribute) => attribute.match(/^@map\("([^"]+)"\)$/)?.[1]).find(Boolean) ?? field.name;
+
+/**
+ * A parsed model as the table its triggers capture. Prisma relation fields aren't columns; a
+ * Prisma field's column is its @map name. Throws when the model has no primary key, since its
+ * records couldn't be identified.
+ */
+export function auditTableFromModel(model: PrismaSchema.PrismaModel, modelNames: Iterable<string>): AuditTable {
+  const models = new Set(modelNames);
+  const fields = model.fields.filter((field) => !(field.isRelation && models.has(field.type)));
+  const byField = new Map(fields.map((field) => [field.name, columnName(field)]));
+  let primaryKey = fields.filter((field) => field.isId).map((field) => byField.get(field.name)!);
+  if (primaryKey.length === 0) {
+    const composite = model.indexes
+      .map((index) => index.match(/^@@id\(\s*\[([^\]]*)\]/)?.[1] ?? index.match(/^PRIMARY\s+KEY\s*\(([^)]*)\)/i)?.[1])
+      .find((list) => list !== undefined);
+    primaryKey = (composite ?? "")
+      .split(",")
+      .map((part) => part.trim().replace(/^[`"[]|[`"\]]$/g, ""))
+      .filter(Boolean)
+      .map((name) => byField.get(name) ?? name);
+  }
+  const table = model.mapName ?? model.name;
+  if (primaryKey.length === 0) throw new Error(`${table} has no primary key, so its records can't be identified in audit events`);
+  return { table, columns: fields.map((field) => ({ name: columnName(field), kind: columnKind(field.type) })), primaryKey };
+}
+
+// ---------------------------------------------------------------------------------------------
+// SQL building blocks
+
+const quoteIdent = (dialect: AuditDialect, name: string): string =>
+  dialect === "mysql" ? "`" + name.replace(/`/g, "``") + "`" : '"' + name.replace(/"/g, '""') + '"';
+
+const literal = (text: string): string => "'" + text.replace(/'/g, "''") + "'";
+
+// Trigger and function names stay within PostgreSQL's 63 and MySQL's 64 characters: a long table
+// name is shortened and suffixed with a hash of the full name, so two tables never share one.
+function objectName(table: string, suffix: string): string {
+  const name = `acaraje_audit_${table}${suffix}`;
+  if (name.length <= 63) return name;
+  let hash = 0;
+  for (const char of name) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+  const tag = `_${hash.toString(16).padStart(8, "0")}${suffix}`;
+  return `acaraje_audit_${table}`.slice(0, 63 - tag.length) + tag;
+}
+
+const SUFFIX: Record<AuditOperation, string> = { INSERT: "_insert", UPDATE: "_update", DELETE: "_delete" };
+
+interface Plan {
+  dialect: AuditDialect;
+  table: AuditTable;
+  capture: AuditCapture;
+  /** The captured columns: selected, capturable, in table order. */
+  monitored: AuditColumn[];
+}
+
+function plan(dialect: AuditDialect, table: AuditTable, capture: AuditCapture): Plan {
+  if (table.table === AUDIT_LOG_TABLE) throw new Error(`${AUDIT_LOG_TABLE} is the audit table itself and is never captured`);
+  if (table.primaryKey.length === 0) throw new Error(`${table.table} has no primary key, so its records can't be identified in audit events`);
+  const names = new Set(table.columns.map((column) => column.name));
+  const unknown = [...capture.fields, ...table.primaryKey].filter((name) => !names.has(name));
+  if (unknown.length) throw new Error(`${table.table} has no column ${unknown.map((name) => `"${name}"`).join(", ")}`);
+  const selected = new Set(capture.fields);
+  return { dialect, table, capture, monitored: table.columns.filter((column) => selected.has(column.name) && isCapturable(column)) };
+}
+
+// A column's value as the event stores it, read from the row reference (NEW or OLD).
+function valueSql(p: Plan, row: "NEW" | "OLD", column: AuditColumn): string {
+  const ref = `${row}.${quoteIdent(p.dialect, column.name)}`;
+  if (column.kind !== "exact") return ref;
+  return p.dialect === "postgresql" ? `${ref}::text` : p.dialect === "mysql" ? `CAST(${ref} AS CHAR)` : `CAST(${ref} AS TEXT)`;
+}
+
+// The record's canonical key: each primary-key column as text.
+function keySql(p: Plan, row: "NEW" | "OLD"): string {
+  const parts = p.table.primaryKey.map((name) => {
+    const ref = `${row}.${quoteIdent(p.dialect, name)}`;
+    const text = p.dialect === "postgresql" ? `${ref}::text` : p.dialect === "mysql" ? `CAST(${ref} AS CHAR)` : `CAST(${ref} AS TEXT)`;
+    return `${literal(name)}, ${text}`;
+  });
+  const fn = { postgresql: "jsonb_build_object", mysql: "JSON_OBJECT", sqlite: "json_object" }[p.dialect];
+  return `${fn}(${parts.join(", ")})`;
+}
+
+// Whether a column differs between OLD and NEW, nulls included.
+function differs(p: Plan, name: string): string {
+  const col = quoteIdent(p.dialect, name);
+  if (p.dialect === "postgresql") return `OLD.${col} IS DISTINCT FROM NEW.${col}`;
+  if (p.dialect === "mysql") return `NOT (OLD.${col} <=> NEW.${col})`;
+  return `OLD.${col} IS NOT NEW.${col}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// PostgreSQL: one plpgsql function for the table, and one trigger per enabled operation.
+
+function postgresql(p: Plan): AuditTriggerSql {
+  const table = quoteIdent("postgresql", p.table.table);
+  const fn = quoteIdent("postgresql", objectName(p.table.table, ""));
+  const { mode, summaryKeys } = p.capture;
+  const keepRecords = mode === "Detailed" || summaryKeys;
+  const values = (row: "NEW" | "OLD") =>
+    p.monitored.length
+      ? `jsonb_build_object(${p.monitored.map((column) => `${literal(column.name)}, ${valueSql(p, row, column)}`).join(", ")})`
+      : `'{}'::jsonb`;
+  const allFields = `'${JSON.stringify(p.monitored.map((column) => column.name)).replace(/'/g, "''")}'::jsonb`;
+  const changedChecks = p.monitored
+    .map(
+      (column) => `    IF ${differs(p, column.name)} THEN
+      changed := changed || to_jsonb(${literal(column.name)}::text);
+      before_values := before_values || jsonb_build_object(${literal(column.name)}, ${valueSql(p, "OLD", column)});
+      after_values := after_values || jsonb_build_object(${literal(column.name)}, ${valueSql(p, "NEW", column)});
+    END IF;`,
+    )
+    .join("\n");
+  const record = (key: string, sides: string) => (mode === "Detailed" ? `jsonb_build_object('key', ${key}${sides})` : `jsonb_build_object('key', ${key})`);
+
+  const body = `DECLARE
+  changed jsonb := '[]'::jsonb;
+  before_values jsonb := '{}'::jsonb;
+  after_values jsonb := '{}'::jsonb;
+  record_change jsonb;
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    changed := ${allFields};
+    record_change := ${record(keySql(p, "NEW"), `, 'after', ${values("NEW")}`)};
+  ELSIF TG_OP = 'DELETE' THEN
+    changed := ${allFields};
+    record_change := ${record(keySql(p, "OLD"), `, 'before', ${values("OLD")}`)};
+  ELSE
+    IF to_jsonb(OLD) IS NOT DISTINCT FROM to_jsonb(NEW) THEN
+      RETURN NULL;
+    END IF;
+${changedChecks}
+    record_change := ${record(keySql(p, "NEW"), `, 'before', before_values, 'after', after_values`)};
+  END IF;
+  INSERT INTO ${quoteIdent("postgresql", AUDIT_LOG_TABLE)} ("tableName", "operation", "captureMode", "affectedCount", "payload")
+  VALUES (${literal(p.table.table)}, TG_OP, ${literal(mode)}, 1, jsonb_build_object('version', 1, 'fields', changed${keepRecords ? ", 'records', jsonb_build_array(record_change)" : ""}));
+  RETURN NULL;
+END;`;
+
+  const create = [
+    `CREATE OR REPLACE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $acaraje_audit$\n${body}\n$acaraje_audit$`,
+    ...AUDIT_OPERATIONS.filter((operation) => p.capture.operations.includes(operation)).map(
+      (operation) =>
+        `CREATE TRIGGER ${quoteIdent("postgresql", objectName(p.table.table, SUFFIX[operation]))} AFTER ${operation} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
+    ),
+  ];
+  const drop = [
+    ...AUDIT_OPERATIONS.map((operation) => `DROP TRIGGER IF EXISTS ${quoteIdent("postgresql", objectName(p.table.table, SUFFIX[operation]))} ON ${table}`),
+    `DROP FUNCTION IF EXISTS ${fn}()`,
+  ];
+  return { create, drop };
+}
+
+// ---------------------------------------------------------------------------------------------
+// MySQL: one trigger per enabled operation, each a BEGIN ... END block (one statement: run it as
+// is through a driver; a mysql client script needs a DELIMITER around it).
+
+function mysql(p: Plan): AuditTriggerSql {
+  const table = quoteIdent("mysql", p.table.table);
+  const { mode, summaryKeys } = p.capture;
+  const keepRecords = mode === "Detailed" || summaryKeys;
+  const path = (name: string) => literal(`$."${name.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`);
+  const values = (row: "NEW" | "OLD") =>
+    p.monitored.length ? `JSON_OBJECT(${p.monitored.map((column) => `${literal(column.name)}, ${valueSql(p, row, column)}`).join(", ")})` : "JSON_OBJECT()";
+  const allFields = p.monitored.length ? `JSON_ARRAY(${p.monitored.map((column) => literal(column.name)).join(", ")})` : "JSON_ARRAY()";
+  const record = (key: string, sides: string) => (mode === "Detailed" ? `JSON_OBJECT('key', ${key}${sides})` : `JSON_OBJECT('key', ${key})`);
+  const insert = (operation: AuditOperation, fields: string, recordSql: string) =>
+    `INSERT INTO ${quoteIdent("mysql", AUDIT_LOG_TABLE)} (\`tableName\`, \`operation\`, \`captureMode\`, \`affectedCount\`, \`payload\`)
+    VALUES (${literal(p.table.table)}, '${operation}', ${literal(mode)}, 1, JSON_OBJECT('version', 1, 'fields', ${fields}${keepRecords ? `, 'records', JSON_ARRAY(${recordSql})` : ""}));`;
+
+  const bodies: Record<AuditOperation, string> = {
+    INSERT: `BEGIN
+  ${insert("INSERT", allFields, record(keySql(p, "NEW"), `, 'after', ${values("NEW")}`))}
+END`,
+    DELETE: `BEGIN
+  ${insert("DELETE", allFields, record(keySql(p, "OLD"), `, 'before', ${values("OLD")}`))}
+END`,
+    UPDATE: `BEGIN
+  DECLARE changed JSON DEFAULT JSON_ARRAY();
+  DECLARE before_values JSON DEFAULT JSON_OBJECT();
+  DECLARE after_values JSON DEFAULT JSON_OBJECT();
+  IF ${p.table.columns.map((column) => differs(p, column.name)).join(" OR ")} THEN
+${p.monitored
+  .map(
+    (column) => `    IF ${differs(p, column.name)} THEN
+      SET changed = JSON_ARRAY_APPEND(changed, '$', ${literal(column.name)});
+      SET before_values = JSON_SET(before_values, ${path(column.name)}, ${valueSql(p, "OLD", column)});
+      SET after_values = JSON_SET(after_values, ${path(column.name)}, ${valueSql(p, "NEW", column)});
+    END IF;`,
+  )
+  .join("\n")}
+    ${insert("UPDATE", "changed", record(keySql(p, "NEW"), ", 'before', before_values, 'after', after_values"))}
+  END IF;
+END`,
+  };
+
+  const create = AUDIT_OPERATIONS.filter((operation) => p.capture.operations.includes(operation)).map(
+    (operation) =>
+      `CREATE TRIGGER ${quoteIdent("mysql", objectName(p.table.table, SUFFIX[operation]))} AFTER ${operation} ON ${table} FOR EACH ROW\n${bodies[operation]}`,
+  );
+  const drop = AUDIT_OPERATIONS.map((operation) => `DROP TRIGGER IF EXISTS ${quoteIdent("mysql", objectName(p.table.table, SUFFIX[operation]))}`);
+  return { create, drop };
+}
+
+// ---------------------------------------------------------------------------------------------
+// SQLite: one trigger per enabled operation. Trigger bodies have no variables, so the payload is
+// built in one INSERT, with the changed columns gathered by subqueries.
+
+function sqlite(p: Plan): AuditTriggerSql {
+  const table = quoteIdent("sqlite", p.table.table);
+  const { mode, summaryKeys } = p.capture;
+  const keepRecords = mode === "Detailed" || summaryKeys;
+  const values = (row: "NEW" | "OLD") =>
+    p.monitored.length ? `json_object(${p.monitored.map((column) => `${literal(column.name)}, ${valueSql(p, row, column)}`).join(", ")})` : "json_object()";
+  const allFields = `json_array(${p.monitored.map((column) => literal(column.name)).join(", ")})`;
+  // The changed monitored columns, in table order: as a list of names, or one side's values.
+  const changedRows = (select: (column: AuditColumn) => string) =>
+    p.monitored.map((column, index) => `SELECT ${select(column)}, ${index} AS position WHERE ${differs(p, column.name)}`).join(" UNION ALL ");
+  const changedFields = p.monitored.length
+    ? `(SELECT json_group_array(name) FROM (${changedRows((column) => `${literal(column.name)} AS name`)} ORDER BY position))`
+    : "json_array()";
+  const changedValues = (row: "NEW" | "OLD") =>
+    p.monitored.length
+      ? `json((SELECT json_group_object(name, value) FROM (${changedRows((column) => `${literal(column.name)} AS name, ${valueSql(p, row, column)} AS value`)} ORDER BY position)))`
+      : "json_object()";
+  const record = (key: string, sides: string) => (mode === "Detailed" ? `json_object('key', ${key}${sides})` : `json_object('key', ${key})`);
+  const insert = (operation: AuditOperation, fields: string, recordSql: string) =>
+    `INSERT INTO ${quoteIdent("sqlite", AUDIT_LOG_TABLE)} ("tableName", "operation", "captureMode", "affectedCount", "payload")
+  VALUES (${literal(p.table.table)}, '${operation}', ${literal(mode)}, 1, json_object('version', 1, 'fields', json(${fields})${keepRecords ? `, 'records', json_array(${recordSql})` : ""}));`;
+
+  const bodies: Record<AuditOperation, { when?: string; body: string }> = {
+    INSERT: { body: insert("INSERT", allFields, record(keySql(p, "NEW"), `, 'after', ${values("NEW")}`)) },
+    DELETE: { body: insert("DELETE", allFields, record(keySql(p, "OLD"), `, 'before', ${values("OLD")}`)) },
+    UPDATE: {
+      when: p.table.columns.map((column) => differs(p, column.name)).join(" OR "),
+      body: insert("UPDATE", changedFields, record(keySql(p, "NEW"), `, 'before', ${changedValues("OLD")}, 'after', ${changedValues("NEW")}`)),
+    },
+  };
+
+  const create = AUDIT_OPERATIONS.filter((operation) => p.capture.operations.includes(operation)).map((operation) => {
+    const { when, body } = bodies[operation];
+    return `CREATE TRIGGER ${quoteIdent("sqlite", objectName(p.table.table, SUFFIX[operation]))} AFTER ${operation} ON ${table} FOR EACH ROW${
+      when ? ` WHEN ${when}` : ""
+    }\nBEGIN\n  ${body}\nEND`;
+  });
+  const drop = AUDIT_OPERATIONS.map((operation) => `DROP TRIGGER IF EXISTS ${quoteIdent("sqlite", objectName(p.table.table, SUFFIX[operation]))}`);
+  return { create, drop };
+}
+
+/** The SQL that installs (and removes) a table's capture triggers in the given database. */
+export function auditTriggerSql(dialect: AuditDialect, table: AuditTable, capture: AuditCapture): AuditTriggerSql {
+  const p = plan(dialect, table, capture);
+  return dialect === "postgresql" ? postgresql(p) : dialect === "mysql" ? mysql(p) : sqlite(p);
+}

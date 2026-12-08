@@ -16,6 +16,7 @@ import { auditLogPrismaModel, auditLogSql } from "../../src/shared/audit-log";
 import { cleanupProjects, generatedProject } from "../helpers/generated-project";
 import { loadGeneratedModule } from "../helpers/generated-module";
 import { REPRESENTATIVE_EVENTS } from "../helpers/audit-fixtures";
+import { CAPTURE_SCENARIOS } from "../helpers/audit-capture";
 import { DIALECTS, Dialect, TestDatabase, freshDatabase, openSqlite, stopDatabases, tableColumns, tempDir } from "./databases";
 
 const ENABLED = process.env.npm_lifecycle_event === "test:audit-db" || process.env.ACARAJE_AUDIT_DB === "1";
@@ -123,5 +124,18 @@ suite("README Prisma models through prisma db push", () => {
     } finally {
       await database.close();
     }
+  });
+});
+
+suite("capture triggers on real databases", () => {
+  describe.each(DIALECTS)("%s", (dialect) => {
+    test.each(CAPTURE_SCENARIOS)("%s", async (_, run) => {
+      const database = await freshDatabase(dialect);
+      try {
+        await run(database, contractModule());
+      } finally {
+        await database.close();
+      }
+    });
   });
 });
