@@ -12,6 +12,10 @@ import writePrismaFilters from '../../templates/lib/crud/prisma-filters'
 import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
 import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
+import writeDuplication from '../../templates/lib/crud/duplication'
+import writeDuplicateRecords from '../../templates/lib/crud/duplicate-records'
+import writePrismaDuplication from '../../templates/lib/crud/prisma-duplication'
+import writeKyselyDuplication from '../../templates/lib/crud/kysely-duplication'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
 import writeExportRequest from '../../templates/lib/export/request'
@@ -89,6 +93,9 @@ export function generateCRUD(
   // Derived from lib/parsed-schema.ts, which generate-seeder writes alongside on init and update.
   fs.writeFileSync(path.join(libCrudDir, "filter-schema.ts"), writeFilterSchema().toString())
   fs.writeFileSync(path.join(libCrudDir, "build-form-schema.ts"), writeBuildFormSchema().toString())
+  // Record duplication policy, shared by the duplicate handlers and the table's duplicate controls.
+  fs.writeFileSync(path.join(libCrudDir, "duplication.ts"), writeDuplication().toString())
+  fs.writeFileSync(path.join(libCrudDir, "duplicate-records.ts"), writeDuplicateRecords().toString())
   // Data export: which columns each model exports, derived from lib/parsed-schema.ts like the
   // filter schema, so `acaraje update schema` keeps them in step with the schema.
   const libExportDir = path.join(libDir, "export")
@@ -112,12 +119,14 @@ export function generateCRUD(
   // lib/model-store.ts wraps that same client for the Stats and Seeder code (written by
   // generate-rest-of-api and generate-seeder), which imports only "@/lib/model-store" and so
   // never needs to know which client the project uses.
+  // Converts ids to each model's id type: used by the Prisma REST routes, and by duplication
+  // (lib/crud/duplicate-records.ts), which both ORMs share.
+  fs.writeFileSync(path.join(libCrudDir, "record-ids.ts"), writeRecordIds().toString())
   if (orm === "prisma") {
     generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
+    fs.writeFileSync(path.join(libCrudDir, "prisma-duplication.ts"), writePrismaDuplication().toString())
     fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
-    // The REST routes convert ids to each model's id type through it.
-    fs.writeFileSync(path.join(libCrudDir, "record-ids.ts"), writeRecordIds().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
     // sql-parser.ts only ever sets datasource.provider to one of postgresql/mysql/sqlite
@@ -125,6 +134,7 @@ export function generateCRUD(
     const dbProvider = schema.datasource!.provider as "postgresql" | "mysql" | "sqlite"
     generateDatabaseClient("pure-sql", dbProvider, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
+    fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
@@ -257,6 +267,8 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
     ${P_id.writeUpdateFoo(prisma, idKind, currModel.name)}
 
     ${P_id.writeDeleteFoo(prisma, idKind)}
+
+    ${P_id.writeDuplicateFoo(currModel.name, modelVar)}
   `
 
   const optionsCode = code`
@@ -293,6 +305,8 @@ function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
     ${S_id.writeUpdateFoo(db, table)}
 
     ${S_id.writeDeleteFoo(db, table)}
+
+    ${S_id.writeDuplicateFoo(db, table, sqlDialect(schema))}
   `
 
   const optionsCode = code`

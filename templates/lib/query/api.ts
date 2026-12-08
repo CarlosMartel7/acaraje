@@ -10,6 +10,17 @@ export async function apiGet<T>(url: string): Promise<T> {
   return data as T;
 }
 
+/** A failed /api/* call: the route's { error } message, plus the HTTP status it answered with. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 export async function apiMutate<T>(
   url: string,
   options: { method: "POST" | "PUT" | "DELETE"; body?: unknown },
@@ -21,7 +32,7 @@ export async function apiMutate<T>(
     credentials: "include",
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data?.error ?? res.statusText);
+  if (!res.ok) throw new ApiError(data?.error ?? res.statusText, res.status);
   return data as T;
 }
 `;

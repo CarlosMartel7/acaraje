@@ -4,6 +4,8 @@ import { RecordIdKind } from "../../../../lib/crud/record-ids";
 const NextRequest = imp("NextRequest@next/server");
 const NextResponse = imp("NextResponse@next/server");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
+const duplicatePrismaRecord = imp("duplicatePrismaRecord@@/lib/crud/prisma-duplication");
+const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 const parseRecordId = imp("parseRecordId@@/lib/crud/record-ids");
 const Prisma = imp("Prisma@@prisma/client");
 
@@ -76,6 +78,39 @@ export async function DELETE(
     return ${NextResponse}.json({ success: true });
   } catch (err: any) {
     return ${NextResponse}.json({ error: err.message }, { status: 500 });
+  }
+}
+  `
+
+  return body
+}
+
+// POST /api/crud/<Model>/<id> duplicates the record: one batch of copies, created atomically.
+export const writeDuplicateFoo = (model: string, delegate: string) => {
+
+  const body = code`
+export async function POST(
+  req: ${NextRequest},
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+
+  try {
+    const request = await req.json().catch(() => null);
+    const outcome = await ${duplicatePrismaRecord}(prisma, {
+      model: ${JSON.stringify(model)},
+      delegate: ${JSON.stringify(delegate)},
+      sourceId: id,
+      request,
+    });
+    return ${NextResponse}.json(outcome, { status: 201 });
+  } catch (err: any) {
+    if (err instanceof ${DuplicationError}) {
+      return ${NextResponse}.json({ error: err.message, issues: err.issues }, { status: err.status });
+    }
+    // Unexpected: the driver's message can carry hosts, credentials or row values, so it stays in the server log.
+    console.error("Failed to duplicate record", err);
+    return ${NextResponse}.json({ error: "Failed to duplicate record" }, { status: 500 });
   }
 }
   `

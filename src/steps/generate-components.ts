@@ -21,6 +21,7 @@ import writeCrudListApiCalls from '../../templates/components/routes/crud/[model
 import writeCrudListContent from '../../templates/components/routes/crud/[model]/index'
 import writeDeleteModal from '../../templates/components/routes/crud/[model]/delete-modal'
 import writeDeleteOutcome from '../../templates/components/routes/crud/[model]/delete-outcome'
+import writeDuplicateModal from '../../templates/components/routes/crud/[model]/duplicate-modal'
 import writeExportDialog from '../../templates/components/routes/crud/[model]/export-dialog'
 import writeImportDialog from '../../templates/components/routes/crud/[model]/import-dialog'
 import writeFilterBar from '../../templates/components/routes/crud/[model]/filter-bar'
@@ -73,6 +74,7 @@ import writeSkeletonComponent from '../../templates/components/ui/skeleton'
 import writeTableComponent from '../../templates/components/ui/table'
 import writeTabsComponent from '../../templates/components/ui/tabs'
 import writeToastComponent from '../../templates/components/ui/toast'
+import writeTooltipComponent from '../../templates/components/ui/tooltip'
 
 // Relative output path (under components/) -> the write function producing that file's content.
 // Mirrors templates/components/ 1:1, dropping the "templates/" prefix.
@@ -89,6 +91,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/index.tsx': writeCrudListContent,
   'routes/crud/[model]/delete-modal.tsx': writeDeleteModal,
   'routes/crud/[model]/delete-outcome.ts': writeDeleteOutcome,
+  'routes/crud/[model]/duplicate-modal.tsx': writeDuplicateModal,
   'routes/crud/[model]/export-dialog.tsx': writeExportDialog,
   'routes/crud/[model]/import-dialog.tsx': writeImportDialog,
   'routes/crud/[model]/filter-bar.tsx': writeFilterBar,
@@ -141,6 +144,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'ui/table.tsx': writeTableComponent,
   'ui/tabs.tsx': writeTabsComponent,
   'ui/toast.tsx': writeToastComponent,
+  'ui/tooltip.tsx': writeTooltipComponent,
 }
 
 // Same output path and export name (QueryProvider) in both flavors, so app/layout.tsx is shared.

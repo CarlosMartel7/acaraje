@@ -10,6 +10,8 @@ const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
 const buildKyselyWhere = imp("buildKyselyWhere@@/lib/crud/kysely-filters");
 const applyKyselyOrder = imp("applyKyselyOrder@@/lib/crud/kysely-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
+const duplicateKyselyRecord = imp("duplicateKyselyRecord@@/lib/crud/kysely-duplication");
+const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -139,6 +141,22 @@ export const handlers: ${CrudHandlers} = {
       return { success: true, deleted: Number(result.numDeletedRows ?? 0) };
     } catch (err) {
       ${internalError}(err, "Failed to delete records");
+    }
+  },
+
+  async duplicate(id, request) {
+    try {
+      return await ${duplicateKyselyRecord}(${db}, {
+        model: ${tableName},
+        sourceId: id,
+        request,
+        dialect: ${JSON.stringify(dialect)},
+      });
+    } catch (err) {
+      if (err instanceof ${DuplicationError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });
+      // Unexpected: the driver's message can carry hosts, credentials or row values, so it stays in the server log.
+      console.error("Failed to duplicate record", err);
+      throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "Failed to duplicate record" });
     }
   },
 

@@ -6,8 +6,10 @@ const useQuery = imp("useQuery@@tanstack/react-query")
 const useQueryClient = imp("useQueryClient@@tanstack/react-query")
 const apiGet = imp("apiGet@@/lib/query/api")
 const apiMutate = imp("apiMutate@@/lib/query/api")
+const ApiError = imp("ApiError@@/lib/query/api")
 const queryKeys = imp("queryKeys@@/lib/query/keys")
 const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters")
+const DuplicateOutcome = imp("t:DuplicateOutcome@@/lib/crud/duplicate-records")
 const CRUD_DELETE_ALL_SENTINEL = imp("CRUD_DELETE_ALL_SENTINEL@@/components/routes/crud/[model]/delete-modal")
 
 export const writeUseCrudHook = () => code`
@@ -102,6 +104,34 @@ export function useCrudUpdate(model: string, id: string) {
     onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ${queryKeys}.crud.all(model) });
       queryClient.setQueryData(${queryKeys}.crud.detail(model, id), updated);
+    },
+  });
+}
+
+/** One duplication: see lib/crud/duplicate-records.ts. */
+export interface CrudDuplicateInput {
+  id: string;
+  copies: number;
+  sourceVersion: string;
+  values?: Record<string, unknown>;
+}
+
+export function useCrudDuplicate(model: string) {
+  const queryClient = ${useQueryClient}();
+  return ${useMutation}({
+    mutationFn: async ({ id, ...request }: CrudDuplicateInput) => {
+      try {
+        return await ${apiMutate}<${DuplicateOutcome}>(\`/api/crud/\${model}/\${encodeURIComponent(id)}\`, { method: "POST", body: request });
+      } catch (err) {
+        // A protected [id] route written before duplication existed has no POST handler.
+        if (err instanceof ${ApiError} && err.status === 405) {
+          throw new Error(\`Duplication isn't available for \${model}: its protected [id] route predates duplication\`);
+        }
+        throw err;
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ${queryKeys}.crud.all(model) });
     },
   });
 }

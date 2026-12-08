@@ -472,6 +472,44 @@ npm run dev
 Visit `http://localhost:3000/login` and log in with the username/password you chose (with Better
 Auth, the first administrator's email or username and password).
 
+## Record duplication
+
+A record can be duplicated into a batch of 1 to 100 copies, through `POST /api/crud/<Model>/<id>`
+(REST) or the `crud.duplicate` procedure (tRPC). The copies either start from the source's values
+or, with Edit before, from one set of values applied to every copy. A batch is created in one
+transaction, so it's all or nothing, and the source record is never changed.
+
+What a copy carries over:
+
+- Ordinary values and references to other records are copied. That includes file URLs and storage
+  keys, which stay shared: record changes never delete stored files. References are checked
+  before anything is written.
+- Primary keys, generated values (timestamps, `uuid()`/`cuid()`, sequences), audit fields
+  (`createdBy`, `deletedAt`, ...), credentials (passwords, hashes, tokens, secrets) and
+  individually unique values are left to the normal create flow, which generates them per copy.
+- Collections, many-to-many links and exclusive one-to-one links stay with the source.
+- A copy can't repeat the source on every column of a multi-column unique constraint, and more
+  than one copy can't share a value entered for a unique column.
+
+If the source record changed since the duplication started, it stops and asks to start again
+from the updated row.
+
+In the panel, each row's actions include Duplicate. It turns the row's actions into an inline
+confirmation: `Duplicate?`, a Copies input, ✓ to create the copies from the source's values, ×
+to cancel, and Edit before. ✓ is disabled while the copies couldn't be created as they are (a
+required unique value, a multi-column unique constraint, or more than one copy); hovering it lists
+the reasons. Edit before opens the create form, prefilled with what a copy would carry over, and
+highlights what has to change; its values apply to every copy. After the batch is created, the
+list refreshes with its filters and sorting unchanged. The controls stay disabled while the batch
+is being created, so one confirmation sends one request.
+
+Duplication needs nothing added to your schema. It doesn't protect against retries, though: if the
+response is lost and you duplicate again, a second batch is created. Check the list before trying
+again.
+
+A route protected in `acaraje-design.json` keeps its code, so a model whose `[id]` route (REST) or
+handlers (tRPC) are protected doesn't get duplication until you adopt the regenerated code.
+
 ## Dashboard Technologies
 
 The generated admin panel is a standalone app — none of this is a dependency of the CLI itself:
