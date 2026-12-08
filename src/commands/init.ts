@@ -14,6 +14,10 @@ import { generateComponents } from "../steps/generate-components";
 import { generateFrontEnd } from "../steps/generate-front-end";
 import { generateQuery } from "../steps/generate-query";
 import { generateConfigFiles } from "../steps/generate-config-files";
+import { generateSchemaMetadata } from "../steps/generate-metadata";
+import { inspectCatalog } from "../metadata/inspect";
+import { publishMetadataSet, readMetadataSet } from "../metadata/metadata-files";
+import { synchronizeMetadata } from "../metadata/sync";
 import {
   SQL_DB_TYPES,
   isBlank,
@@ -342,6 +346,7 @@ const C = async (opts: InitOptions = {}) => {
       generatePrismaClient()
       pushPrismaDb()
     }
+    syncSchemaMetadata(schema, schema, orm);
 
     p.outro(
       "Acaraje Admin is ready to be used. Read the documentation to see next steps: link"
@@ -366,6 +371,7 @@ const C = async (opts: InitOptions = {}) => {
     recordDesign(design, api);
     installNodeModules();
     if (orm === "prisma") generatePrismaClientFor(resolvedSchemaPath);
+    syncSchemaMetadata(panel.schema, schema, orm);
   } catch (error) {
     // The administrator already exists in the database: say so, so a re-run isn't a surprise.
     p.cancel(panelGenerationFailedMessage(error instanceof Error ? error.message : String(error), admin));
@@ -396,6 +402,30 @@ function generatePanel({ name, schema, orm, api, storage, betterAuth }: PanelOpt
   generateComponents(name, api, process.cwd(), betterAuth && betterAuthLoginField(betterAuth.resolved.config.signIn.identifiers))
   generateFrontEnd(name)
   generateQuery(api)
+  generateSchemaMetadata(schema, orm)
+}
+
+// Once the project can reach its database (dependencies installed, Prisma schema pushed), reads the
+// catalog and publishes the verified metadata set. Without catalog access the panel keeps the
+// declarations as unverified and routines unavailable; update-schema verifies them later.
+function syncSchemaMetadata(schema: PrismaSchema.ParsedSchema, fullSchema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-sql"): void {
+  const sync = synchronizeMetadata(
+    { orm, schema, fullSchema },
+    { inspect: (dialect) => inspectCatalog(dialect), previous: readMetadataSet() },
+  );
+  if (!sync.ok) {
+    p.log.warn(sync.message);
+    return;
+  }
+  const published = publishMetadataSet(schema, sync.set);
+  if (!published.ok) p.log.warn(`The schema metadata couldn't be updated: ${published.message}.`);
+  else if (sync.verified) p.log.info("Schema metadata verified against the database catalog.");
+  else {
+    p.log.warn(
+      `${sync.warning}\nModels and Relations show the schema's declarations as unverified, and Functions & Procedures stay unavailable ` +
+        "until `npx acaraje update-schema` reads the catalog.",
+    );
+  }
 }
 
 // Both installation modes record the effective design; acaraje.config.json stays for

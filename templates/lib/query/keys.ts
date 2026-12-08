@@ -5,6 +5,10 @@ export const writeQueryKeys = () => code`
 export const queryKeys = {
   schemas: ["schemas"] as const,
   relations: ["relations"] as const,
+  routines: {
+    list: ["routines", "list"] as const,
+    detail: (id: string) => ["routines", "detail", id] as const,
+  },
   stats: ["stats"] as const,
   crud: {
     list: (model: string, params: Record<string, unknown>) => ["crud", model, "list", params] as const,

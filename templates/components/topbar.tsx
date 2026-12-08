@@ -19,6 +19,7 @@ const SECTION_LABELS: Record<string, string> = {
   dashboard: "Overview",
   schemas: "Models",
   relations: "Relations",
+  routines: "Functions & Procedures",
   crud: "CRUD",
   seeder: "Seeder",
   drive: "Drive",

@@ -6,6 +6,7 @@ const useState = imp("useState@react")
 const LayoutDashboard = imp("LayoutDashboard@lucide-react")
 const Table2 = imp("Table2@lucide-react")
 const GitBranch = imp("GitBranch@lucide-react")
+const Braces = imp("Braces@lucide-react")
 const Wrench = imp("Wrench@lucide-react")
 const Sprout = imp("Sprout@lucide-react")
 const Cloud = imp("Cloud@lucide-react")
@@ -156,6 +157,7 @@ export function Sidebar() {
           <NavLink href={${acarajePath}("/dashboard")} label="Overview" icon={${LayoutDashboard}} pathname={pathname} />
           <NavLink href={${acarajePath}("/schemas")} label="Models" icon={${Table2}} count={schemaData?.models?.length} pathname={pathname} />
           <NavLink href={${acarajePath}("/relations")} label="Relations" icon={${GitBranch}} count={relationsData?.relations?.length} pathname={pathname} />
+          <NavLink href={${acarajePath}("/routines")} label="Functions & Procedures" icon={${Braces}} pathname={pathname} />
         </div>
 
         <p className="mx-3 mb-2 mt-[18px] text-[10px] font-semibold tracking-[0.14em] text-muted-foreground">DATA</p>

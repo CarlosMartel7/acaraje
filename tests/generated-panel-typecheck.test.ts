@@ -5,6 +5,9 @@ import { ApiLayer } from "../src/shared/api-layer";
 import { cleanupProjects, generatedProject, sampleSchema, writeSchema } from "./helpers/generated-project";
 import { runCommand } from "./helpers/run-command";
 import { typeCheckPanel } from "./helpers/type-check";
+import { generateRestOfApi } from "../src/steps/generate-rest-of-api";
+import { generateSchemaMetadata } from "../src/steps/generate-metadata";
+import { readGeneratedSchema } from "../src/update/generated-state";
 
 // The build check for generated panels (PR #14 audit, finding 8): the schema-dependent code must
 // type-check both as `acaraje init` writes it and after `acaraje update-schema` has applied a
@@ -64,6 +67,11 @@ describe.each([
   ["pure-sql", "trpc"],
 ] as [Orm, ApiLayer][])("generated panel (%s + %s)", (orm, api) => {
   const dir = generatedProject({ orm, api });
+  // The Schemas and Relations endpoints and the metadata files, as init writes them.
+  generateRestOfApi(api, dir);
+  const generated = readGeneratedSchema(dir);
+  if (!generated.ok) throw new Error(generated.message);
+  generateSchemaMetadata(generated.schema, orm, dir);
 
   test("type-checks as freshly generated", () => {
     expect(typeCheckPanel(dir)).toBe("");

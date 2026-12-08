@@ -16,7 +16,8 @@
     "test": "jest",
     "test:build": "jest --runInBand tests/production-build",
     "test:better-auth": "jest --runInBand tests/better-auth-e2e",
-    "test:blob": "jest --runInBand tests/vercel-blob-e2e"
+    "test:blob": "jest --runInBand tests/vercel-blob-e2e",
+    "test:postgres": "jest --runInBand tests/postgres-catalog"
   },
   "keywords": [],
   "author": "",

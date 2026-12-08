@@ -664,6 +664,8 @@ describe("design-driven installation that cannot proceed", () => {
           "scripts/acaraje-auth.ts check",
           "scripts/acaraje-auth.ts create-admin",
           "generate --schema prisma/schema.prisma",
+          // Read-only: the catalog read that verifies the schema metadata.
+          "scripts/acaraje-catalog.ts inspect",
         ]);
         const { outro } = require("@clack/prompts") as { outro: jest.Mock };
         expect(outro).toHaveBeenCalledWith(expect.stringContaining("sign in at /login as root@example.com"));

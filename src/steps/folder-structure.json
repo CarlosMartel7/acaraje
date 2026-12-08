@@ -36,6 +36,9 @@
             "name": "relations"
           },
           {
+            "name": "routines"
+          },
+          {
             "name": "schemas"
           },
           {
@@ -103,6 +106,14 @@
             "name": "relations"
           },
           {
+            "name": "routines",
+            "subfolders": [
+              {
+                "name": "[id]"
+              }
+            ]
+          },
+          {
             "name": "schemas"
           },
           {
@@ -167,6 +178,9 @@
           },
           {
             "name": "relations"
+          },
+          {
+            "name": "routines"
           },
           {
             "name": "schemas"

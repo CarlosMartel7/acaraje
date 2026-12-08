@@ -2,6 +2,7 @@ import { code, imp } from "ts-poet";
 
 const NextResponse = imp("NextResponse@next/server")
 const parsedSchema = imp("parsedSchema@@/lib/parsed-schema")
+const schemaMetadata = imp("schemaMetadata@@/lib/parsed-schema")
 
 const writeSchemasRoute = () => {
 
@@ -14,6 +15,7 @@ export async function GET() {
       relations: ${parsedSchema}.relations,
       datasource: ${parsedSchema}.datasource,
       generator: ${parsedSchema}.generator,
+      metadata: ${schemaMetadata},
     });
   } catch (err) {
     return ${NextResponse}.json(
