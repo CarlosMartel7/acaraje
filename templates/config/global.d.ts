@@ -340,6 +340,49 @@ declare namespace SchemaMetadata {
     /** Declarations kept as written because they could not be interpreted. */
     unparsed: string[];
   }
+
+  /** A database dialect whose catalog the CLI can read. */
+  type Dialect = "postgresql" | "mysql" | "sqlite";
+
+  /** Catalog details that may be missing: the dialect can't report them, or the database user can't read them. */
+  type CatalogSection = "checks" | "generated" | "routines" | "routine-definitions";
+
+  interface Unavailable {
+    section: CatalogSection;
+    /** unsupported: the dialect has no such detail; inaccessible: reading it failed (often privileges). */
+    kind: "unsupported" | "inaccessible";
+    reason: string;
+  }
+
+  interface Parameter {
+    name: string | null;
+    type: string;
+    mode: "IN" | "OUT" | "INOUT" | "VARIADIC" | "TABLE";
+  }
+
+  /** A stored function or procedure, identified by schema and signature (overloads differ by signature). */
+  interface Routine {
+    id: string;
+    schema: string | null;
+    name: string;
+    kind: "function" | "procedure" | "aggregate" | "window";
+    /** name(argument types), e.g. "double_amount(numeric)". */
+    signature: string;
+    parameters: Parameter[];
+    returns: string | null;
+    language: string | null;
+    /** The stored definition; null when the catalog doesn't expose it to this user. */
+    definition: string | null;
+  }
+
+  /** The installed schema as one catalog read saw it. */
+  interface Catalog {
+    dialect: Dialect;
+    tables: Table[];
+    /** null when routines couldn't be read (see unavailable). */
+    routines: Routine[] | null;
+    unavailable: Unavailable[];
+  }
 }
 
 /** PrismaSchema — \`lib/schema-parser\` (raw Prisma file AST) */
