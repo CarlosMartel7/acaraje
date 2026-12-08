@@ -67,6 +67,13 @@ function qualifiedName(tokens: Token[], i: number): { schema: string | null; nam
   return { schema: null, name: first, next: i + 1 };
 }
 
+// The name the database gives the identifier at tokens[i]: PostgreSQL folds an unquoted one to
+// lowercase (CREATE TABLE Customer creates customer) and keeps a quoted one exactly.
+function databaseIdentifier(token: Token, dialect: SqlDatabaseType): string {
+  const name = identifierName(token)!;
+  return dialect === "PostgreSql" && token.kind === "word" ? name.toLowerCase() : name;
+}
+
 // ON DELETE / ON UPDATE actions, MATCH and DEFERRABLE clauses after REFERENCES ... starting at i.
 function referentialActions(tokens: Token[], i: number) {
   let onDelete: SchemaMetadata.ReferentialAction | null = null;
@@ -396,7 +403,9 @@ function applyColumn(table: Table, text: string, dialect: SqlDatabaseType): void
   if (!understood) table.unparsed.push(text);
 }
 
-function createTable(tokens: Token[], dialect: SqlDatabaseType): Table | null {
+// The declared table, keyed by its name as written (how the schema parser names its model and how
+// ALTER TABLE and CREATE INDEX refer to it here), named as the database names it.
+function createTable(tokens: Token[], dialect: SqlDatabaseType): { key: string; table: Table } | null {
   let i = 1;
   while (i < tokens.length && !isWord(tokens[i], "TABLE")) i++;
   i++;
@@ -405,7 +414,11 @@ function createTable(tokens: Token[], dialect: SqlDatabaseType): Table | null {
   const body = name && tokens[name.next];
   if (!name || body?.kind !== "group") return null;
 
-  const table = emptyTable(name.schema, name.name);
+  const qualified = name.schema !== null;
+  const table = emptyTable(
+    qualified ? databaseIdentifier(tokens[i], dialect) : null,
+    databaseIdentifier(tokens[qualified ? i + 2 : i], dialect),
+  );
   const elements = splitTopLevel(body.inner, ",");
   // Columns first, so table-level keys can mark their columns.
   const constraints: string[] = [];
@@ -416,7 +429,7 @@ function createTable(tokens: Token[], dialect: SqlDatabaseType): Table | null {
   for (const constraint of constraints) {
     if (!applyTableConstraint(table, constraint, dialect)) table.unparsed.push(constraint);
   }
-  return table;
+  return { key: name.name, table };
 }
 
 // CREATE [UNIQUE] [FULLTEXT|SPATIAL] INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] [USING m]
@@ -513,8 +526,8 @@ export function declareSqlTables(rawContent: string, dialect: SqlDatabaseType): 
     const tableAt = headWords.indexOf("TABLE");
     const indexAt = headWords.indexOf("INDEX");
     if (tableAt !== -1 && (indexAt === -1 || tableAt < indexAt)) {
-      const table = createTable(tokens, dialect);
-      if (table) tables.set(table.name, table);
+      const created = createTable(tokens, dialect);
+      if (created) tables.set(created.key, created.table);
     } else if (indexAt !== -1) {
       // An index whose table can't be identified has no table to be shown on.
       const parsed = createIndex(statement, tokens);
