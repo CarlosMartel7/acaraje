@@ -824,6 +824,11 @@ outside the panel, so its changes appear as external.
 
 ### Reading the log
 
+**Audit Logs** in the sidebar lists the events newest first. Filter them, then open one to see who
+made it, what was captured and, for events that store records, each record's values a page at a
+time (a captured `null` is shown apart from a field that wasn't captured). Unknown actors and
+sources are shown as unknown. The page only reads: retention and cleanup stay with you.
+
 The panel reads the log through read-only endpoints behind the panel session: `GET /api/audit`
 and `GET /api/audit/<id>` in a REST panel, `audit.list` and `audit.event` in a tRPC one. The list
 is newest first (the event id breaks ties) and paged with the `cursor` it returns. It can be

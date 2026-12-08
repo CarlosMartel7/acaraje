@@ -126,6 +126,11 @@ export const auditListInput = ${z}.object({
   limit: ${z}.coerce.number().int().min(1).max(100).default(50),
 });
 export type AuditListInput = ${z}.infer<typeof auditListInput>;
+/** The list's filters, as the viewer sends them (every one optional). */
+export type AuditFilters = Omit<${z}.input<typeof auditListInput>, "cursor" | "limit">;
+
+/** How many records an event's detail shows per page. */
+export const AUDIT_RECORDS_PAGE = 25;
 
 /** An event of the list: its metadata and the names of the fields it changed. */
 export interface AuditListItem extends ${AuditEventMetadata} {
@@ -185,7 +190,7 @@ export async function listAuditEvents(query: AuditQuery, input: AuditListInput):
 export const auditEventInput = ${z}.object({
   id: ${z}.coerce.number().int().positive(),
   offset: ${z}.coerce.number().int().min(0).default(0),
-  limit: ${z}.coerce.number().int().min(1).max(100).default(25),
+  limit: ${z}.coerce.number().int().min(1).max(100).default(AUDIT_RECORDS_PAGE),
 });
 export type AuditEventInput = ${z}.infer<typeof auditEventInput>;
 
