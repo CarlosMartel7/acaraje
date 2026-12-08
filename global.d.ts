@@ -374,6 +374,11 @@ declare namespace SchemaMetadata {
     /** null when routines couldn't be read (see unavailable). */
     routines: Routine[] | null;
     unavailable: Unavailable[];
+    /**
+     * PostgreSQL only: the panel connection's effective search path, in order. An unqualified table
+     * name is the table in the first of these schemas that has one; tables elsewhere aren't the panel's.
+     */
+    searchPath?: string[];
   }
 
   /**

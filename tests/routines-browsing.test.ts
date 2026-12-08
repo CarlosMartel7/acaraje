@@ -38,6 +38,7 @@ const routinesLib = (dir: string) => loadGeneratedModule(dir, "lib/routines.ts")
 
 // Two overloads of one function and a procedure, as the PostgreSQL catalog lists them.
 const pg = normalizeCatalog("postgresql", {
+  searchPath: { rows: [{ schemas: JSON.stringify(["public"]) }] },
   columns: { rows: [] },
   constraints: { rows: [] },
   indexes: { rows: [] },

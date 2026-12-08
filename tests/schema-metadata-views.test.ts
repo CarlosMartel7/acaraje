@@ -106,6 +106,7 @@ CREATE TABLE audit (
   const schema = parse("sql", SQL);
   const row = (table: string, _position: number, name: string) => ({ schema_name: "public", table_name: table, column_name: name, data_type: "integer", nullable: false, default_value: null, generated: null, is_identity: false });
   const catalog = normalizeCatalog("postgresql", {
+    searchPath: { rows: [{ schemas: JSON.stringify(["public"]) }] },
     columns: {
       rows: [
         row("customers", 1, "tenant_id"),

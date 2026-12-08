@@ -245,15 +245,23 @@ function reconcileTable(
   };
 }
 
-// The installed table a declared one is: same name (and schema when declared); without a declared
-// schema, a single candidate or the one in the default schema. Ambiguity means no match.
-function findInstalled(declared: Table, installed: Table[]): Table | null {
+// The installed table a declared one is: same name, in the declared schema when there is one.
+// Without a declared schema, PostgreSQL resolves the name through the connection's search path (the
+// first schema in it that has the table, nothing outside it); elsewhere the catalog holds one
+// database's tables, and a single candidate is the table. Ambiguity means no match.
+function findInstalled(declared: Table, installed: Table[], searchPath: string[] | undefined): Table | null {
   const exact = installed.filter((table) => table.name === declared.name);
   const candidates = exact.length ? exact : installed.filter((table) => sameName(table.name, declared.name));
-  const inSchema = declared.schema !== null ? candidates.filter((table) => table.schema === declared.schema) : candidates;
-  if (inSchema.length === 1) return inSchema[0];
-  const defaults = inSchema.filter((table) => table.schema === "public");
-  return defaults.length === 1 ? defaults[0] : null;
+  const single = (tables: Table[]) => (tables.length === 1 ? tables[0] : null);
+  if (declared.schema !== null) return single(candidates.filter((table) => table.schema === declared.schema));
+  if (searchPath) {
+    for (const schema of searchPath) {
+      const inSchema = candidates.filter((table) => table.schema === schema);
+      if (inSchema.length) return single(inSchema);
+    }
+    return null;
+  }
+  return single(candidates);
 }
 
 /** Reconciles each model's declared table with the installed catalog (or none, before any catalog read). */
@@ -266,7 +274,7 @@ export function reconcileTables(
   const unreadable: Unreadable = new Set((catalog?.unavailable ?? []).map((entry) => entry.section));
   const used = new Set<Table>();
   const tables = declared.map(({ model, table }) => {
-    const match = findInstalled(table, installed.filter((candidate) => !used.has(candidate)));
+    const match = findInstalled(table, installed.filter((candidate) => !used.has(candidate)), catalog?.searchPath);
     if (match) used.add(match);
     return reconcileTable(model, table, match, options, catalog !== null, unreadable);
   });

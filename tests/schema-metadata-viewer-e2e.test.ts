@@ -152,6 +152,7 @@ const pgRoutine = (name: string, kind: string, args: [string, string][], extra: 
 
 function postgresCatalog({ withSqlOnlyIndex }: { withSqlOnlyIndex: boolean }) {
   return catalogScriptOutput("postgresql", {
+    searchPath: { rows: [{ schemas: JSON.stringify(["public"]) }] },
     columns: {
       rows: [
         pgColumn("Customer", "tenantId", "integer"),

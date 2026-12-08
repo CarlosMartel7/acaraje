@@ -21,6 +21,12 @@ const PG_USER_SCHEMAS = `n.nspname NOT IN ('pg_catalog', 'information_schema') A
 
 export const CATALOG_QUERIES: Record<SchemaMetadata.Dialect, Record<string, CatalogQuery>> = {
   postgresql: {
+    // The panel connection's effective search path (Prisma's ?schema=, a role or database
+    // setting...), which decides the table an unqualified name means.
+    searchPath: {
+      required: true,
+      sql: [`SELECT array_to_json(pg_catalog.current_schemas(false))::text AS schemas`],
+    },
     columns: {
       required: true,
       sql: [
@@ -458,7 +464,9 @@ function postgresCatalog(results: QueryResults): SchemaMetadata.Catalog {
     });
   }
 
-  return { dialect: "postgresql", tables: tables.list(), routines, unavailable };
+  const [searchPathRow] = rowsOf(results, "searchPath");
+  const searchPath = searchPathRow ? jsonArray<string>(searchPathRow.schemas) : [];
+  return { dialect: "postgresql", tables: tables.list(), routines, unavailable, searchPath };
 }
 
 // --- MySQL ----------------------------------------------------------------------------------------

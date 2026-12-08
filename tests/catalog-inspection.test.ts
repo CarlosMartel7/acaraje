@@ -198,6 +198,7 @@ test("a query falls back to an older server's form", async () => {
 
 describe("PostgreSQL catalog rows", () => {
   const results: QueryResults = {
+    searchPath: { rows: [{ schemas: JSON.stringify(["public"]) }] },
     columns: {
       rows: [
         { schema_name: "public", table_name: "orders", column_name: "id", position: 1, data_type: "integer", nullable: false, default_value: null, generated: null, is_identity: true },
