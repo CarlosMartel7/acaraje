@@ -822,6 +822,23 @@ actor or source (unknown), never someone else's. When the panel can't verify a s
 action and source are still recorded and the actor stays unknown. The seeder writes from
 outside the panel, so its changes appear as external.
 
+### Reading the log
+
+The panel reads the log through read-only endpoints behind the panel session: `GET /api/audit`
+and `GET /api/audit/<id>` in a REST panel, `audit.list` and `audit.event` in a tRPC one. The list
+is newest first (the event id breaks ties) and paged with the `cursor` it returns. It can be
+filtered by `table`, `operation`, `action`, `actor`, a period (`from`, `to`, ISO 8601) and
+`record`: a primary key value (as text) that finds every event whose stored records include it,
+bulk events included. A Summary event without keys has no records, so it appears in the list but
+never in a record lookup. An event's detail returns its records a page at a time (`offset`,
+`limit`). Credential values are never returned, even if another source stored them.
+
+Each answer says whether capture is set up: `unconfigured` without an `AuditLogs` table,
+`incompatible` (with the missing columns) when the table doesn't follow the contract, `ready`
+otherwise. The list reads only event metadata and changed field names. A record lookup has no
+index of its own: it reads the payloads of the events the other filters leave, so on a large log
+combine it with a table or a period.
+
 ## Dashboard Technologies
 
 The generated admin panel is a standalone app — none of this is a dependency of the CLI itself:

@@ -50,6 +50,9 @@ import writeImportCommitRoute from '../../templates/api/import/[model]/commit/ro
 import writeImportInfoRoute from '../../templates/api/import/[model]/route'
 import writeAuditContract from '../../templates/lib/audit/contract'
 import { writeAuditActor, writeAuditContext } from '../../templates/lib/audit/context'
+import { writeAuditDatabase, writeAuditQueries } from '../../templates/lib/audit/queries'
+import { writeAuditEventRoute, writeAuditListRoute } from '../../templates/api/audit/routes'
+import writeAuditRouter from '../../templates/trpc/routers/audit'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
 import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
@@ -151,7 +154,7 @@ export function generateCRUD(
   )
 
   generateImport(schema, orm, baseDir)
-  generateAudit(schema, orm, baseDir)
+  generateAudit(schema, orm, api, baseDir)
 
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)
@@ -213,15 +216,29 @@ function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir:
 }
 
 // Audit Logs' server code, under lib/audit/: the event contract the panel reads and writes, the
-// audit context its writes carry to the triggers (for the project's client and database), and the
-// actor of the current request.
-function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-sql", baseDir: string) {
+// audit context its writes carry to the triggers (for the project's client and database), the
+// actor of the current request, and the viewer's read-only queries. They are served by
+// app/api/audit/** (REST) or server/trpc/routers/audit.ts (tRPC).
+function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-sql", api: ApiLayer, baseDir: string) {
   const auditDir = path.join(baseDir, "lib", "audit")
   fs.mkdirSync(auditDir, { recursive: true })
   const dialect = (schema.datasource?.provider ?? "postgresql") as "postgresql" | "mysql" | "sqlite"
   fs.writeFileSync(path.join(auditDir, "contract.ts"), writeAuditContract().toString())
   fs.writeFileSync(path.join(auditDir, "context.ts"), writeAuditContext(orm, dialect).toString())
   fs.writeFileSync(path.join(auditDir, "actor.ts"), writeAuditActor().toString())
+  fs.writeFileSync(path.join(auditDir, "queries.ts"), writeAuditQueries(dialect).toString())
+  fs.writeFileSync(path.join(auditDir, "database.ts"), writeAuditDatabase(orm).toString())
+
+  if (api === "trpc") {
+    const routersDir = path.join(baseDir, "server", "trpc", "routers")
+    fs.mkdirSync(routersDir, { recursive: true })
+    fs.writeFileSync(path.join(routersDir, "audit.ts"), writeAuditRouter().toString())
+    return
+  }
+  const routeDir = path.join(baseDir, "app", "api", "audit")
+  fs.mkdirSync(path.join(routeDir, "[id]"), { recursive: true })
+  fs.writeFileSync(path.join(routeDir, "route.ts"), writeAuditListRoute().toString())
+  fs.writeFileSync(path.join(routeDir, "[id]", "route.ts"), writeAuditEventRoute().toString())
 }
 
 // One crud router (server/trpc/routers/crud/index.ts) dispatching on input.model to per-model

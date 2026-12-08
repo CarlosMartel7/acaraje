@@ -134,8 +134,12 @@ export declare function internalError(err: unknown, fallback: string): never;
         "../lib/crud/**/*.ts",
         "../lib/export/**/*.ts",
         "../lib/import/**/*.ts",
+        // Audit Logs: the contract, the write context and the viewer's queries, with their routes.
+        "../lib/audit/**/*.ts",
         "../lib/parsed-schema.ts",
         "../app/api/crud/**/*.ts",
+        "../app/api/audit/**/*.ts",
+        "../server/trpc/routers/audit.ts",
         // The export download and import routes, in both API layers; they pull in lib/export,
         // lib/import and lib/auth (the real login check, lib/auth/require-auth.ts).
         "../app/api/export/**/*.ts",

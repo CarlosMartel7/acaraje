@@ -106,6 +106,9 @@ export interface AuditEvent {
   originalEventId: number | null;
 }
 
+/** An event without its payload: what the Audit Logs list reads. */
+export type AuditEventMetadata = Omit<AuditEvent, "payload">;
+
 export type AuditPayloadResult = { ok: true; payload: AuditPayload } | { ok: false; reason: string };
 
 /** A captured value, or the fact that the column wasn't captured. */
@@ -202,6 +205,15 @@ const readInteger = (value: unknown): number | null => {
 };
 
 const readText = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+
+/**
+ * One audit table row's metadata. Throws when the row doesn't follow the contract's metadata (an
+ * id, a time, a table, an operation, a capture mode and a count).
+ */
+export function readAuditMetadata(row: Record<string, unknown>): AuditEventMetadata {
+  const { payload: _payload, ...metadata } = readAuditEvent({ ...row, payload: null });
+  return metadata;
+}
 
 /**
  * One audit table row as an event. Throws when the row doesn't follow the contract's metadata

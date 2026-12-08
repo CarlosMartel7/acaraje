@@ -7,6 +7,7 @@ const relationsRouter = imp("relationsRouter@@/server/trpc/routers/relations")
 const statsRouter = imp("statsRouter@@/server/trpc/routers/stats")
 const seedRouter = imp("seedRouter@@/server/trpc/routers/seed")
 const driveRouter = imp("driveRouter@@/server/trpc/routers/drive")
+const auditRouter = imp("auditRouter@@/server/trpc/routers/audit")
 
 export const writeTrpcRoot = () => code`
 /** Every generated router lives under server/trpc/routers/ — add your own next to them and
@@ -18,6 +19,7 @@ export const appRouter = ${router}({
   stats: ${statsRouter},
   seed: ${seedRouter},
   drive: ${driveRouter},
+  audit: ${auditRouter},
 });
 
 export type AppRouter = typeof appRouter;
