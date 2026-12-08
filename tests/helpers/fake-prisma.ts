@@ -101,7 +101,8 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
               return row;
             },
             update: async ({ where, data }: any) => {
-              const row = tables()[name].find((r) => matches(r, where))!;
+              const row = tables()[name].find((r) => matches(r, where));
+              if (!row) throw Object.assign(new Error("Record to update not found."), { code: "P2025" });
               Object.assign(row, data);
               return row;
             },
@@ -110,6 +111,13 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
               const index = rows.findIndex((r) => matches(r, where));
               if (index < 0) throw Object.assign(new Error("Record to delete does not exist."), { code: "P2025" });
               return rows.splice(index, 1)[0];
+            },
+            deleteMany: async ({ where }: any = {}) => {
+              const rows = tables()[name];
+              const kept = rows.filter((r) => !matches(r, where));
+              const count = rows.length - kept.length;
+              rows.splice(0, rows.length, ...kept);
+              return { count };
             },
           },
         ]),

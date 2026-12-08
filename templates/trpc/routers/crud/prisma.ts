@@ -1,4 +1,5 @@
 import { code, imp } from "ts-poet";
+import { recordIdKind } from "../../../lib/crud/record-ids";
 
 const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
 const TRPCError = imp("TRPCError@@trpc/server");
@@ -13,6 +14,8 @@ const duplicatePrismaRecord = imp("duplicatePrismaRecord@@/lib/crud/prisma-dupli
 const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
+const parseRecordId = imp("parseRecordId@@/lib/crud/record-ids");
+const parseRecordIds = imp("parseRecordIds@@/lib/crud/record-ids");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -27,6 +30,7 @@ export function writePrismaCrudHandlers(
 ) {
   const modelVar = model.name.charAt(0).toLowerCase() + model.name.slice(1);
   const delegate = code`${prismaClient}.${modelVar}`;
+  const idKind = recordIdKind(model);
 
   const mode = caseInsensitive ? `, mode: "insensitive"` : "";
 
@@ -40,6 +44,22 @@ const MODEL = ${JSON.stringify(model.name)};
 
 // Relation-picker page size, matching the REST options route.
 const OPTIONS_PAGE_SIZE = 20;
+
+// Ids arrive as text, but Prisma expects the id column's own type (a number for Int, a bigint for
+// BigInt). One that can't be converted is the caller's mistake, answered like the REST routes' 400.
+const ID_KIND = ${JSON.stringify(idKind)} as const;
+
+function recordId(raw: string) {
+  const id = ${parseRecordId}(raw, ID_KIND);
+  if (id === null) throw new ${TRPCError}({ code: "BAD_REQUEST", message: "Invalid id" });
+  return id;
+}
+
+function recordIds(raw: string[]) {
+  const ids = ${parseRecordIds}(raw, ID_KIND);
+  if (ids === null) throw new ${TRPCError}({ code: "BAD_REQUEST", message: "Invalid id" });
+  return ids;
+}
 
 export const handlers: ${CrudHandlers} = {
   async list({ page, pageSize, search, filters = [], sortField, sortOrder = "desc" }) {
@@ -71,7 +91,8 @@ export const handlers: ${CrudHandlers} = {
     }
   },
 
-  async get(id) {
+  async get(rawId) {
+    const id = recordId(rawId);
     let record;
     try {
       record = await ${delegate}.findUnique({ where: { id } as any });
@@ -90,7 +111,8 @@ export const handlers: ${CrudHandlers} = {
     }
   },
 
-  async update(id, data) {
+  async update(rawId, data) {
+    const id = recordId(rawId);
     try {
       return await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Update"), (tx) =>
         tx.${modelVar}.update({ where: { id } as any, data: ${sanitizeInput}(data) as any }),
@@ -100,7 +122,8 @@ export const handlers: ${CrudHandlers} = {
     }
   },
 
-  async delete(id) {
+  async delete(rawId) {
+    const id = recordId(rawId);
     try {
       await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Delete"), (tx) => tx.${modelVar}.delete({ where: { id } as any }));
       return { success: true };
@@ -109,7 +132,8 @@ export const handlers: ${CrudHandlers} = {
     }
   },
 
-  async deleteMany(ids) {
+  async deleteMany(rawIds) {
+    const ids = recordIds(rawIds);
     try {
       const result = await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Delete"), (tx) =>
         tx.${modelVar}.deleteMany({ where: { id: { in: ids } } as any }),
