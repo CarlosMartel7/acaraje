@@ -16,7 +16,8 @@
     "test": "jest",
     "test:build": "jest --runInBand tests/production-build",
     "test:better-auth": "jest --runInBand tests/better-auth-e2e",
-    "test:blob": "jest --runInBand tests/vercel-blob-e2e"
+    "test:blob": "jest --runInBand tests/vercel-blob-e2e",
+    "test:audit-db": "jest --runInBand tests/audit-db"
   },
   "keywords": [],
   "author": "",
@@ -36,12 +37,15 @@
     "@swc/jest": "^0.2.39",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.2.0",
+    "@types/pg": "^8.23.1",
     "@vercel/blob": "^2.9.0",
     "better-auth": "^1.7.29",
     "fflate": "^0.8.3",
     "jest": "^30.4.2",
     "kysely": "^0.28.20",
     "minio": "^8.0.7",
+    "mysql2": "^3.26.1",
+    "pg": "^8.23.1",
     "typescript": "^7.0.2"
   }
 }
