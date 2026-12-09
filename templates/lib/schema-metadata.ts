@@ -54,7 +54,7 @@ export function relationsData(): Relations.RelationsData {
   const databaseOnly = ${schemaMetadata}.tables.flatMap((table) =>
     table.foreignKeys
       .filter((key) => !claimed.has(key) && key.status === "verified-only")
-      .map((foreignKey) => ({ table: table.name, model: table.model, foreignKey })),
+      .map((foreignKey) => ({ schema: table.schema, table: table.name, model: table.model, foreignKey })),
   );
   return { relations, databaseOnly, verification: ${schemaMetadata}.verification };
 }

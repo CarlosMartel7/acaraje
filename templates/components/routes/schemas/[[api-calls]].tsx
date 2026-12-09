@@ -14,6 +14,8 @@ interface AcarajeCalls_schemasProps {
   selectedModelName: string;
   /** A table only the database has, selected instead of a model. */
   selectedTableName: string;
+  /** Its schema ("" when the link names none): same-named tables in different schemas are different tables. */
+  selectedTableSchema: string;
   router: ReturnType<typeof ${useRouter}>;
 }
 
@@ -29,7 +31,7 @@ function matchesOf(name: string, otherNames: string[], q: string): SchemaMatch |
   return matchedColumns.length ? { name, matchedColumns } : null;
 }
 
-export default function AcarajeCalls_schemas({ search, setActiveTab, tabParam, selectedModelName, selectedTableName, router }: AcarajeCalls_schemasProps) {
+export default function AcarajeCalls_schemas({ search, setActiveTab, tabParam, selectedModelName, selectedTableName, selectedTableSchema, router }: AcarajeCalls_schemasProps) {
   const { data } = ${useSchemas}();
   const { data: stats } = ${useStats}();
 
@@ -58,7 +60,9 @@ export default function AcarajeCalls_schemas({ search, setActiveTab, tabParam, s
 
   const filteredEnums = data?.enums.filter((e) => e.name.toLowerCase().includes(search.toLowerCase())) || [];
 
-  const selectedTable = selectedTableName ? databaseOnlyTables.find((table) => table.name === selectedTableName) ?? null : null;
+  const selectedTable = selectedTableName
+    ? databaseOnlyTables.find((table) => table.name === selectedTableName && (selectedTableSchema === "" || table.schema === selectedTableSchema)) ?? null
+    : null;
   // Fall back to the first model so the viewer is never empty when the URL names no (or an unknown) model.
   const selectedModel = selectedTable ? null : data?.models.find((m) => m.name === selectedModelName) ?? data?.models[0] ?? null;
   const selectedModelTable = selectedModel ? tableOf(selectedModel.name) ?? null : null;
@@ -74,10 +78,11 @@ export default function AcarajeCalls_schemas({ search, setActiveTab, tabParam, s
     router.push(\`\${${acarajePath}("/schemas")}?\${params.toString()}\`);
   };
 
-  const handleSelectTable = (tableName: string) => {
+  const handleSelectTable = (table: SchemaMetadata.TableMetadata) => {
     const params = new URLSearchParams();
     params.set("tab", "models");
-    params.set("table", tableName);
+    params.set("table", table.name);
+    if (table.schema !== null) params.set("schema", table.schema);
     router.push(\`\${${acarajePath}("/schemas")}?\${params.toString()}\`);
   };
 

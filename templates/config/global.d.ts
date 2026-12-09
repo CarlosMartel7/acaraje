@@ -523,6 +523,8 @@ declare namespace Relations {
 
   /** A foreign key the database has but the schema doesn't declare as a relation. */
   interface DatabaseOnlyForeignKey {
+    /** The table's schema: same-named tables in different schemas are different tables. */
+    schema: string | null;
     table: string;
     model: string | null;
     foreignKey: SchemaMetadata.Compared<SchemaMetadata.ForeignKey>;
@@ -557,6 +559,9 @@ declare namespace SchemaDiagram {
     model: string | null;
     /** The database table, or null when the snapshot has no table for the model. */
     table: string | null;
+    /** The table's schema, when the metadata names one. */
+    schema: string | null;
+    /** The model, or the table (schema-qualified when another table has the same name). */
     title: string;
     /** The table's provenance; null when the snapshot has no table for the model. */
     status: SchemaMetadata.Provenance | null;

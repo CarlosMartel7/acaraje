@@ -179,6 +179,7 @@ describe("a Prisma schema the catalog hasn't verified", () => {
       id: "model:Order",
       model: "Order",
       table: null,
+      schema: null,
       title: "Order",
       status: null,
       columns: [
@@ -355,7 +356,7 @@ describe("the automatic layout", () => {
   test("lays out a large schema with every card placed and none overlapping", () => {
     // 200 tables of 12 columns: chains, fan-ins, self-relations, composite keys and 40 isolated tables.
     const cards: SchemaDiagram.Card[] = Array.from({ length: 200 }, (_, i) => ({
-      id: "model:T" + i, model: "T" + i, table: "t" + i, title: "T" + i, status: null,
+      id: "model:T" + i, model: "T" + i, table: "t" + i, schema: null, title: "T" + i, status: null,
       columns: Array.from({ length: 12 }, (_, c) => ({ name: "c" + c, type: "int", nullable: false, primaryKey: c === 0, foreignKey: c > 0 && c < 3 })),
     }));
     const edge = (id: string, source: number, target: number, pairs: number): SchemaDiagram.Edge => ({
@@ -382,7 +383,7 @@ describe("the automatic layout", () => {
   });
 
   test("a schema of only isolated tables is a grid", () => {
-    const card = (i: number): SchemaDiagram.Card => ({ id: "model:M" + i, model: "M" + i, table: "m" + i, title: "M" + i, status: null, columns: [] });
+    const card = (i: number): SchemaDiagram.Card => ({ id: "model:M" + i, model: "M" + i, table: "m" + i, schema: null, title: "M" + i, status: null, columns: [] });
     const positions: Map<string, Position> = lib.layoutDiagram({ cards: Array.from({ length: 6 }, (_, i) => card(i)), edges: [] });
     const step = lib.CARD_WIDTH + 48;
     expect([...positions.values()].map(({ x, y }) => [x / step, y > 0 ? 1 : 0])).toEqual([

@@ -147,7 +147,10 @@ const PROVENANCE_TEXT: Record<SchemaMetadata.Provenance | "none", string> = {
 function listHref(card: SchemaDiagram.Card): string {
   const params = new URLSearchParams({ tab: "models" });
   if (card.model !== null) params.set("model", card.model);
-  else if (card.table !== null) params.set("table", card.table);
+  else if (card.table !== null) {
+    params.set("table", card.table);
+    if (card.schema !== null) params.set("schema", card.schema);
+  }
   return ${acarajePath}("/schemas") + "?" + params.toString();
 }
 

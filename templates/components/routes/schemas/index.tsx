@@ -45,6 +45,7 @@ export function SchemasContent() {
   const searchParams = ${useSearchParams}();
   const selectedModelName = searchParams.get("model");
   const selectedTableName = searchParams.get("table");
+  const selectedTableSchema = searchParams.get("schema");
   const tabParam = searchParams.get("tab");
   // The diagram is a view of Models only; an Enums link never opens it.
   const view: ModelsView = searchParams.get("view") === "diagram" && tabParam !== "enums" && tabParam !== "enum" ? "diagram" : "list";
@@ -67,6 +68,7 @@ export function SchemasContent() {
     tabParam: tabParam ?? "models",
     selectedModelName: selectedModelName ?? "",
     selectedTableName: selectedTableName ?? "",
+    selectedTableSchema: selectedTableSchema ?? "",
     router,
   });
 
@@ -132,7 +134,7 @@ export function SchemasContent() {
                   matches={modelMatches}
                   databaseOnlyTables={filteredTables}
                   selectedModelName={selectedModel?.name ?? null}
-                  selectedTableName={selectedTable?.name ?? null}
+                  selectedTable={selectedTable}
                   onSelectModel={handleSelectModel}
                   onSelectTable={handleSelectTable}
                 />

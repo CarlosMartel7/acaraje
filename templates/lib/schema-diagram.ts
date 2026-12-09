@@ -22,14 +22,15 @@ const tableCardId = (table: SchemaMetadata.TableMetadata) =>
 // The database's value when the catalog confirmed it, the schema's otherwise.
 const shown = <T,>(item: SchemaMetadata.Compared<T>): T => (item.verified ?? item.declared)!;
 
-function tableCard(table: SchemaMetadata.TableMetadata): SchemaDiagram.Card {
+function tableCard(table: SchemaMetadata.TableMetadata, sharedNames: Set<string>): SchemaDiagram.Card {
   const primaryKey = new Set(table.primaryKey ? shown(table.primaryKey).columns : []);
   const foreignKey = new Set(table.foreignKeys.flatMap((key) => shown(key).columns));
   return {
     id: tableCardId(table),
     model: table.model,
     table: table.name,
-    title: table.model ?? table.name,
+    schema: table.schema,
+    title: table.model ?? (sharedNames.has(table.name) && table.schema !== null ? table.schema + "." + table.name : table.name),
     status: table.status,
     columns: table.columns.map((item) => {
       const column = shown(item);
@@ -51,6 +52,7 @@ function modelCard(model: Schema.Model, modelNames: Set<string>): SchemaDiagram.
     id: modelCardId(model.name),
     model: model.name,
     table: null,
+    schema: null,
     title: model.name,
     status: null,
     columns: model.fields
@@ -131,20 +133,27 @@ export function schemaDiagram(schemas: Schema.SchemasResponse, relations: Relati
   const modelNames = new Set(schemas.models.map((model) => model.name));
   const tables = schemas.metadata.tables;
   const tableOfModel = new Map(tables.filter((table) => table.model !== null).map((table) => [table.model!, table]));
+  // Names more than one table has (in different schemas): those cards are labelled with their schema.
+  const sharedNames = new Set(tables.map((table) => table.name).filter((name, i, names) => names.indexOf(name) !== i));
 
   const cards = [
     ...schemas.models.map((model) => {
       const table = tableOfModel.get(model.name);
-      return table ? tableCard(table) : modelCard(model, modelNames);
+      return table ? tableCard(table, sharedNames) : modelCard(model, modelNames);
     }),
-    ...tables.filter((table) => table.model === null).map(tableCard),
+    ...tables.filter((table) => table.model === null).map((table) => tableCard(table, sharedNames)),
   ];
   const cardById = new Map(cards.map((card) => [card.id, card]));
   const cardOfModel = (model: string) => cardById.get(modelCardId(model));
-  const referencedTable = (key: SchemaMetadata.ForeignKey) =>
-    tables.find(
-      (table) => table.name === key.references.table && (key.references.schema === null || table.schema === null || table.schema === key.references.schema),
-    );
+  // A table by schema and name. Without a schema on one side, only a name no other table has is taken:
+  // never the first of several same-named tables.
+  const tableNamed = (schema: string | null, name: string, candidates: SchemaMetadata.TableMetadata[] = tables) => {
+    const named = candidates.filter((table) => table.name === name);
+    const exact = named.filter((table) => table.schema === schema);
+    if (exact.length === 1) return exact[0];
+    return named.length === 1 && (schema === null || named[0].schema === null) ? named[0] : undefined;
+  };
+  const referencedTable = (key: SchemaMetadata.ForeignKey) => tableNamed(key.references.schema, key.references.table);
 
   const edges: SchemaDiagram.Edge[] = [];
   for (const relation of relations.relations) {
@@ -170,17 +179,17 @@ export function schemaDiagram(schemas: Schema.SchemasResponse, relations: Relati
     edges.push(edge(id, source, target, pairs, relation.foreignKey, { ...extra, provenance: "unverified" }));
   }
 
-  for (const [i, { model, table: tableName, foreignKey }] of relations.databaseOnly.entries()) {
+  for (const [i, { model, schema, table: tableName, foreignKey }] of relations.databaseOnly.entries()) {
     const value = shown(foreignKey);
-    const sourceTable = model !== null ? tableOfModel.get(model) : tables.find((table) => table.model === null && table.name === tableName);
+    const sourceTable = model !== null ? tableOfModel.get(model) : tableNamed(schema ?? null, tableName, tables.filter((table) => table.model === null));
     const targetTable = referencedTable(value);
     // A key into a table outside the panel's metadata has no card to point at; Relations still lists it.
     const source = sourceTable && cardById.get(tableCardId(sourceTable));
     const target = targetTable && cardById.get(tableCardId(targetTable));
     if (!source || !target) continue;
-    edges.push(edge("database-key:" + i + ":" + tableName + "." + value.columns.join(","), source, target, resolvePairs(pairsOf(value), source, target, targetTable), foreignKey, {
+    edges.push(edge("database-key:" + i + ":" + source.title + "." + value.columns.join(","), source, target, resolvePairs(pairsOf(value), source, target, targetTable), foreignKey, {
       provenance: "verified",
-      label: tableName + " (" + value.columns.join(", ") + ")",
+      label: source.title + " (" + value.columns.join(", ") + ")",
       type: null,
     }));
   }

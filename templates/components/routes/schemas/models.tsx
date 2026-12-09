@@ -27,7 +27,7 @@ export function SchemaModelsTab({
   matches,
   databaseOnlyTables,
   selectedModelName,
-  selectedTableName,
+  selectedTable,
   onSelectModel,
   onSelectTable,
 }: {
@@ -35,9 +35,10 @@ export function SchemaModelsTab({
   matches: Map<string, SchemaMatch>;
   databaseOnlyTables: { table: SchemaMetadata.TableMetadata; match: SchemaMatch }[];
   selectedModelName: string | null;
-  selectedTableName: string | null;
+  /** The selected database-only table, matched by schema and name. */
+  selectedTable: SchemaMetadata.TableMetadata | null;
   onSelectModel: (modelName: string) => void;
-  onSelectTable: (tableName: string) => void;
+  onSelectTable: (table: SchemaMetadata.TableMetadata) => void;
 }) {
   if (models.length === 0 && databaseOnlyTables.length === 0) {
     return <p className="px-3.5 py-6 text-center text-xs text-muted-foreground">No models or columns match your filter</p>;
@@ -71,14 +72,17 @@ export function SchemaModelsTab({
           <p className="px-3.5 pb-1 text-[11px] font-semibold text-muted-foreground">In the database only</p>
           <ul className="flex flex-col gap-1">
             {databaseOnlyTables.map(({ table, match }) => {
-              const isSelected = selectedTableName === table.name;
+              const isSelected = selectedTable !== null && selectedTable.name === table.name && selectedTable.schema === table.schema;
               return (
                 <li key={(table.schema ?? "") + "." + table.name}>
-                  <button type="button" onClick={() => onSelectTable(table.name)} aria-current={isSelected ? "true" : undefined} className={itemClass(isSelected)}>
+                  <button type="button" onClick={() => onSelectTable(table)} aria-current={isSelected ? "true" : undefined} className={itemClass(isSelected)}>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2.5">
                         <${Database} className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-                        <span className="min-w-0 truncate font-mono text-xs">{table.name}</span>
+                        <span className="min-w-0 truncate font-mono text-xs">
+                          {table.schema !== null && databaseOnlyTables.filter((other) => other.table.name === table.name).length > 1 && table.schema + "."}
+                          {table.name}
+                        </span>
                         <span className="ml-auto"><${ProvenanceBadge} status={table.status} /></span>
                       </span>
                       <MatchedColumns match={match} />
