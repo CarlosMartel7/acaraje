@@ -67,10 +67,22 @@ function modelCard(model: Schema.Model, modelNames: Set<string>): SchemaDiagram.
   };
 }
 
-// The card's own spelling of a column (MySQL and SQLite compare names case-insensitively), or null.
-function columnOf(card: SchemaDiagram.Card, name: string): string | null {
+/**
+ * Whether the database compares column names case-insensitively: MySQL and SQLite do. PostgreSQL
+ * doesn't ("TENANTID" and "tenantId" are different columns), and neither is assumed for a database
+ * the metadata doesn't name.
+ */
+function foldsColumnCase(schemas: Schema.SchemasResponse): boolean {
+  const verification = schemas.metadata.verification;
+  const dialect = verification.status === "verified" ? verification.dialect : schemas.datasource?.provider;
+  return dialect === "mysql" || dialect === "sqlite";
+}
+
+// The card's own spelling of a column, by the database's identifier rules, or null.
+function columnOf(card: SchemaDiagram.Card, name: string, foldCase: boolean): string | null {
   const exact = card.columns.find((column) => column.name === name);
   if (exact) return exact.name;
+  if (!foldCase) return null;
   const folded = card.columns.filter((column) => column.name.toLowerCase() === name.toLowerCase());
   return folded.length === 1 ? folded[0].name : null;
 }
@@ -79,14 +91,20 @@ function columnOf(card: SchemaDiagram.Card, name: string): string | null {
  * The pairs drawn between the two cards, in key order, or [] when any end is unknown. A key that
  * names no referenced columns references the target's primary key, as SQL defines it.
  */
-function resolvePairs(pairs: Pair[], source: SchemaDiagram.Card, target: SchemaDiagram.Card, targetTable: SchemaMetadata.TableMetadata | undefined): Pair[] {
+function resolvePairs(
+  pairs: Pair[],
+  source: SchemaDiagram.Card,
+  target: SchemaDiagram.Card,
+  targetTable: SchemaMetadata.TableMetadata | undefined,
+  foldCase: boolean,
+): Pair[] {
   if (pairs.length === 0) return [];
   const primaryKey = targetTable?.primaryKey ? shown(targetTable.primaryKey).columns : [];
   const resolved: Pair[] = [];
   for (const [i, pair] of pairs.entries()) {
     const to = pair.to || (primaryKey.length === pairs.length ? primaryKey[i] : "");
-    const fromColumn = columnOf(source, pair.from);
-    const toColumn = to ? columnOf(target, to) : null;
+    const fromColumn = columnOf(source, pair.from, foldCase);
+    const toColumn = to ? columnOf(target, to, foldCase) : null;
     if (!fromColumn || !toColumn) return [];
     resolved.push({ from: fromColumn, to: toColumn });
   }
@@ -131,6 +149,7 @@ function edge(
  */
 export function schemaDiagram(schemas: Schema.SchemasResponse, relations: Relations.RelationsData): SchemaDiagram.Diagram {
   const modelNames = new Set(schemas.models.map((model) => model.name));
+  const foldCase = foldsColumnCase(schemas);
   const tables = schemas.metadata.tables;
   const tableOfModel = new Map(tables.filter((table) => table.model !== null).map((table) => [table.model!, table]));
   // Names more than one table has (in different schemas): those cards are labelled with their schema.
@@ -167,7 +186,7 @@ export function schemaDiagram(schemas: Schema.SchemasResponse, relations: Relati
     const installedTable = installed && referencedTable(installed);
     const installedTarget = installedTable && cardById.get(tableCardId(installedTable));
     if (installed && installedTable && installedTarget) {
-      const pairs = resolvePairs(pairsOf(installed), source, installedTarget, installedTable);
+      const pairs = resolvePairs(pairsOf(installed), source, installedTarget, installedTable, foldCase);
       edges.push(edge(id, source, installedTarget, pairs, relation.foreignKey, { ...extra, provenance: "verified" }));
       continue;
     }
@@ -175,7 +194,7 @@ export function schemaDiagram(schemas: Schema.SchemasResponse, relations: Relati
     // Otherwise the schema's declaration, which the database hasn't confirmed (or points at a table with no card).
     const target = cardOfModel(relation.to);
     if (!target) continue;
-    const pairs = resolvePairs(relation.columnPairs, source, target, tableOfModel.get(relation.to));
+    const pairs = resolvePairs(relation.columnPairs, source, target, tableOfModel.get(relation.to), foldCase);
     edges.push(edge(id, source, target, pairs, relation.foreignKey, { ...extra, provenance: "unverified" }));
   }
 
@@ -187,7 +206,7 @@ export function schemaDiagram(schemas: Schema.SchemasResponse, relations: Relati
     const source = sourceTable && cardById.get(tableCardId(sourceTable));
     const target = targetTable && cardById.get(tableCardId(targetTable));
     if (!source || !target) continue;
-    edges.push(edge("database-key:" + i + ":" + source.title + "." + value.columns.join(","), source, target, resolvePairs(pairsOf(value), source, target, targetTable), foreignKey, {
+    edges.push(edge("database-key:" + i + ":" + source.title + "." + value.columns.join(","), source, target, resolvePairs(pairsOf(value), source, target, targetTable, foldCase), foreignKey, {
       provenance: "verified",
       label: source.title + " (" + value.columns.join(", ") + ")",
       type: null,
