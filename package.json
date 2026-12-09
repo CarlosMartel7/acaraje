@@ -33,6 +33,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@dagrejs/dagre": "^3.1.4",
     "@google-cloud/storage": "^7.22.0",
     "@swc/core": "^1.16.0",
     "@swc/jest": "^0.2.39",

@@ -127,6 +127,7 @@ export declare function internalError(err: unknown, fallback: string): never;
           kysely: [path.join(ROOT, "node_modules", "kysely")],
           zod: [path.join(ROOT, "node_modules", "zod")],
           fflate: [path.join(ROOT, "node_modules", "fflate")],
+          "@dagrejs/dagre": [path.join(ROOT, "node_modules", "@dagrejs", "dagre")],
         },
       },
       include: [
@@ -159,6 +160,10 @@ export declare function internalError(err: unknown, fallback: string): never;
         // Functions & Procedures (lib/routines.ts is the only importer of lib/parsed-routines.ts).
         "../app/api/routines/**/*.ts",
         "../server/trpc/routers/routines.ts",
+        // The Models diagram's mapping from the Schemas and Relations responses and its layout, when
+        // the panel has them.
+        "../lib/schema-diagram.ts",
+        "../lib/schema-diagram-layout.ts",
       ],
     }),
   );

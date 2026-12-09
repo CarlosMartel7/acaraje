@@ -4,6 +4,8 @@ import { sanitizeProjectName } from './generate-folders'
 import { ApiLayer } from '../shared/api-layer'
 
 import writeUtils from '../../templates/lib/utils'
+import writeSchemaDiagramLib from '../../templates/lib/schema-diagram'
+import writeSchemaDiagramLayoutLib from '../../templates/lib/schema-diagram-layout'
 import writeNotify from '../../templates/lib/notify'
 import writeAcarajeRoutes from '../../templates/lib/acaraje-routes'
 
@@ -62,6 +64,8 @@ import writeSchemasContent from '../../templates/components/routes/schemas/index
 import writeSchemaModelsTab from '../../templates/components/routes/schemas/models'
 import writeSchemaMetadata from '../../templates/components/routes/schemas/metadata'
 import writeSchemaModelViewer from '../../templates/components/routes/schemas/viewer'
+import writeSchemaDiagramView from '../../templates/components/routes/schemas/diagram'
+import writeDiagramCard from '../../templates/components/routes/schemas/diagram-card'
 
 import writeSeederApiCallsComponent from '../../templates/components/routes/seeder/[[api-calls]]'
 import writeSeederConfigPanelComponent from '../../templates/components/routes/seeder/config-panel'
@@ -146,6 +150,8 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/schemas/metadata.tsx': writeSchemaMetadata,
   'routes/schemas/models.tsx': writeSchemaModelsTab,
   'routes/schemas/viewer.tsx': writeSchemaModelViewer,
+  'routes/schemas/diagram.tsx': writeSchemaDiagramView,
+  'routes/schemas/diagram-card.tsx': writeDiagramCard,
 
   'routes/seeder/[[api-calls]].tsx': writeSeederApiCallsComponent,
   'routes/seeder/config-panel.tsx': writeSeederConfigPanelComponent,
@@ -202,6 +208,9 @@ export function generateComponents(
   fs.writeFileSync(path.join(libDir, "utils.ts"), writeUtils().toString())
   // The notification API components/ui/toast.tsx renders and every action flow reports through.
   fs.writeFileSync(path.join(libDir, "notify.ts"), writeNotify().toString())
+  // The Models diagram's cards and edges, mapped from the Schemas and Relations responses.
+  fs.writeFileSync(path.join(libDir, "schema-diagram.ts"), writeSchemaDiagramLib().toString())
+  fs.writeFileSync(path.join(libDir, "schema-diagram-layout.ts"), writeSchemaDiagramLayoutLib().toString())
   // acarajePath must resolve under the same app/<projectName>/... folder the pages actually get
   // generated under (see generate-front-end.ts) — never hardcoded to "acaraje".
   fs.writeFileSync(path.join(libDir, "acaraje-routes.ts"), writeAcarajeRoutes(sanitizeProjectName(name)).toString())
