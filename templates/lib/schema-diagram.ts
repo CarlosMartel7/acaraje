@@ -6,7 +6,9 @@ import { code } from "ts-poet";
  * no file and no database, so the diagram can never show more, or other, metadata than the List.
  *
  * An edge links columns only when the metadata pairs them and both cards have those columns;
- * otherwise it links the two cards and says the column mapping is unavailable.
+ * otherwise it links the two cards and says the column mapping is unavailable. A verified edge is
+ * drawn from the installed key alone (its columns and its table); an unverified one from the
+ * schema's declaration.
  */
 export const writeSchemaDiagramLib = () => code`
 type Pair = { from: string; to: string };
@@ -89,9 +91,13 @@ function resolvePairs(pairs: Pair[], source: SchemaDiagram.Card, target: SchemaD
   return resolved;
 }
 
-function provenanceOf(key: SchemaMetadata.Compared<SchemaMetadata.ForeignKey> | null): SchemaDiagram.Provenance {
-  return key && VERIFIED.includes(key.status) ? "verified" : "unverified";
+/** The key as the database has it, when the catalog confirmed one; a verified line is drawn from it alone. */
+function installedKey(key: SchemaMetadata.Compared<SchemaMetadata.ForeignKey> | null): SchemaMetadata.ForeignKey | null {
+  return key && VERIFIED.includes(key.status) ? key.verified : null;
 }
+
+// A key's referencing and referenced columns, paired by position ("" where the key names none).
+const pairsOf = (key: SchemaMetadata.ForeignKey): Pair[] => key.columns.map((from, i) => ({ from, to: key.references.columns?.[i] ?? "" }));
 
 function edge(
   id: string,
@@ -99,7 +105,7 @@ function edge(
   target: SchemaDiagram.Card,
   pairs: Pair[],
   key: SchemaMetadata.Compared<SchemaMetadata.ForeignKey> | null,
-  extra: { label: string; type: SchemaDiagram.Edge["type"] },
+  extra: { provenance: SchemaDiagram.Provenance; label: string; type: SchemaDiagram.Edge["type"] },
 ): SchemaDiagram.Edge {
   return {
     id,
@@ -107,10 +113,10 @@ function edge(
     target: target.id,
     pairs,
     precision: pairs.length > 0 ? "columns" : "tables",
-    provenance: provenanceOf(key),
+    provenance: extra.provenance,
     status: key?.status ?? null,
     differences: key?.differences ?? [],
-    name: key ? shown(key).name : null,
+    name: key ? (installedKey(key) ?? shown(key)).name : null,
     label: extra.label,
     type: extra.type,
   };
@@ -135,32 +141,45 @@ export function schemaDiagram(schemas: Schema.SchemasResponse, relations: Relati
   ];
   const cardById = new Map(cards.map((card) => [card.id, card]));
   const cardOfModel = (model: string) => cardById.get(modelCardId(model));
+  const referencedTable = (key: SchemaMetadata.ForeignKey) =>
+    tables.find(
+      (table) => table.name === key.references.table && (key.references.schema === null || table.schema === null || table.schema === key.references.schema),
+    );
 
   const edges: SchemaDiagram.Edge[] = [];
   for (const relation of relations.relations) {
     const source = cardOfModel(relation.from);
+    if (!source) continue;
+    const id = "relation:" + relation.from + "." + relation.fromField;
+    const extra = { label: relation.from + "." + relation.fromField, type: relation.type };
+
+    // A verified line: the columns and the table of the key the database has, never the declared ones.
+    const installed = installedKey(relation.foreignKey);
+    const installedTable = installed && referencedTable(installed);
+    const installedTarget = installedTable && cardById.get(tableCardId(installedTable));
+    if (installed && installedTable && installedTarget) {
+      const pairs = resolvePairs(pairsOf(installed), source, installedTarget, installedTable);
+      edges.push(edge(id, source, installedTarget, pairs, relation.foreignKey, { ...extra, provenance: "verified" }));
+      continue;
+    }
+
+    // Otherwise the schema's declaration, which the database hasn't confirmed (or points at a table with no card).
     const target = cardOfModel(relation.to);
-    if (!source || !target) continue;
+    if (!target) continue;
     const pairs = resolvePairs(relation.columnPairs, source, target, tableOfModel.get(relation.to));
-    edges.push(edge("relation:" + relation.from + "." + relation.fromField, source, target, pairs, relation.foreignKey, {
-      label: relation.from + "." + relation.fromField,
-      type: relation.type,
-    }));
+    edges.push(edge(id, source, target, pairs, relation.foreignKey, { ...extra, provenance: "unverified" }));
   }
 
   for (const [i, { model, table: tableName, foreignKey }] of relations.databaseOnly.entries()) {
     const value = shown(foreignKey);
     const sourceTable = model !== null ? tableOfModel.get(model) : tables.find((table) => table.model === null && table.name === tableName);
-    const targetTable = tables.find(
-      (table) => table.name === value.references.table && (value.references.schema === null || table.schema === null || table.schema === value.references.schema),
-    );
+    const targetTable = referencedTable(value);
     // A key into a table outside the panel's metadata has no card to point at; Relations still lists it.
     const source = sourceTable && cardById.get(tableCardId(sourceTable));
     const target = targetTable && cardById.get(tableCardId(targetTable));
     if (!source || !target) continue;
-    const references = value.references.columns;
-    const pairs = value.columns.map((from, position) => ({ from, to: references?.[position] ?? "" }));
-    edges.push(edge("database-key:" + i + ":" + tableName + "." + value.columns.join(","), source, target, resolvePairs(pairs, source, target, targetTable), foreignKey, {
+    edges.push(edge("database-key:" + i + ":" + tableName + "." + value.columns.join(","), source, target, resolvePairs(pairsOf(value), source, target, targetTable), foreignKey, {
+      provenance: "verified",
       label: tableName + " (" + value.columns.join(", ") + ")",
       type: null,
     }));
