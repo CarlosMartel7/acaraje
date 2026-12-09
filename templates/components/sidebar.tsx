@@ -12,6 +12,7 @@ const Sprout = imp("Sprout@lucide-react")
 const Cloud = imp("Cloud@lucide-react")
 const Upload = imp("Upload@lucide-react")
 const FolderOpen = imp("FolderOpen@lucide-react")
+const ScrollText = imp("ScrollText@lucide-react")
 const ChevronDown = imp("ChevronDown@lucide-react")
 const Shrimp = imp("Shrimp@lucide-react")
 const LucideIcon = imp("t:LucideIcon@lucide-react")
@@ -173,6 +174,7 @@ export function Sidebar() {
             <SubLink href={driveHref} label="Upload" icon={${Upload}} isActive={pathname === driveHref} />
             <SubLink href={driveViewHref} label="View" icon={${FolderOpen}} isActive={isWithin(pathname, driveViewHref)} />
           </NavGroup>
+          <NavLink href={${acarajePath}("/audit")} label="Audit Logs" icon={${ScrollText}} pathname={pathname} />
         </div>
       </nav>
 

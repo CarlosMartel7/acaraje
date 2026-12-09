@@ -47,7 +47,7 @@ export declare class NextResponse extends Response {
   // lib/db.ts and lib/prisma.ts export these clients; the real ones need a database driver or a
   // generated Prisma client. Prisma's delegates are reached by model name, hence the index type.
   fs.writeFileSync(path.join(stubs, "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
-  fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: Record<string, any>;\n`);
+  fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: import("@prisma/client").PrismaClient;\n`);
   // The Prisma REST routes type the request body with the generated client's input types, which
   // exist once per model; declare them for every model the panel has routes for. Data Import also
   // writes Prisma's null sentinels (Prisma.DbNull).
@@ -55,7 +55,7 @@ export declare class NextResponse extends Response {
   const models = fs.existsSync(crudDir) ? fs.readdirSync(crudDir).filter((name) => fs.statSync(path.join(crudDir, name)).isDirectory()) : [];
   fs.writeFileSync(
     path.join(stubs, "prisma-client.d.ts"),
-    `export declare namespace Prisma {\n  const DbNull: unknown;\n  const JsonNull: unknown;\n${models
+    `${PRISMA_CLIENT_TYPES}export declare namespace Prisma {\n  type TransactionClient = ${TRANSACTION_CLIENT};\n  const DbNull: unknown;\n  const JsonNull: unknown;\n${models
       .map((model) => `  type ${model}UncheckedCreateInput = Record<string, unknown>;\n  type ${model}UncheckedUpdateInput = Record<string, unknown>;\n`)
       .join("")}}\n`,
   );
@@ -93,6 +93,9 @@ export declare function internalError(err: unknown, fallback: string): never;
     path.join(stubs, "lib-auth.d.ts"),
     `export declare function requireAuthResponse(): Promise<{ session: unknown; error?: undefined } | { session?: undefined; error: Response }>;\n`,
   );
+  // lib/audit/actor.ts reads the session; a check of the CRUD code alone has no lib/auth/session.ts.
+  const sessionPath = fs.existsSync(path.join(dir, "lib", "auth", "session.ts")) ? {} : { "@/lib/auth/session": ["./auth-session.d.ts"] };
+  fs.writeFileSync(path.join(stubs, "auth-session.d.ts"), `export declare function getSession(): Promise<{ username: string } | null>;\n`);
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -115,6 +118,7 @@ export declare function internalError(err: unknown, fallback: string): never;
           "@prisma/client": ["./prisma-client.d.ts"],
           "@/server/trpc/init": ["./trpc-init.d.ts"],
           "@/lib/auth": ["./lib-auth.d.ts"],
+          ...sessionPath,
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
           "next/headers": ["./next-headers.d.ts"],
@@ -130,8 +134,12 @@ export declare function internalError(err: unknown, fallback: string): never;
         "../lib/crud/**/*.ts",
         "../lib/export/**/*.ts",
         "../lib/import/**/*.ts",
+        // Audit Logs: the contract, the write context and the viewer's queries, with their routes.
+        "../lib/audit/**/*.ts",
         "../lib/parsed-schema.ts",
         "../app/api/crud/**/*.ts",
+        "../app/api/audit/**/*.ts",
+        "../server/trpc/routers/audit.ts",
         // The export download and import routes, in both API layers; they pull in lib/export,
         // lib/import and lib/auth (the real login check, lib/auth/require-auth.ts).
         "../app/api/export/**/*.ts",
@@ -179,13 +187,26 @@ export declare function internalError(err: unknown, fallback: string): never;
  * lib/prisma.ts needs a generated Prisma client, and the Kysely client needs a driver. Same result
  * contract as typeCheckPanel.
  */
+// A transaction client's delegates (tx.product.deleteMany(...)) and raw queries all return
+// promises, as Prisma's do, so a transaction's result keeps a type.
+const TRANSACTION_CLIENT = "Record<string, Record<string, (...args: any[]) => Promise<any>>> & { $queryRawUnsafe(...args: any[]): Promise<any>; $executeRawUnsafe(...args: any[]): Promise<any> }";
+
+// What lib/audit/context.ts uses of the generated Prisma Client: an interactive transaction.
+const PRISMA_CLIENT_TYPES = `export declare type PrismaClient = Record<string, any> & {
+  $transaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>, options?: unknown): Promise<T>;
+};
+`;
+
 export function typeCheckBetterAuth(dir: string): string {
   const stubs = path.join(dir, STUBS_DIR);
   fs.mkdirSync(stubs, { recursive: true });
   fs.writeFileSync(path.join(stubs, "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
   fs.writeFileSync(path.join(stubs, "prisma.d.ts"), `export declare const prisma: any;\n`);
   // The generated Prisma Client's namespace, for the sentinels Data Import writes (Prisma.DbNull).
-  fs.writeFileSync(path.join(stubs, "prisma-client.d.ts"), `export declare namespace Prisma {\n  const DbNull: unknown;\n  const JsonNull: unknown;\n}\n`);
+  fs.writeFileSync(
+    path.join(stubs, "prisma-client.d.ts"),
+    `${PRISMA_CLIENT_TYPES}export declare namespace Prisma {\n  type TransactionClient = ${TRANSACTION_CLIENT};\n  const DbNull: unknown;\n  const JsonNull: unknown;\n}\n`,
+  );
   // lib/parsed-schema.ts is typed with the panel's global PrismaSchema types.
   fs.writeFileSync(path.join(stubs, "global.d.ts"), writeGlobalTypes().toString());
   // The parts of Next.js the generated auth routes and proxy use (Next isn't installed here).

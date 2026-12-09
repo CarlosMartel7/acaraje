@@ -1,6 +1,7 @@
 import { code, imp } from "ts-poet";
 import type { SqlDialect } from "../../../api/crud/[model]/sql";
 
+const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
 const TRPCError = imp("TRPCError@@trpc/server");
 const internalError = imp("internalError@@/server/trpc/init");
 const CrudHandlers = imp("t:CrudHandlers@@/server/trpc/routers/crud/types");
@@ -11,7 +12,11 @@ const buildKyselyWhere = imp("buildKyselyWhere@@/lib/crud/kysely-filters");
 const applyKyselyOrder = imp("applyKyselyOrder@@/lib/crud/kysely-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
 const duplicateKyselyRecord = imp("duplicateKyselyRecord@@/lib/crud/kysely-duplication");
+const insertRecord = imp("insertRecord@@/lib/crud/kysely-writes");
+const updateRecord = imp("updateRecord@@/lib/crud/kysely-writes");
 const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
+const withAuditContext = imp("withAuditContext@@/lib/audit/context");
+const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -90,15 +95,12 @@ export const handlers: ${CrudHandlers} = {
     return record;
   },
 
-  // .returningAll() works on Postgres and SQLite; MySQL has no RETURNING clause, so swap these
-  // for a plain .execute() followed by a re-fetch on that dialect.
+  // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
   async create(data) {
     try {
-      return await ${db}
-        .insertInto(${tableName} as any)
-        .values(${sanitizeInput}(data) as any)
-        .returningAll()
-        .executeTakeFirstOrThrow();
+      return await ${withAuditContext}(${db}, await ${panelAuditContext}("Create"), (trx) =>
+        ${insertRecord}(trx, ${tableName}, ${sanitizeInput}(data)),
+      );
     } catch (err) {
       ${internalError}(err, "Failed to create record");
     }
@@ -106,12 +108,9 @@ export const handlers: ${CrudHandlers} = {
 
   async update(id, data) {
     try {
-      return await ${db}
-        .updateTable(${tableName} as any)
-        .set(${sanitizeInput}(data) as any)
-        .where("id" as any, "=", id)
-        .returningAll()
-        .executeTakeFirstOrThrow();
+      return await ${withAuditContext}(${db}, await ${panelAuditContext}("Update"), (trx) =>
+        ${updateRecord}(trx, ${tableName}, id, ${sanitizeInput}(data)),
+      );
     } catch (err) {
       ${internalError}(err, "Failed to update record");
     }
@@ -119,7 +118,9 @@ export const handlers: ${CrudHandlers} = {
 
   async delete(id) {
     try {
-      await ${db}.deleteFrom(${tableName} as any).where("id" as any, "=", id).execute();
+      await ${withAuditContext}(${db}, await ${panelAuditContext}("Delete"), (trx) =>
+        trx.deleteFrom(${tableName} as any).where("id" as any, "=", id).execute(),
+      );
       return { success: true };
     } catch (err) {
       ${internalError}(err, "Failed to delete record");
@@ -128,7 +129,9 @@ export const handlers: ${CrudHandlers} = {
 
   async deleteMany(ids) {
     try {
-      const result = await ${db}.deleteFrom(${tableName} as any).where("id" as any, "in", ids).executeTakeFirst();
+      const result = await ${withAuditContext}(${db}, await ${panelAuditContext}("Delete"), (trx) =>
+        trx.deleteFrom(${tableName} as any).where("id" as any, "in", ids).executeTakeFirst(),
+      );
       return { success: true, deleted: Number(result.numDeletedRows ?? 0) };
     } catch (err) {
       ${internalError}(err, "Failed to delete records");
@@ -137,7 +140,9 @@ export const handlers: ${CrudHandlers} = {
 
   async deleteAll() {
     try {
-      const result = await ${db}.deleteFrom(${tableName} as any).executeTakeFirst();
+      const result = await ${withAuditContext}(${db}, await ${panelAuditContext}("Delete"), (trx) =>
+        trx.deleteFrom(${tableName} as any).executeTakeFirst(),
+      );
       return { success: true, deleted: Number(result.numDeletedRows ?? 0) };
     } catch (err) {
       ${internalError}(err, "Failed to delete records");
@@ -151,9 +156,11 @@ export const handlers: ${CrudHandlers} = {
         sourceId: id,
         request,
         dialect: ${JSON.stringify(dialect)},
+        audit: await ${panelAuditContext}("Duplicate"),
       });
     } catch (err) {
       if (err instanceof ${DuplicationError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });
+      if (err instanceof ${AuditEventTooLargeError}) throw new ${TRPCError}({ code: "PAYLOAD_TOO_LARGE", message: err.message });
       // Unexpected: the driver's message can carry hosts, credentials or row values, so it stays in the server log.
       console.error("Failed to duplicate record", err);
       throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "Failed to duplicate record" });

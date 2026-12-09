@@ -43,6 +43,8 @@ export declare class NextResponse extends Response {
   );
   // lib/db.ts exports this type; stubbing it keeps the pg driver out of the check.
   fs.writeFileSync(path.join(dir, "stubs", "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
+  // lib/audit/actor.ts reads the session, which generateAuth (not run here) writes.
+  fs.writeFileSync(path.join(dir, "stubs", "auth-session.d.ts"), `export declare function getSession(): Promise<{ username: string } | null>;\n`);
 
   fs.writeFileSync(
     path.join(dir, "tsconfig.json"),
@@ -58,6 +60,7 @@ export declare class NextResponse extends Response {
         types: [],
         paths: {
           "@/lib/db": ["./stubs/db.d.ts"],
+          "@/lib/auth/session": ["./stubs/auth-session.d.ts"],
           "@/*": ["./*"],
           "next/server": ["./stubs/next-server.d.ts"],
           kysely: [path.join(ROOT, "node_modules", "kysely")],

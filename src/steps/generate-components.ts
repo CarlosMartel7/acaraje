@@ -69,6 +69,10 @@ import writeSeederIndexComponent from '../../templates/components/routes/seeder/
 
 import writeSkeletonsComponent from '../../templates/components/routes/skeletons'
 
+import writeAuditLogsContent from '../../templates/components/routes/audit/index'
+import writeAuditEventDetail from '../../templates/components/routes/audit/event-detail'
+import writeAuditFormat from '../../templates/components/routes/audit/audit-format'
+
 import writeButtonComponent from '../../templates/components/ui/button'
 import writeCardComponent from '../../templates/components/ui/card'
 import writeCheckboxComponent from '../../templates/components/ui/checkbox'
@@ -104,6 +108,10 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/new/index.tsx': writeCrudNewContent,
   'routes/crud/[model]/edit/[[api-calls]].tsx': writeCrudEditApiCalls,
   'routes/crud/[model]/edit/index.tsx': writeCrudEditContent,
+
+  'routes/audit/index.tsx': writeAuditLogsContent,
+  'routes/audit/event-detail.tsx': writeAuditEventDetail,
+  'routes/audit/audit-format.ts': writeAuditFormat,
 
   'routes/dashboard/[[api-calls]].tsx': writeDashboardApiCalls,
   'routes/dashboard/index.tsx': writeDashboardContent,

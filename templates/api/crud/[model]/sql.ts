@@ -1,6 +1,7 @@
 import { code, imp } from "ts-poet";
 
 // Ts-poet imports
+const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
 const NextRequest = imp("NextRequest@next/server");
 const NextResponse = imp("NextResponse@next/server");
 const parseFiltersParam = imp("parseFiltersParam@@/lib/crud/resolve-filters");
@@ -9,6 +10,9 @@ const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
 const buildKyselyWhere = imp("buildKyselyWhere@@/lib/crud/kysely-filters");
 const applyKyselyOrder = imp("applyKyselyOrder@@/lib/crud/kysely-filters");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
+const withAuditContext = imp("withAuditContext@@/lib/audit/context");
+const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
+const insertRecord = imp("insertRecord@@/lib/crud/kysely-writes");
 
 /** The database a pure-SQL project targets, as the Kysely adapter (lib/crud/kysely-filters.ts) names it. */
 export type SqlDialect = "postgresql" | "mysql" | "sqlite";
@@ -103,16 +107,15 @@ export const writeCreateFoo = (
     const body = await req.json();
     const sanitized = ${sanitizeInput}(body);
 
-    // .returningAll() works on Postgres and SQLite; MySQL has no RETURNING clause, so swap this
-    // for a plain .execute() followed by a re-fetch on that dialect.
-    const record = await ${db}
-      .insertInto("${table}")
-      .values(sanitized as any)
-      .returningAll()
-      .executeTakeFirstOrThrow();
+    // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
+    const record = await ${withAuditContext}(${db}, await ${panelAuditContext}("Create"), (trx) =>
+      ${insertRecord}(trx, "${table}", sanitized),
+    );
 
     return ${NextResponse}.json(record, { status: 201 });
   } catch (err: any) {
+    // Nothing was changed; the message tells the user to retry in smaller batches.
+    if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json({ error: err.message || "Failed to create record" }, { status: 500 });
   }
 }
@@ -133,8 +136,9 @@ export async function DELETE(
   try {
 
     const body = await req.json();
+    const audit = await ${panelAuditContext}("Delete");
     if (body.all === true) {
-      const result = await ${db}.deleteFrom("${table}").executeTakeFirst();
+      const result = await ${withAuditContext}(${db}, audit, (trx) => trx.deleteFrom("${table}").executeTakeFirst());
       return ${NextResponse}.json({ success: true, deleted: Number(result.numDeletedRows ?? 0) });
     }
 
@@ -143,9 +147,11 @@ export async function DELETE(
       return ${NextResponse}.json({ error: "No ids provided" }, { status: 400 });
     }
 
-    const result = await ${db}.deleteFrom("${table}").where("id", "in", ids).executeTakeFirst();
+    const result = await ${withAuditContext}(${db}, audit, (trx) => trx.deleteFrom("${table}").where("id", "in", ids).executeTakeFirst());
     return ${NextResponse}.json({ success: true, deleted: Number(result.numDeletedRows ?? 0) });
   } catch (err: any) {
+    // Nothing was changed; the message tells the user to retry in smaller batches.
+    if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json(
       { error: err.message || "Failed to delete records" },
       { status: 500 }

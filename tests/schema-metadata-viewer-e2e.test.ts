@@ -401,10 +401,15 @@ describe("runtime browsing", () => {
     };
     walk(dir);
 
-    test(`no page or endpoint reads the catalog (${api})`, () => {
+    // Audit Logs is the one runtime catalog reader, by design: whether the AuditLogs table exists
+    // and has the contract's columns, and which tables have capture triggers, change outside any
+    // update-schema run, so lib/audit checks them live (README, Audit Logs).
+    const AUDIT_RUNTIME_CHECKS = ["lib/audit/context.ts", "lib/audit/queries.ts"];
+
+    test(`no page or endpoint reads the catalog, other than Audit Logs' setup checks (${api})`, () => {
       expect(runtimeFiles.length).toBeGreaterThan(20);
       const readers = runtimeFiles.filter((file) => /information_schema|pg_catalog|sqlite_master|pragma_|acaraje-catalog/i.test(fs.readFileSync(file, "utf-8")));
-      expect(readers.map((file) => path.relative(dir, file))).toEqual([]);
+      expect(readers.map((file) => path.relative(dir, file)).filter((file) => !AUDIT_RUNTIME_CHECKS.includes(file))).toEqual([]);
     });
 
     test(`the metadata endpoints are read-only and need a session (${api})`, () => {

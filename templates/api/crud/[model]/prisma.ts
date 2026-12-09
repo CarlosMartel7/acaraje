@@ -2,6 +2,7 @@ import { code, imp } from "ts-poet";
 import { RecordIdKind } from "../../../lib/crud/record-ids";
 
 // Ts-poet imports
+const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
 const NextRequest = imp("NextRequest@next/server");
 const NextResponse = imp("NextResponse@next/server");
 const parseFiltersParam = imp("parseFiltersParam@@/lib/crud/resolve-filters");
@@ -11,6 +12,11 @@ const buildPrismaListArgs = imp("buildPrismaListArgs@@/lib/crud/prisma-filters")
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
 const parseRecordIds = imp("parseRecordIds@@/lib/crud/record-ids");
 const Prisma = imp("Prisma@@prisma/client");
+const withAuditContext = imp("withAuditContext@@/lib/audit/context");
+const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
+
+// The delegate expression ("prisma.product") as reached through a transaction client ("tx.product").
+const inTransaction = (prisma: string) => prisma.replace(/^prisma\./, "tx.");
 
 export function writeReadFoo(
   model: PrismaSchema.PrismaModel,
@@ -93,10 +99,12 @@ export const writeCreateFoo = (
     const body = await req.json();
     const sanitized = ${sanitizeInput}(body) as ${Prisma}.${modelName}UncheckedCreateInput;
 
-    const record = await ${prisma}.create({ data: sanitized });
+    const record = await ${withAuditContext}(prisma, await ${panelAuditContext}("Create"), (tx) => ${inTransaction(prisma)}.create({ data: sanitized }));
 
     return ${NextResponse}.json(record, { status: 201 });
   } catch (err: any) {
+    // Nothing was changed; the message tells the user to retry in smaller batches.
+    if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json({ error: err.message || "Failed to create record" }, { status: 500 });
   }
 }
@@ -117,8 +125,9 @@ export async function DELETE(
   try {
 
     const body = await req.json();
+    const audit = await ${panelAuditContext}("Delete");
     if (body.all === true) {
-      const result = await ${prisma}.deleteMany({});
+      const result = await ${withAuditContext}(prisma, audit, (tx) => ${inTransaction(prisma)}.deleteMany({}));
       return ${NextResponse}.json({ success: true, deleted: result.count });
     }
 
@@ -131,9 +140,11 @@ export async function DELETE(
       return ${NextResponse}.json({ error: "Invalid id" }, { status: 400 });
     }
 
-    const result = await ${prisma}.deleteMany({ where: { id: { in: ids } } });
+    const result = await ${withAuditContext}(prisma, audit, (tx) => ${inTransaction(prisma)}.deleteMany({ where: { id: { in: ids } } }));
     return ${NextResponse}.json({ success: true, deleted: result.count });
   } catch (err: any) {
+    // Nothing was changed; the message tells the user to retry in smaller batches.
+    if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json(
       { error: err.message || "Failed to delete records" },
       { status: 500 }

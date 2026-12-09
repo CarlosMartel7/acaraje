@@ -30,6 +30,7 @@ import writeExportBudget from '../../templates/lib/export/budget'
 import writeExportRead from '../../templates/lib/export/read'
 import writeExportRoute from '../../templates/api/export/[model]/route'
 import writeRecordIds, { recordIdKind } from '../../templates/lib/crud/record-ids'
+import writeKyselyWrites from '../../templates/lib/crud/kysely-writes'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -48,6 +49,11 @@ import writeImportClient from '../../templates/lib/import/client'
 import writeImportPreviewRoute from '../../templates/api/import/[model]/preview/route'
 import writeImportCommitRoute from '../../templates/api/import/[model]/commit/route'
 import writeImportInfoRoute from '../../templates/api/import/[model]/route'
+import writeAuditContract from '../../templates/lib/audit/contract'
+import { writeAuditActor, writeAuditContext } from '../../templates/lib/audit/context'
+import { writeAuditDatabase, writeAuditQueries } from '../../templates/lib/audit/queries'
+import { writeAuditEventRoute, writeAuditListRoute } from '../../templates/api/audit/routes'
+import writeAuditRouter from '../../templates/trpc/routers/audit'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
 import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
@@ -133,6 +139,8 @@ export function generateCRUD(
     // (it comes straight from the validated "prov" prompt), so this cast is safe.
     const dbProvider = schema.datasource!.provider as "postgresql" | "mysql" | "sqlite"
     generateDatabaseClient("pure-sql", dbProvider, baseDir)
+    // Creating and updating a record, answered with the record as stored on this database.
+    fs.writeFileSync(path.join(libCrudDir, "kysely-writes.ts"), writeKyselyWrites(dbProvider).toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
@@ -149,6 +157,7 @@ export function generateCRUD(
   )
 
   generateImport(schema, orm, baseDir)
+  generateAudit(schema, orm, api, baseDir)
 
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)
@@ -207,6 +216,32 @@ function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir:
   fs.writeFileSync(path.join(routesDir, "preview", "route.ts"), writeImportPreviewRoute().toString())
   fs.mkdirSync(path.join(routesDir, "commit"), { recursive: true })
   fs.writeFileSync(path.join(routesDir, "commit", "route.ts"), writeImportCommitRoute().toString())
+}
+
+// Audit Logs' server code, under lib/audit/: the event contract the panel reads and writes, the
+// audit context its writes carry to the triggers (for the project's client and database), the
+// actor of the current request, and the viewer's read-only queries. They are served by
+// app/api/audit/** (REST) or server/trpc/routers/audit.ts (tRPC).
+function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-sql", api: ApiLayer, baseDir: string) {
+  const auditDir = path.join(baseDir, "lib", "audit")
+  fs.mkdirSync(auditDir, { recursive: true })
+  const dialect = (schema.datasource?.provider ?? "postgresql") as "postgresql" | "mysql" | "sqlite"
+  fs.writeFileSync(path.join(auditDir, "contract.ts"), writeAuditContract().toString())
+  fs.writeFileSync(path.join(auditDir, "context.ts"), writeAuditContext(orm, dialect).toString())
+  fs.writeFileSync(path.join(auditDir, "actor.ts"), writeAuditActor().toString())
+  fs.writeFileSync(path.join(auditDir, "queries.ts"), writeAuditQueries(dialect).toString())
+  fs.writeFileSync(path.join(auditDir, "database.ts"), writeAuditDatabase(orm).toString())
+
+  if (api === "trpc") {
+    const routersDir = path.join(baseDir, "server", "trpc", "routers")
+    fs.mkdirSync(routersDir, { recursive: true })
+    fs.writeFileSync(path.join(routersDir, "audit.ts"), writeAuditRouter().toString())
+    return
+  }
+  const routeDir = path.join(baseDir, "app", "api", "audit")
+  fs.mkdirSync(path.join(routeDir, "[id]"), { recursive: true })
+  fs.writeFileSync(path.join(routeDir, "route.ts"), writeAuditListRoute().toString())
+  fs.writeFileSync(path.join(routeDir, "[id]", "route.ts"), writeAuditEventRoute().toString())
 }
 
 // One crud router (server/trpc/routers/crud/index.ts) dispatching on input.model to per-model

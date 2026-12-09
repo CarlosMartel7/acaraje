@@ -43,6 +43,10 @@ export const protectedProcedure = t.procedure.use(async ({ ctx, next }) => {
  *  so a router keeps an actionable message by throwing one. */
 export function internalError(err: unknown, fallback: string): never {
   if (err instanceof ${TRPCError}) throw err;
+  // An error the panel made to be shown (lib/audit/context.ts's AuditEventTooLargeError) names its
+  // tRPC code, and its message carries no driver detail.
+  const trpcCode = err instanceof Error ? (err as { trpcCode?: unknown }).trpcCode : undefined;
+  if (trpcCode === "PAYLOAD_TOO_LARGE") throw new ${TRPCError}({ code: trpcCode, message: (err as Error).message });
   throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: fallback, cause: err });
 }
 `;

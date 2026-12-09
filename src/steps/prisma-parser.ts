@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { isPrismaImportLedger } from "../shared/import-ledger";
 import { declarePrismaTables } from "../metadata/prisma-declarations";
+import { isPrismaAuditLog } from "../shared/audit-log";
 
 /** Built-in Prisma scalar types (field type is not another model/enum). */
 const PRISMA_SCALAR_TYPES = new Set([
@@ -203,10 +204,12 @@ export function prismaParser(schemaPath?: string): PrismaSchema.ParsedSchema {
   const rawContent = fs.readFileSync(filePath, "utf-8");
 
   // The Data Import ledger model is the panel's own bookkeeping, never a table it manages. A
-  // project model that only shares its name is kept (see importLedgerCollision).
-  const modelBlocks = extractPrismaBlock(rawContent, "model").filter(
-    (b) => !isPrismaImportLedger({ name: b.name, mapName: blockMapName(b.lines), fieldNames: blockFieldNames(b.lines) }),
-  );
+  // project model that only shares its name is kept (see importLedgerCollision). The audit table
+  // is read only by Audit Logs, so it never becomes a record page either (see shared/audit-log.ts).
+  const modelBlocks = extractPrismaBlock(rawContent, "model").filter((b) => {
+    const model = { name: b.name, mapName: blockMapName(b.lines), fieldNames: blockFieldNames(b.lines) };
+    return !isPrismaImportLedger(model) && !isPrismaAuditLog(model);
+  });
   const enumBlocks = extractPrismaBlock(rawContent, "enum");
 
   const modelNames = new Set(modelBlocks.map((b) => b.name));
