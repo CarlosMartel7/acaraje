@@ -432,6 +432,22 @@ next to what the database itself reports. Each item is marked:
 | database only | In the database, but not declared in the schema. |
 | unverified | Declared in the schema; the database catalog hasn't confirmed it. |
 
+**Models** also has a **List** / **Diagram** switch (the diagram's address ends in `?view=diagram`).
+The diagram shows every model, and every table only the database has, as a card listing all its
+columns with their types, nullability (`?`) and `PK` / `FK` tags. Each foreign key is a line between
+the exact columns it links; a composite key draws one line per column pair.
+
+- A **solid line** is a key the database catalog confirmed, drawn as the database has it.
+- A **dashed line** is a key only the schema declares, or one the catalog hasn't confirmed.
+- A line between two card headers, labelled **column mapping unavailable**, links tables whose
+  columns can't be paired from the metadata.
+
+Selecting a card or a line highlights its columns and the cards it links and dims the rest; no card
+is ever hidden. The selection says in words whether the key is verified, lists its column pairs,
+and links to **Open in List** and **View in Relations** for the full details. You can pan, zoom and
+drag cards, and **Fit all** brings the whole schema back into view. Dragged positions aren't saved:
+opening the diagram again lays it out afresh.
+
 The pages read saved snapshots (`lib/parsed-schema.ts`, `lib/parsed-routines.ts`), never the live
 database, so they're read-only and cost no queries. The snapshots are refreshed together, by the
 CLI only:
