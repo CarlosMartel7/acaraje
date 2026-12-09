@@ -64,6 +64,8 @@ import writeSchemasContent from '../../templates/components/routes/schemas/index
 import writeSchemaModelsTab from '../../templates/components/routes/schemas/models'
 import writeSchemaMetadata from '../../templates/components/routes/schemas/metadata'
 import writeSchemaModelViewer from '../../templates/components/routes/schemas/viewer'
+import writeSchemaDiagramView from '../../templates/components/routes/schemas/diagram'
+import writeDiagramCard from '../../templates/components/routes/schemas/diagram-card'
 
 import writeSeederApiCallsComponent from '../../templates/components/routes/seeder/[[api-calls]]'
 import writeSeederConfigPanelComponent from '../../templates/components/routes/seeder/config-panel'
@@ -140,6 +142,8 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/schemas/metadata.tsx': writeSchemaMetadata,
   'routes/schemas/models.tsx': writeSchemaModelsTab,
   'routes/schemas/viewer.tsx': writeSchemaModelViewer,
+  'routes/schemas/diagram.tsx': writeSchemaDiagramView,
+  'routes/schemas/diagram-card.tsx': writeDiagramCard,
 
   'routes/seeder/[[api-calls]].tsx': writeSeederApiCallsComponent,
   'routes/seeder/config-panel.tsx': writeSeederConfigPanelComponent,

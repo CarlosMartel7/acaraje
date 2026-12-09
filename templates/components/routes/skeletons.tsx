@@ -104,8 +104,8 @@ export function DashboardSkeleton() {
   );
 }
 
-export function SchemasHeader() {
-  return <PageHeader title="Schema Explorer" description="Browse models, enums and their fields" />;
+export function SchemasHeader({ actions }: { actions?: React.ReactNode }) {
+  return <PageHeader title="Schema Explorer" description="Browse models, enums and their fields" actions={actions} />;
 }
 
 /** Skeleton for the tabs, filter and model list inside the left-hand card. */

@@ -362,3 +362,73 @@ describe("the automatic layout", () => {
     ]);
   });
 });
+
+describe("the Models diagram", () => {
+  const dir = panel(parse("prisma", PRISMA));
+  const read = (file: string) => fs.readFileSync(path.join(dir, "components", "routes", "schemas", file), "utf-8");
+  // The components' third-party modules aren't installed in the CLI; only flowEdges is called.
+  const stubs = {
+    "@xyflow/react/dist/style.css": {},
+    "@xyflow/react": { MarkerType: { ArrowClosed: "arrowclosed" }, Position: { Left: "left", Right: "right" } },
+    react: {},
+    "lucide-react": {},
+    "@/lib/utils": {},
+    "@/components/ui/card": {},
+    "@/components/ui/skeleton": {},
+    "@/query/hooks/use-relations": {},
+  };
+  const view = () => loadGeneratedModule(dir, "components/routes/schemas/diagram.tsx", stubs);
+
+  async function flow(change?: (relations: Relations.RelationsData) => Relations.RelationsData) {
+    const { schemas, relations } = await responses(dir);
+    const diagram = diagramOf(dir, schemas, change ? change(relations) : relations);
+    const positions = loadGeneratedModule(dir, "lib/schema-diagram-layout.ts").layoutDiagram(diagram);
+    return view().flowEdges(diagram, positions) as { id: string; source: string; target: string; sourceHandle: string; targetHandle: string; label?: string; data: { relationship: SchemaDiagram.Edge } }[];
+  }
+
+  test("a composite key draws one line per column pair, all carrying the one relationship", async () => {
+    const lines = (await flow()).filter((e) => e.data.relationship.id === "relation:Order.customer");
+    // Order references Customer, which is laid out to its left: lines leave Order's left side.
+    expect(lines.map(({ id, sourceHandle, targetHandle }) => ({ id, sourceHandle, targetHandle }))).toEqual([
+      { id: "relation:Order.customer#0", sourceHandle: "column:tenant_id:source:left", targetHandle: "column:tenantId:target:right" },
+      { id: "relation:Order.customer#1", sourceHandle: "column:customer_id:source:left", targetHandle: "column:id:target:right" },
+    ]);
+  });
+
+  test("a self-relation loops on the card's right side", async () => {
+    const [line] = (await flow()).filter((e) => e.data.relationship.id === "relation:Employee.manager");
+    expect(line).toMatchObject({ source: "model:Employee", target: "model:Employee", sourceHandle: "column:managerId:source:right", targetHandle: "column:id:target:right" });
+  });
+
+  test("a relationship without a column mapping links the card headers, and says so", async () => {
+    const lines = await flow((relations) => ({ ...relations, relations: relations.relations.map((r) => (r.fromField === "customer" ? { ...r, columnPairs: [] } : r)) }));
+    expect(lines.filter((e) => e.data.relationship.id === "relation:Order.customer")).toEqual([
+      expect.objectContaining({ id: "relation:Order.customer", sourceHandle: "card:source:left", targetHandle: "card:target:right", label: "column mapping unavailable" }),
+    ]);
+  });
+
+  test("every column and every card header has handles on both sides", () => {
+    const card = read("diagram-card.tsx");
+    expect(card).toContain("<Handles column={column.name} />");
+    expect(card).toContain("<Handles column={null} />");
+    expect(card).toContain('(["source", "target"] as const)');
+    expect(card).toContain('(["left", "right"] as const)');
+  });
+
+  test("Models switches between List and Diagram, and the diagram fits the whole schema on opening", () => {
+    const index = read("index.tsx");
+    expect(index).toContain('<TabsTrigger value="list"');
+    expect(index).toContain('<TabsTrigger value="diagram"');
+    expect(index).toContain('searchParams.get("view") === "diagram"');
+    expect(index).toContain("<SchemaDiagramView schemas={data} />");
+    const diagram = read("diagram.tsx");
+    expect(diagram).toMatch(/\n\s+fitView\n/);
+    expect(diagram).toContain('import "@xyflow/react/dist/style.css";');
+  });
+
+  test("the diagram is drawn from the Schemas and Relations responses only", () => {
+    const imports = [read("diagram.tsx"), read("diagram-card.tsx")].join("\n").match(/^import .*$/gm)!.join("\n");
+    expect(imports).not.toMatch(/@\/lib\/(db|prisma|parsed-schema|parsed-routines)|acaraje-catalog|fetch\(/);
+    expect(read("diagram.tsx")).toContain("useRelations()");
+  });
+});
