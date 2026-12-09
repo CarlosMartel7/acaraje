@@ -11,7 +11,8 @@ import { AUDIT_LOG_TABLE, AUDIT_MARKER_VARIABLE } from "../shared/audit-log";
 // - INSERT keeps the captured initial values, DELETE the captured last values, UPDATE the before
 //   and after of each captured column whose value changed.
 // - An UPDATE that changes only unmonitored columns is still recorded, with no values. An UPDATE
-//   that changes nothing at all is not recorded.
+//   that changes nothing at all is not recorded. Values are compared exactly, whatever the
+//   column's collation: a change of letter case is a change.
 // - Record keys are stored as text; Decimal and BigInt values as text too, so no digit is lost
 //   when the panel parses the JSON. Other values keep the database's own JSON form.
 // - The event is written by the statement that made the change, so it commits or rolls back with
@@ -198,12 +199,15 @@ function affectedCount(source: string): string {
   return `CASE WHEN ${source} IS NULL THEN 1 ELSE 0 END`;
 }
 
-// Whether a column differs between OLD and NEW, nulls included.
+// Whether a column differs between OLD and NEW, nulls included. A column's own equality follows
+// its collation, which may ignore letter case (MySQL's default, SQLite's NOCASE, a nondeterministic
+// PostgreSQL collation), so the stored values are compared exactly: as jsonb on PostgreSQL (whose
+// text equality is bytewise), as binary strings on MySQL, with the BINARY collation on SQLite.
 function differs(p: Plan, name: string): string {
   const col = quoteIdent(p.dialect, name);
-  if (p.dialect === "postgresql") return `OLD.${col} IS DISTINCT FROM NEW.${col}`;
-  if (p.dialect === "mysql") return `NOT (OLD.${col} <=> NEW.${col})`;
-  return `OLD.${col} IS NOT NEW.${col}`;
+  if (p.dialect === "postgresql") return `to_jsonb(OLD.${col}) IS DISTINCT FROM to_jsonb(NEW.${col})`;
+  if (p.dialect === "mysql") return `NOT (CAST(OLD.${col} AS BINARY) <=> CAST(NEW.${col} AS BINARY))`;
+  return `OLD.${col} IS NOT NEW.${col} COLLATE BINARY`;
 }
 
 // ---------------------------------------------------------------------------------------------

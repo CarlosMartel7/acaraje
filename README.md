@@ -804,7 +804,8 @@ mode, how many records it changed, and a JSON payload:
   the trigger is configured to store them.
 - A column that appears with `null` was captured as null; a column that doesn't appear wasn't
   captured. An update that changed only columns you don't monitor is still recorded, with no
-  values. An update that changes nothing is not.
+  values. An update that changes nothing is not. Values are compared exactly, whatever the
+  column's collation, so changing only the letter case of a text is recorded.
 - One change from the panel is one event per table and operation: a bulk delete of 300 records is
   a single `DELETE` event of 300, and a duplication or an import batch a single `INSERT` event. A
   change made outside the panel is one event per record.
