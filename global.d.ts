@@ -218,6 +218,12 @@ declare namespace Schema {
     datasource: { provider: string; url: string } | null;
     generator: { provider: string } | null;
   }
+
+  /** What the Schemas endpoints return: the schema plus its published metadata. */
+  interface SchemasResponse extends SchemaData {
+    /** Tables, keys, constraints and indexes, declared and as the last catalog read verified them. */
+    metadata: SchemaMetadata.Snapshot;
+  }
 }
 
 /** Dashboard — stats overview */
@@ -245,6 +251,185 @@ declare namespace Dashboard {
   }
 }
 
+/**
+ * SchemaMetadata — tables, keys, constraints and indexes as the project schema declares them.
+ * Every list keeps the declared order (composite keys keep their column order). A null detail was
+ * not stated by the source; text the parser could not interpret is kept, as written, in unparsed.
+ */
+declare namespace SchemaMetadata {
+  type ReferentialAction = "CASCADE" | "RESTRICT" | "NO ACTION" | "SET NULL" | "SET DEFAULT";
+  type Direction = "ASC" | "DESC";
+
+  interface Column {
+    /** The column's name in the database (a Prisma field's @map, or the field name). */
+    name: string;
+    /** The panel field it backs, when it backs one (Prisma field names can differ from columns). */
+    field: string | null;
+    /** The type as written: a SQL type, or a Prisma type (its native @db type when given). */
+    type: string | null;
+    nullable: boolean | null;
+    /** The default expression as written, e.g. "CURRENT_TIMESTAMP" or "autoincrement()". */
+    default: string | null;
+    /** The expression of a generated (computed) column. */
+    generated: string | null;
+    autoIncrement: boolean;
+  }
+
+  /** A primary key or UNIQUE constraint: its columns in key order. */
+  interface Key {
+    name: string | null;
+    columns: string[];
+  }
+
+  interface Check {
+    name: string | null;
+    /** The column a column-level CHECK was written on. */
+    column: string | null;
+    expression: string;
+  }
+
+  /** One indexed element: a column, or an expression. */
+  interface IndexColumn {
+    column: string | null;
+    expression: string | null;
+    direction: Direction | null;
+  }
+
+  interface Index {
+    name: string | null;
+    unique: boolean;
+    /** Index columns in index order. */
+    columns: IndexColumn[];
+    /** The WHERE predicate of a partial index. */
+    predicate: string | null;
+    /** The access method or index kind when one was named (e.g. "gin", "Hash", "FULLTEXT"). */
+    method: string | null;
+  }
+
+  interface ForeignKey {
+    name: string | null;
+    /** Referencing columns, paired by position with references.columns. */
+    columns: string[];
+    references: {
+      schema: string | null;
+      table: string;
+      /** null when the key names no columns, which means the referenced table's primary key. */
+      columns: string[] | null;
+    };
+    onDelete: ReferentialAction | null;
+    onUpdate: ReferentialAction | null;
+  }
+
+  interface Table {
+    schema: string | null;
+    name: string;
+    columns: Column[];
+    primaryKey: Key | null;
+    uniques: Key[];
+    checks: Check[];
+    indexes: Index[];
+    foreignKeys: ForeignKey[];
+    /** Declarations kept as written because they could not be interpreted. */
+    unparsed: string[];
+  }
+
+  /** A database dialect whose catalog the CLI can read. */
+  type Dialect = "postgresql" | "mysql" | "sqlite";
+
+  /** Catalog details that may be missing: the dialect can't report them, or the database user can't read them. */
+  type CatalogSection = "checks" | "generated" | "routines" | "routine-definitions";
+
+  interface Unavailable {
+    section: CatalogSection;
+    /** unsupported: the dialect has no such detail; inaccessible: reading it failed (often privileges). */
+    kind: "unsupported" | "inaccessible";
+    reason: string;
+  }
+
+  interface Parameter {
+    name: string | null;
+    type: string;
+    mode: "IN" | "OUT" | "INOUT" | "VARIADIC" | "TABLE";
+  }
+
+  /** A stored function or procedure, identified by schema and signature (overloads differ by signature). */
+  interface Routine {
+    id: string;
+    schema: string | null;
+    name: string;
+    kind: "function" | "procedure" | "aggregate" | "window";
+    /** name(argument types), e.g. "double_amount(numeric)". */
+    signature: string;
+    parameters: Parameter[];
+    returns: string | null;
+    language: string | null;
+    /** The stored definition; null when the catalog doesn't expose it to this user. */
+    definition: string | null;
+  }
+
+  /** The installed schema as one catalog read saw it. */
+  interface Catalog {
+    dialect: Dialect;
+    tables: Table[];
+    /** null when routines couldn't be read (see unavailable). */
+    routines: Routine[] | null;
+    unavailable: Unavailable[];
+    /**
+     * PostgreSQL only: the panel connection's effective search path, in order. An unqualified table
+     * name is the table in the first of these schemas that has one; tables elsewhere aren't the panel's.
+     */
+    searchPath?: string[];
+  }
+
+  /**
+   * How the two sources agree on one object: match (both describe it, comparable details agree),
+   * differs (both describe it, some details differ: see differences), declared-only / verified-only
+   * (found in one source; matching is never guessed), unverified (no catalog snapshot to compare with).
+   */
+  type Provenance = "match" | "differs" | "declared-only" | "verified-only" | "unverified";
+
+  interface Compared<T> {
+    status: Provenance;
+    declared: T | null;
+    verified: T | null;
+    /** The details that differ, e.g. "onDelete" or "nullable". */
+    differences: string[];
+  }
+
+  interface TableMetadata {
+    /** The panel model, or null for a table only the database has. */
+    model: string | null;
+    schema: string | null;
+    name: string;
+    status: Provenance;
+    columns: Compared<Column>[];
+    primaryKey: Compared<Key> | null;
+    uniques: Compared<Key>[];
+    checks: Compared<Check>[];
+    indexes: Compared<Index>[];
+    foreignKeys: Compared<ForeignKey>[];
+    /** Declarations (or installed definitions) kept as written because they could not be interpreted. */
+    unparsed: string[];
+  }
+
+  type Verification =
+    /** verifiedAt: when a catalog read last confirmed exactly this content. */
+    | { status: "verified"; verifiedAt: string; dialect: Dialect }
+    | { status: "unverified"; reason: string };
+
+  /** lib/parsed-schema.ts's schemaMetadata: declarations reconciled with one catalog read. */
+  interface Snapshot {
+    verification: Verification;
+    tables: TableMetadata[];
+    unavailable: Unavailable[];
+  }
+
+  /** lib/parsed-routines.ts (server-only), published together with the Snapshot. */
+  type RoutineSnapshot =
+    | { status: "verified"; verifiedAt: string; dialect: Dialect; routines: Routine[] | null; unavailable: Unavailable[] }
+    | { status: "unavailable"; reason: string };
+}
+
 /** PrismaSchema — `lib/schema-parser` (raw Prisma file AST) */
 declare namespace PrismaSchema {
   interface PrismaField {
@@ -270,6 +455,9 @@ declare namespace PrismaSchema {
     fields: PrismaField[];
     mapName?: string;
     indexes: string[];
+    /** The table the model maps to, as the schema declares it. Missing in snapshots written
+     *  before declarations were recorded. */
+    table?: SchemaMetadata.Table;
   }
 
   interface PrismaEnum {
@@ -309,6 +497,52 @@ declare namespace Relations {
     fromField: string;
     to: string;
     type: "one-to-one" | "one-to-many" | "many-to-one" | "many-to-many";
+  }
+
+  /** A relation with the foreign key behind it, as declared and as verified in the database. */
+  interface RelationMetadata extends Relation {
+    /** The constraint's columns: each referencing column (on 'from') and the column it references (on 'to'), in key order. */
+    columnPairs: { from: string; to: string }[];
+    /** null when no foreign key in either source has the relation's columns. */
+    foreignKey: SchemaMetadata.Compared<SchemaMetadata.ForeignKey> | null;
+  }
+
+  /** A foreign key the database has but the schema doesn't declare as a relation. */
+  interface DatabaseOnlyForeignKey {
+    table: string;
+    model: string | null;
+    foreignKey: SchemaMetadata.Compared<SchemaMetadata.ForeignKey>;
+  }
+
+  interface RelationsData {
+    relations: RelationMetadata[];
+    databaseOnly: DatabaseOnlyForeignKey[];
+    verification: SchemaMetadata.Verification;
+  }
+}
+
+/** Functions & Procedures: the routines the last catalog read listed (lib/parsed-routines.ts). */
+declare namespace Routines {
+  /** A routine as the list shows it: everything but its definition, which only the detail serves. */
+  type Summary = Omit<SchemaMetadata.Routine, "definition"> & { hasDefinition: boolean };
+
+  type ListData =
+    | {
+        status: "verified";
+        verifiedAt: string;
+        dialect: SchemaMetadata.Dialect;
+        /** null when this database has no routines to list (e.g. SQLite). */
+        routines: Summary[] | null;
+        unavailable: SchemaMetadata.Unavailable[];
+      }
+    | { status: "unavailable"; reason: string };
+
+  interface Detail {
+    routine: SchemaMetadata.Routine;
+    verifiedAt: string;
+    dialect: SchemaMetadata.Dialect;
+    /** Why the definition is missing, when the catalog couldn't give it. */
+    definitionUnavailable: SchemaMetadata.Unavailable | null;
   }
 }
 

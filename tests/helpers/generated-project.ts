@@ -7,7 +7,7 @@ import { generateCRUD } from "../../src/steps/generate-crud";
 import { generateSeeder } from "../../src/steps/generate-seeder";
 import { generateAuth } from "../../src/steps/generate-auth";
 import { prismaParser } from "../../src/steps/prisma-parser";
-import { SqlDatabaseType, sqlParser } from "../../src/steps/sql-parser";
+import { SQL_DB_TYPES, sqlParser } from "../../src/steps/sql-parser";
 import { ApiLayer } from "../../src/shared/api-layer";
 
 export const SAMPLE_DBS = path.join(__dirname, "..", "sampleDBs");
@@ -17,11 +17,11 @@ export type ProjectOptions = {
   api?: ApiLayer;
   // Schema text the panel is generated from; defaults to the matching tests/sampleDBs fixture.
   schema?: string;
-  // The database a pure-SQL schema is written for (default SQLite).
-  sqlDialect?: SqlDatabaseType;
   protectedRoutes?: string[];
   // Leave acaraje-design.json out, as in a project generated before it existed.
   withoutDesign?: boolean;
+  // A pure-SQL project's database; SQLite unless given.
+  provider?: "sqlite" | "postgresql" | "mysql";
 };
 
 const tmpDirs: string[] = [];
@@ -39,15 +39,15 @@ export function schemaFile(dir: string, orm: "prisma" | "pure-sql"): string {
   return orm === "prisma" ? path.join(dir, "prisma", "schema.prisma") : path.join(dir, "database", "schema.sql");
 }
 
-function parse(dir: string, orm: "prisma" | "pure-sql", sqlDialect: SqlDatabaseType = "Sqlite") {
-  return orm === "prisma" ? prismaParser(schemaFile(dir, orm)) : sqlParser(schemaFile(dir, orm), sqlDialect);
+function parse(dir: string, orm: "prisma" | "pure-sql", provider: "sqlite" | "postgresql" | "mysql" = "sqlite") {
+  return orm === "prisma" ? prismaParser(schemaFile(dir, orm)) : sqlParser(schemaFile(dir, orm), SQL_DB_TYPES[provider]);
 }
 
 /**
  * A panel as `acaraje init` leaves it, limited to the schema-dependent output update-schema
  * manages (folders, CRUD and export routes, seeder and lib/parsed-schema.ts), plus its
  * acaraje-design.json and the lib/auth session helpers the export route checks with.
- * Pure-SQL projects use SQLite unless `sqlDialect` says otherwise.
+ * Pure-SQL projects use SQLite unless options.provider names another database.
  */
 export function generatedProject(options: ProjectOptions): string {
   const { orm, api = "rest", protectedRoutes = [] } = options;
@@ -55,7 +55,7 @@ export function generatedProject(options: ProjectOptions): string {
   tmpDirs.push(dir);
 
   writeSchema(dir, orm, options.schema ?? sampleSchema(orm));
-  const schema = parse(dir, orm, options.sqlDialect);
+  const schema = parse(dir, orm, options.provider);
   createFolderStructure("Acaraje", schema, api, dir);
   generateCRUD(schema, orm, api, dir);
   generateSeeder(schema, api, dir);
@@ -65,7 +65,7 @@ export function generatedProject(options: ProjectOptions): string {
   if (orm === "prisma") installFakePrismaCli(dir);
 
   if (!options.withoutDesign) {
-    const database = orm === "prisma" ? { orm } : { orm, provider: schema.datasource?.provider ?? "sqlite" };
+    const database = orm === "prisma" ? { orm } : { orm, provider: options.provider ?? "sqlite" };
     writeJson(dir, "acaraje-design.json", {
       PANEL: { config: { name: "Acaraje", api, docker: false, routes: { protected: protectedRoutes } } },
       DATABASE: { config: database },

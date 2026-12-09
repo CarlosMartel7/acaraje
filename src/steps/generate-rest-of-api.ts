@@ -7,8 +7,19 @@ import writeStatsRoute from '../../templates/api/stats/route'
 import writeSchemasRouter from '../../templates/trpc/routers/schemas'
 import writeRelationsRouter from '../../templates/trpc/routers/relations'
 import writeStatsRouter from '../../templates/trpc/routers/stats'
+import writeSchemaMetadataLib from '../../templates/lib/schema-metadata'
+import writeRoutinesLib from '../../templates/lib/routines'
+import writeRoutinesRoute from '../../templates/api/routines/route'
+import writeRoutineDetailRoute from '../../templates/api/routines/[id]/route'
+import writeRoutinesRouter from '../../templates/trpc/routers/routines'
 
 export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
+  // Shared by the Relations route of both API layers.
+  fs.mkdirSync(path.join(baseDir, "lib"), { recursive: true })
+  fs.writeFileSync(path.join(baseDir, "lib", "schema-metadata.ts"), writeSchemaMetadataLib().toString())
+  // The only importer of lib/parsed-routines.ts, for the Functions & Procedures endpoints of both layers.
+  fs.writeFileSync(path.join(baseDir, "lib", "routines.ts"), writeRoutinesLib().toString())
+
   if (api === "trpc") {
     const routersDir = path.join(baseDir, "server", "trpc", "routers")
     fs.mkdirSync(routersDir, { recursive: true })
@@ -16,6 +27,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
     const routerFiles: Record<string, () => { toString(): string }> = {
       "schemas.ts": writeSchemasRouter,
       "relations.ts": writeRelationsRouter,
+      "routines.ts": writeRoutinesRouter,
       "stats.ts": writeStatsRouter,
     }
     for (const [fileName, write] of Object.entries(routerFiles)) {
@@ -29,6 +41,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
   const routeFiles: Record<string, typeof writeSchemasRoute> = {
     schemas: writeSchemasRoute,
     relations: writeRelationsRoute,
+    routines: writeRoutinesRoute,
     stats: writeStatsRoute,
   }
 
@@ -37,4 +50,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
     fs.mkdirSync(routeDir, { recursive: true })
     fs.writeFileSync(path.join(routeDir, "route.ts"), write().toString())
   }
+  const routineDir = path.join(apiDir, "routines", "[id]")
+  fs.mkdirSync(routineDir, { recursive: true })
+  fs.writeFileSync(path.join(routineDir, "route.ts"), writeRoutineDetailRoute().toString())
 }

@@ -32,8 +32,10 @@ The generated app comes with:
   per-field-type inputs (relations render as a searchable picker, enums as a select, etc.).
 - **Data export** — download a table's current result as CSV, JSON or Excel (see
   [Data Export](#data-export)).
-- A **schema viewer** (models, fields, enums) and a **relations** view grouping every
-  one-to-one / one-to-many / many-to-one / many-to-many relation by model.
+- A **schema metadata viewer**: **Models** (fields, keys, unique and check constraints, indexes),
+  **Relations** (foreign keys with their columns and actions) and **Functions & Procedures**
+  (PostgreSQL and MySQL routines, with their definitions where the database shows them), each
+  compared with the database's own catalog (see [Schema metadata](#schema-metadata)).
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
 - A **drive** page to browse, upload, open, download and delete files in MinIO, Google Cloud
   Storage or Vercel Blob (see [Drive and file storage](#drive-and-file-storage)).
@@ -412,6 +414,53 @@ is rolled back. In Prisma mode the backup is kept until the Prisma client has be
 that fails, the panel is restored so the next run redoes the update (a migration you approved has
 already changed the database, and you're told so). After a successful update, `dry-run.txt` is renamed to `old-dry-run.txt` (replacing
 the previous one). Running `update-schema` again changes nothing.
+
+Every update also refreshes the [schema metadata](#schema-metadata) from the database catalog. If the
+catalog can't be read once the panel holds verified metadata, the update stops before anything is
+applied (a migration you approved has already run) and the previous metadata is kept.
+
+### Schema metadata
+
+The **Models**, **Relations** and **Functions & Procedures** pages show what your schema declares
+next to what the database itself reports. Each item is marked:
+
+| Mark | Meaning |
+|---|---|
+| verified | Declared in the schema and confirmed in the database. |
+| differs | Declared in the schema, but the database has it differently. |
+| schema only | Declared in the schema, but the database doesn't have it. |
+| database only | In the database, but not declared in the schema. |
+| unverified | Declared in the schema; the database catalog hasn't confirmed it. |
+
+The pages read saved snapshots (`lib/parsed-schema.ts`, `lib/parsed-routines.ts`), never the live
+database, so they're read-only and cost no queries. The snapshots are refreshed together, by the
+CLI only:
+
+- **`acaraje init`** reads the catalog once the project can reach its database. Without access (no
+  database yet, wrong credentials), the panel shows the schema's declarations as unverified and
+  Functions & Procedures as unavailable until a later `update-schema` reads it.
+- **`acaraje update-schema`** reads the catalog after the migration step, through the panel's own
+  database client and `DATABASE_URL`. If the read fails on a panel that already holds verified
+  metadata, the update stops and the previous metadata is kept as it was: newer declarations are
+  never shown next to an older catalog read, and a failed read never looks like a removal.
+
+The catalog is read with fixed `SELECT`s on the database's catalog views, run by
+`scripts/acaraje-catalog.ts`. It sees what the panel's database role may see:
+
+- **PostgreSQL:** tables and routines in the schemas of the connection's search path (Prisma's
+  `?schema=`, or the role's and database's `search_path`). An unqualified table is matched with the
+  first schema in that path that has it, as PostgreSQL resolves it; a same-named table elsewhere is
+  shown as database only. A routine is listed when the role owns it (or belongs to the owning role)
+  or may execute it, and its definition is shown only when the role owns it; otherwise the page
+  says the definition is withheld.
+- **MySQL:** the connection's database. A routine's definition is shown only to its definer or a
+  user with the `SHOW_ROUTINE` privilege (or `SELECT` on `mysql.proc`). Check constraints need MySQL
+  8.0.16 or later, expression indexes 8.0.13.
+- **SQLite:** the database file, which has no stored functions or procedures.
+
+Routine definitions are saved in the panel's source and shown to every signed-in user, so give the
+panel's role access only to routines whose bodies they may read. Other databases are not
+inspected: their declarations stay unverified.
 
 ### Data Export
 

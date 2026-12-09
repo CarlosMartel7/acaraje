@@ -1,4 +1,3 @@
-import { spawnSync } from "child_process";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -10,8 +9,11 @@ import { StorageEnv, writeBetterAuthEnvFile } from "../../templates/config/.env"
 import writePackageJson from "../../templates/config/package.json";
 import writeTsconfigJson from "../../templates/config/tsconfig.json";
 import { ApiLayer } from "../shared/api-layer";
+import { ProjectScriptOptions, runProjectScript } from "../shared/project-script";
 import { generateDatabaseClient } from "../steps/generate-crud";
 import { ResolvedBetterAuth } from "./validate";
+
+export type { NodeRunner } from "../shared/project-script";
 
 // A Better Auth panel signs in through lib/auth/better-auth.ts, and `acaraje init` needs that same
 // instance before the panel exists: to check the database and to create the first administrator.
@@ -72,36 +74,6 @@ export function writeBetterAuthFoundation(options: FoundationOptions, baseDir: s
   write(AUTH_SCRIPT, writeAuthScript(resolved, orm).toString());
 }
 
-// Runs `node <args>` in the project. `input` is written to the process's stdin, never to a file
-// or the command line.
-export type NodeRunner = (
-  args: string[],
-  options: { cwd: string; input?: string },
-) => { exitCode: number | null; stdout: string; stderr: string; error?: string };
-
-export const runNode: NodeRunner = (args, { cwd, input }) => {
-  const result = spawnSync(process.execPath, args, { cwd, input, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] });
-  return {
-    exitCode: result.status,
-    stdout: result.stdout ?? "",
-    stderr: result.stderr ?? "",
-    error: result.error?.message,
-  };
-};
-
-// The project's own tsx CLI (node_modules/tsx), run through Node so no shell is involved.
-function tsxCli(baseDir: string): string | undefined {
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(baseDir, "node_modules", "tsx", "package.json"), "utf-8"));
-    const bin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.tsx;
-    if (typeof bin !== "string") return undefined;
-    const file = path.join(baseDir, "node_modules", "tsx", bin);
-    return fs.existsSync(file) ? file : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export type AuthScriptResult =
   | { ok: true }
   // check: what the database is missing.
@@ -110,31 +82,8 @@ export type AuthScriptResult =
   | { ok: false; conflicts: string[] }
   | { ok: false; error: string };
 
-const lastLines = (text: string, count = 5) => text.trim().split(/\r?\n/).slice(-count).join("\n");
-
 // Runs one command of scripts/acaraje-auth.ts and reads its result line. A script that couldn't
 // start or crashed without a result is reported as an error with the end of its output.
-export function runAuthScript(
-  command: string,
-  { baseDir = process.cwd(), input, run = runNode }: { baseDir?: string; input?: string; run?: NodeRunner } = {},
-): AuthScriptResult {
-  const tsx = tsxCli(baseDir);
-  if (!tsx) return { ok: false, error: "tsx is not installed in this project's node_modules; run npm install" };
-
-  const outcome = run([tsx, AUTH_SCRIPT, command], { cwd: baseDir, input });
-  if (outcome.error) return { ok: false, error: outcome.error };
-
-  const line = outcome.stdout
-    .split(/\r?\n/)
-    .reverse()
-    .find((candidate) => candidate.startsWith(AUTH_SCRIPT_RESULT_MARKER));
-  if (line) {
-    try {
-      return JSON.parse(line.slice(AUTH_SCRIPT_RESULT_MARKER.length)) as AuthScriptResult;
-    } catch {
-      // Fall through to the generic report below.
-    }
-  }
-  const output = lastLines(`${outcome.stdout}\n${outcome.stderr}`);
-  return { ok: false, error: `${AUTH_SCRIPT} ${command} exited with code ${outcome.exitCode}${output ? `:\n${output}` : ""}` };
+export function runAuthScript(command: string, options: ProjectScriptOptions = {}): AuthScriptResult {
+  return runProjectScript<AuthScriptResult>(AUTH_SCRIPT, AUTH_SCRIPT_RESULT_MARKER, command, options);
 }

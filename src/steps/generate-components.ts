@@ -53,10 +53,14 @@ import writeRelationsContent from '../../templates/components/routes/relations/i
 import writeRelationModelCard from '../../templates/components/routes/relations/relation-model-card'
 import writeRelationsConstants from '../../templates/components/routes/relations/relations-constants'
 
+import writeRoutinesApiCalls from '../../templates/components/routes/routines/[[api-calls]]'
+import writeRoutinesContent from '../../templates/components/routes/routines/index'
+import writeRoutineDetail from '../../templates/components/routes/routines/detail'
 import writeSchemasApiCalls from '../../templates/components/routes/schemas/[[api-calls]]'
 import writeSchemaEnumsTab from '../../templates/components/routes/schemas/enums'
 import writeSchemasContent from '../../templates/components/routes/schemas/index'
 import writeSchemaModelsTab from '../../templates/components/routes/schemas/models'
+import writeSchemaMetadata from '../../templates/components/routes/schemas/metadata'
 import writeSchemaModelViewer from '../../templates/components/routes/schemas/viewer'
 
 import writeSeederApiCallsComponent from '../../templates/components/routes/seeder/[[api-calls]]'
@@ -132,9 +136,14 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/relations/relation-model-card.tsx': writeRelationModelCard,
   'routes/relations/relations-constants.ts': writeRelationsConstants,
 
+  'routes/routines/[[api-calls]].tsx': writeRoutinesApiCalls,
+  'routes/routines/detail.tsx': writeRoutineDetail,
+  'routes/routines/index.tsx': writeRoutinesContent,
+
   'routes/schemas/[[api-calls]].tsx': writeSchemasApiCalls,
   'routes/schemas/enums.tsx': writeSchemaEnumsTab,
   'routes/schemas/index.tsx': writeSchemasContent,
+  'routes/schemas/metadata.tsx': writeSchemaMetadata,
   'routes/schemas/models.tsx': writeSchemaModelsTab,
   'routes/schemas/viewer.tsx': writeSchemaModelViewer,
 

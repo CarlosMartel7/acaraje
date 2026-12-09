@@ -5,7 +5,16 @@ import { UpdateConfig, loadUpdateConfig } from "../update/config";
 import { UpdatePlan, buildUpdatePlan } from "../update/plan";
 import { importLedgerCollision } from "../shared/import-ledger";
 import { DRY_RUN_COMMAND, DRY_RUN_FILE, OLD_DRY_RUN_FILE, affectedRouteLines, buildImpactReport } from "../update/report";
-import { applyOperations, cleanupStaging, hasOperations, newStagingDir, planOperations, stageGeneratedState, verifyStaging } from "../update/apply";
+import {
+  applyOperations,
+  cleanupStaging,
+  hasOperations,
+  newStagingDir,
+  planOperations,
+  stageGeneratedState,
+  syncStagedMetadata,
+  verifyStaging,
+} from "../update/apply";
 import { assessMigration, coordinateMigration, generatePrismaClient, migrationSummary } from "../update/migration";
 import {
   CONFLICT_DIR,
@@ -113,10 +122,18 @@ async function update(config: UpdateConfig): Promise<void> {
     p.outro(message);
   };
 
+  // The schema metadata is published only from a catalog read and the schema of this same run.
+  const synchronize = (after: string) => {
+    const sync = syncStagedMetadata(config, plan, staging);
+    if (!sync.ok) return stop(`${sync.message} ${after}`);
+    if (sync.warning) p.log.warn(`${sync.warning}\nModels and Relations will show the schema's declarations as unverified, and Functions & Procedures stay unavailable.`);
+  };
+  synchronize("The panel was not changed. Make the database reachable, then run update-schema again.");
+
   const stagingProblems = verifyStaging(staging, plan);
   if (stagingProblems.length) stop(`The update could not be generated (${stagingProblems.join("; ")}). The panel was not changed.`);
 
-  const operations = planOperations(staging, plan);
+  let operations = planOperations(staging, plan);
   if (!hasOperations(operations)) return finish("The panel already matches the schema. Nothing changed.");
 
   p.note([report.summary, ...affectedRouteLines(plan)].join("\n"), "Update");
@@ -130,6 +147,15 @@ async function update(config: UpdateConfig): Promise<void> {
   const outcome = await coordinateMigration(config, migration, ask);
   if (!outcome.ok) return stop(outcome.message);
   if (outcome.message) p.log.info(outcome.message);
+
+  // The migration changed the database, so its catalog is read again.
+  if (migration.required) {
+    synchronize(
+      (outcome.ran ? "The migration you approved already ran; " : "") +
+        "the panel was not changed. Make the database reachable, then run update-schema again.",
+    );
+    operations = planOperations(staging, plan);
+  }
 
   // Asked before anything is applied; the copies are only written once the update succeeded.
   const conflicts = await chooseConflictOutputs(findConflictOutputs(plan, staging, config.api));

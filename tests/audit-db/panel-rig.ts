@@ -88,7 +88,7 @@ export async function openPanelRig(dialect: Dialect, orm: Orm, api: ApiLayer, co
   const label = `${dialect}-${api}-${connections}-${++rigCount}`;
   const clientDir = orm === "prisma" ? path.join(prismaInstall(), `client-${label}`) : "";
   const schemaText = orm === "prisma" ? prismaSchema(dialect, clientDir) : PRODUCT_SQL[dialect];
-  const dir = generatedProject({ orm, api, schema: schemaText, sqlDialect: SQL_DIALECT[dialect] });
+  const dir = generatedProject({ orm, api, schema: schemaText, provider: dialect });
   const parsed = orm === "prisma" ? prismaParser(schemaFile(dir, orm)) : sqlParser(schemaFile(dir, orm), SQL_DIALECT[dialect]);
   const product = parsed.models.find((model) => model.name === "Product");
   if (!product || parsed.models.length !== 1) throw new Error(`Expected only Product, parsed ${parsed.models.map((model) => model.name).join(", ")}`);

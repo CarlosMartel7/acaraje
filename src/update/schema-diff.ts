@@ -367,12 +367,21 @@ export function diffSchemas(previousSchema: PrismaSchema.ParsedSchema, currentSc
     });
   }
 
+  // Structured declarations (model.table) also carry what the raw lists don't: standalone CREATE
+  // INDEX and ALTER TABLE statements, inline referential actions, CHECKs. Snapshots written before
+  // they were recorded have none, which is never a change.
+  const declaredTable = (schema: PrismaSchema.ParsedSchema, name: string) => schema.models.find((model) => model.name === name)?.table;
+
   for (const [name, model] of newModels) {
     const old = oldModels.get(name);
     if (!old) continue;
     changes.push(...diffFields(name, old, model, modelNames));
+    const before = declaredTable(previousSchema, name);
+    const after = declaredTable(currentSchema, name);
     if (old.mapName !== model.mapName || JSON.stringify(old.indexes) !== JSON.stringify(model.indexes)) {
       changes.push({ kind: "field-changed", severity: "info", model: name, message: `Model ${name}'s table mapping or indexes changed.` });
+    } else if (before && after && JSON.stringify(before) !== JSON.stringify(after)) {
+      changes.push({ kind: "field-changed", severity: "info", model: name, message: `Model ${name}'s keys, constraints or indexes changed.` });
     }
   }
 

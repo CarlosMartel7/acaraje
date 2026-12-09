@@ -17,6 +17,8 @@ import { ChangeSet, diffSchemas } from "./schema-diff";
 export type UpdatePlan = {
   previousSchema: PrismaSchema.ParsedSchema;
   currentSchema: PrismaSchema.ParsedSchema;
+  // The whole parsed source schema, before Better Auth's models are left out of currentSchema.
+  parsedSchema: PrismaSchema.ParsedSchema;
   changeSet: ChangeSet;
   routes: RoutePlan;
 };
@@ -95,5 +97,5 @@ export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.
     exists: (relativePath) => fs.existsSync(path.join(baseDir, relativePath)),
   });
 
-  return { ok: true, plan: { previousSchema: generated.schema, currentSchema, changeSet, routes } };
+  return { ok: true, plan: { previousSchema: generated.schema, currentSchema, parsedSchema: parsed, changeSet, routes } };
 }

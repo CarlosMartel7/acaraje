@@ -121,5 +121,5 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a MySQL pure-SQL panel (%s)", (ap
 });
 
 test("a MySQL pure-SQL panel's writes type-check", () => {
-  expect(typeCheckPanel(generatedProject({ orm: "pure-sql", api: "rest", schema: SCHEMA, sqlDialect: "Mysql" }))).toBe("");
+  expect(typeCheckPanel(generatedProject({ orm: "pure-sql", api: "rest", schema: SCHEMA, provider: "mysql" }))).toBe("");
 });
