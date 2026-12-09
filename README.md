@@ -625,7 +625,9 @@ handlers (tRPC) are protected doesn't get duplication until you adopt the regene
 Audit Logs records changes to the tables you choose, made from the panel or from anywhere else
 (scripts, the seeder, other database clients), using database triggers. Capture is opt-in per
 table and operation, and only the columns you select keep their values. Credentials (passwords,
-hashes, tokens, secrets) are never stored, even when selected.
+hashes, tokens, secrets) and binary columns are never stored, even when selected, nor as part of
+a record's key: a table whose primary key includes one can only be captured in Summary mode
+without keys.
 
 ### Create the AuditLogs table first
 
@@ -840,7 +842,8 @@ filtered by `table`, `operation`, `action`, `actor`, a period (`from`, `to`, ISO
 `record`: a primary key value (as text) that finds every event whose stored records include it,
 bulk events included. A Summary event without keys has no records, so it appears in the list but
 never in a record lookup. An event's detail returns its records a page at a time (`offset`,
-`limit`). Credential values are never returned, even if another source stored them.
+`limit`). Credential values are never returned, in values or record keys, even if another
+source stored them.
 
 Each answer says whether capture is set up: `unconfigured` without an `AuditLogs` table,
 `incompatible` (with the missing columns) when the table doesn't follow the contract, `ready`

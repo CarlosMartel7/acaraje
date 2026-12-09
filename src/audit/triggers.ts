@@ -6,7 +6,8 @@ import { AUDIT_LOG_TABLE, AUDIT_MARKER_VARIABLE } from "../shared/audit-log";
 //
 // Capture semantics, the same in every database:
 // - Only the enabled operations are captured, and only the selected columns keep values. A
-//   recognized credential or a binary column never does, even when selected.
+//   recognized credential or a binary column never does, even when selected, nor as part of a
+//   record key: a table identified by one can only be captured in Summary mode without keys.
 // - INSERT keeps the captured initial values, DELETE the captured last values, UPDATE the before
 //   and after of each captured column whose value changed.
 // - An UPDATE that changes only unmonitored columns is still recorded, with no values. An UPDATE
@@ -147,6 +148,14 @@ function plan(dialect: AuditDialect, table: AuditTable, capture: AuditCapture): 
   const names = new Set(table.columns.map((column) => column.name));
   const unknown = [...capture.fields, ...table.primaryKey].filter((name) => !names.has(name));
   if (unknown.length) throw new Error(`${table.table} has no column ${unknown.map((name) => `"${name}"`).join(", ")}`);
+  // A record key is stored whole, so a key holding a credential or binary part would leak it.
+  const unsafeKey = table.primaryKey.filter((name) => !isCapturable(table.columns.find((column) => column.name === name)!));
+  if (unsafeKey.length && (capture.mode === "Detailed" || capture.summaryKeys)) {
+    throw new Error(
+      `${table.table} is identified by ${unsafeKey.map((name) => `"${name}"`).join(", ")}, a credential or binary column that audit events never store, ` +
+        "so its records' keys can't be kept: capture it in Summary mode without keys",
+    );
+  }
   const selected = new Set(capture.fields);
   return { dialect, table, capture, monitored: table.columns.filter((column) => selected.has(column.name) && isCapturable(column)) };
 }

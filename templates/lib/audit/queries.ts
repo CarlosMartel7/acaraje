@@ -207,11 +207,11 @@ export interface AuditEventDetail extends ${AuditEventMetadata} {
 
 export type AuditEventResult = { setup: AuditSetup; event: AuditEventDetail | null };
 
-// Credential values are never captured, but an event written by another source, or before a
-// column was renamed into a credential, may hold one: its values are withheld from every read.
-function withoutCredentials(values: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
-  if (!values) return values;
-  return Object.fromEntries(Object.entries(values).filter(([name]) => !${isCredentialField}({ name })));
+// Credential values are never captured, in values or keys, but an event written by another
+// source, or before a column was renamed into a credential, may hold one: it is withheld from
+// every read, a record key's credential part included.
+function withoutCredentials<T extends Record<string, unknown>>(values: T): T {
+  return Object.fromEntries(Object.entries(values).filter(([name]) => !${isCredentialField}({ name }))) as T;
 }
 
 /** One event with a page of its records; \`event\` is null when there is no such event. */
@@ -229,7 +229,7 @@ export async function readAuditEventDetail(query: AuditQuery, input: AuditEventI
         total: all.length,
         offset: input.offset,
         items: all.slice(input.offset, input.offset + input.limit).map((record) => ({
-          key: record.key,
+          key: withoutCredentials(record.key),
           ...(record.before ? { before: withoutCredentials(record.before) } : {}),
           ...(record.after ? { after: withoutCredentials(record.after) } : {}),
         })),
