@@ -304,3 +304,61 @@ test("lib/schema-diagram.ts reads nothing but its arguments", () => {
   const text = fs.readFileSync(path.join(dir, "lib", "schema-diagram.ts"), "utf-8");
   expect(text).not.toMatch(/^import /m);
 });
+
+describe("the automatic layout", () => {
+  const dir = panel(parse("prisma", PRISMA));
+  const lib = loadGeneratedModule(dir, "lib/schema-diagram-layout.ts");
+  type Position = { x: number; y: number };
+
+  async function laidOut() {
+    const { schemas, relations } = await responses(dir);
+    const diagram = diagramOf(dir, schemas, relations);
+    return { diagram, positions: lib.layoutDiagram(diagram) as Map<string, Position> };
+  }
+
+  const box = (card: SchemaDiagram.Card, at: Position) => ({ left: at.x, top: at.y, right: at.x + lib.CARD_WIDTH, bottom: at.y + lib.cardHeight(card) });
+
+  test("places every card, isolated ones included, without overlaps", async () => {
+    const { diagram, positions } = await laidOut();
+    expect([...positions.keys()].sort()).toEqual(diagram.cards.map((card) => card.id).sort());
+    const boxes = diagram.cards.map((card) => box(card, positions.get(card.id)!));
+    for (const [i, a] of boxes.entries()) {
+      for (const b of boxes.slice(i + 1)) {
+        expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top).toBe(true);
+      }
+    }
+  });
+
+  test("puts referenced cards to the left of the cards that reference them, and isolated cards below", async () => {
+    const { diagram, positions } = await laidOut();
+    const at = (id: string) => positions.get(id)!;
+    expect(at("model:Tenant").x).toBeLessThan(at("model:Customer").x);
+    expect(at("model:Customer").x).toBeLessThan(at("model:Order").x);
+    const linkedBottom = Math.max(
+      ...diagram.cards.filter((card) => card.id !== "model:Tag").map((card) => box(card, at(card.id)).bottom),
+    );
+    expect(at("model:Tag").y).toBeGreaterThan(linkedBottom);
+  });
+
+  test("sizes each card by its column count", async () => {
+    const { diagram } = await laidOut();
+    const order = diagram.cards.find((card) => card.id === "model:Order")!;
+    expect(lib.cardHeight(order)).toBe(lib.CARD_HEADER_HEIGHT + 4 * lib.CARD_ROW_HEIGHT + lib.CARD_PADDING);
+  });
+
+  test("the same diagram always gets the same positions", async () => {
+    const first = await laidOut();
+    const second = await laidOut();
+    expect([...second.positions.entries()]).toEqual([...first.positions.entries()]);
+  });
+
+  test("a schema of only isolated tables is a grid", () => {
+    const card = (i: number): SchemaDiagram.Card => ({ id: "model:M" + i, model: "M" + i, table: "m" + i, title: "M" + i, status: null, columns: [] });
+    const positions: Map<string, Position> = lib.layoutDiagram({ cards: Array.from({ length: 6 }, (_, i) => card(i)), edges: [] });
+    const step = lib.CARD_WIDTH + 48;
+    expect([...positions.values()].map(({ x, y }) => [x / step, y > 0 ? 1 : 0])).toEqual([
+      [0, 0], [1, 0], [2, 0], [3, 0],
+      [0, 1], [1, 1],
+    ]);
+  });
+});

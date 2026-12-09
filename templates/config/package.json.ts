@@ -41,6 +41,8 @@ const packageJson = {
   },
   dependencies: {
     "@base-ui/react": "^1.9.0",
+    // Lays out the Models diagram (lib/schema-diagram-layout.ts); ships its own types.
+    "@dagrejs/dagre": "^3.1.4",
     "@faker-js/faker": "^10.3.0",
     "@google-cloud/storage": "^7.21.0",
     "@lucide/lab": "^0.1.2",
@@ -67,7 +69,6 @@ const packageJson = {
     autoprefixer: "^10.4.27",
     "class-variance-authority": "^0.7.1",
     clsx: "^2.1.1",
-    dagre: "^0.8.5",
     // Zips the XLSX workbooks lib/export/xlsx.ts writes.
     fflate: "^0.8.3",
     kysely: "^0.28.9",
@@ -84,7 +85,6 @@ const packageJson = {
     zod: "^4.4.3",
   },
   devDependencies: {
-    "@types/dagre": "^0.7.54",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
