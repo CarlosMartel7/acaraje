@@ -844,7 +844,9 @@ filtered by `table`, `operation`, `action`, `actor`, a period (`from`, `to`, ISO
 bulk events included. A Summary event without keys has no records, so it appears in the list but
 never in a record lookup. An event's detail returns its records a page at a time (`offset`,
 `limit`). Credential values are never returned, in values or record keys, even if another
-source stored them.
+source stored them. An event whose payload can't be read (not JSON, or not in the contract's
+shape) stays in the list with its metadata, its details marked unavailable, and never matches a
+record lookup.
 
 Each answer says whether capture is set up: `unconfigured` without an `AuditLogs` table,
 `incompatible` (with the missing columns) when the table doesn't follow the contract, `ready`

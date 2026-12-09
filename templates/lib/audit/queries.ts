@@ -25,10 +25,18 @@ function fragments(dialect: Dialect) {
   const t = c("AuditLogs");
   const occurredAt = `${c("occurredAt")}`;
   // Metadata only: the list never reads payload values, only the changed field names.
+  //
+  // One malformed event must not break the list, and these fragments run on every event before
+  // the tolerant payload reader (lib/audit/contract.ts) sees any: each one reads only a payload of
+  // the shape it expects, and treats any other as having no fields or no records. PostgreSQL's
+  // jsonb and MySQL's JSON column only hold valid JSON; SQLite's payload is text (with no
+  // json_valid check in Prisma's model), so it is checked first, by a CASE, which SQLite evaluates
+  // in order. MySQL's path wildcards already skip a value of the wrong shape.
+  const p = c("payload");
   const fields = {
-    postgresql: `${c("payload")}->'fields'`,
-    mysql: `JSON_EXTRACT(${c("payload")}, '$.fields')`,
-    sqlite: `json_extract(${c("payload")}, '$.fields')`,
+    postgresql: `${p}->'fields'`,
+    mysql: `JSON_EXTRACT(${p}, '$.fields')`,
+    sqlite: `CASE WHEN json_valid(${p}) THEN json_extract(${p}, '$.fields') END`,
   }[dialect];
   const metadata = [
     c("id"),
@@ -43,9 +51,9 @@ function fragments(dialect: Dialect) {
   // Whether any record of the event has a key part equal to the parameter (keys are stored as
   // text). Detailed events and Summary events with keys have records; others never match.
   const record = {
-    postgresql: `EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(${c("payload")}->'records', '[]'::jsonb)) AS r(value), jsonb_each_text(r.value->'key') AS k WHERE k.value = ?)`,
-    mysql: `COALESCE(JSON_CONTAINS(JSON_EXTRACT(${c("payload")}, '$.records[*].key.*'), JSON_QUOTE(?)), 0) = 1`,
-    sqlite: `EXISTS (SELECT 1 FROM json_each(${c("payload")}, '$.records') AS r, json_each(r.value, '$.key') AS k WHERE k.value = ?)`,
+    postgresql: `EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${p}->'records') = 'array' THEN ${p}->'records' ELSE '[]'::jsonb END) AS r(value), jsonb_each_text(CASE WHEN jsonb_typeof(r.value->'key') = 'object' THEN r.value->'key' ELSE '{}'::jsonb END) AS k WHERE k.value = ?)`,
+    mysql: `COALESCE(JSON_CONTAINS(JSON_EXTRACT(${p}, '$.records[*].key.*'), JSON_QUOTE(?)), 0) = 1`,
+    sqlite: `CASE WHEN json_valid(${p}) THEN CASE WHEN json_type(${p}, '$.records') = 'array' THEN EXISTS (SELECT 1 FROM json_each(${p}, '$.records') AS r, json_each(CASE WHEN r.type = 'object' THEN CASE WHEN json_type(r.value, '$.key') = 'object' THEN r.value END END, '$.key') AS k WHERE k.value = ?) ELSE 0 END ELSE 0 END`,
   }[dialect];
   const at = `(SELECT ${occurredAt} FROM ${t} WHERE ${c("id")} = ?)`;
   return {
