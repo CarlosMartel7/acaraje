@@ -1,0 +1,306 @@
+/**
+ * The Models diagram's mapping (lib/schema-diagram.ts): every model and every table only the
+ * database has becomes a card with all its columns; every relation and every foreign key only the
+ * database has becomes one edge. Edges link columns only when the metadata pairs them, keep a
+ * composite key's pairs together and in key order, and fall back to linking the cards when the
+ * column mapping is unavailable. Provenance comes from the key's comparison with the catalog.
+ */
+import fs from "fs";
+import os from "os";
+import path from "path";
+
+import { normalizeCatalog } from "../src/metadata/catalog";
+import { verifiedSet } from "../src/metadata/snapshot";
+import { prismaParser } from "../src/steps/prisma-parser";
+import { sqlParser } from "../src/steps/sql-parser";
+import { generateComponents } from "../src/steps/generate-components";
+import { generateRestOfApi } from "../src/steps/generate-rest-of-api";
+import writeParsedSchema from "../templates/lib/parsed-schema";
+import { loadGeneratedModule } from "./helpers/generated-module";
+
+jest.setTimeout(60000);
+
+const tmpDirs: string[] = [];
+afterAll(() => tmpDirs.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+
+function tmp(label: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `acaraje-diagram-${label}-`));
+  tmpDirs.push(dir);
+  return dir;
+}
+
+function parse(kind: "prisma" | "sql", text: string): PrismaSchema.ParsedSchema {
+  const file = path.join(tmp("schema"), kind === "prisma" ? "schema.prisma" : "schema.sql");
+  fs.writeFileSync(file, text);
+  return kind === "prisma" ? prismaParser(file) : sqlParser(file, "PostgreSql");
+}
+
+/** A panel with the Schemas and Relations endpoints and lib/schema-diagram.ts, as init writes them. */
+function panel(schema: PrismaSchema.ParsedSchema, metadata?: SchemaMetadata.Snapshot): string {
+  const dir = tmp("panel");
+  generateRestOfApi("rest", dir);
+  generateComponents("Acaraje", "rest", dir);
+  fs.writeFileSync(path.join(dir, "lib", "parsed-schema.ts"), writeParsedSchema(schema, metadata).toString());
+  return dir;
+}
+
+/** What the two protected endpoints serve, the way the diagram receives them. */
+async function responses(dir: string): Promise<{ schemas: Schema.SchemasResponse; relations: Relations.RelationsData }> {
+  const json = (body: unknown) => ({ body });
+  const route = loadGeneratedModule(dir, "app/api/schemas/route.ts", { "next/server": { NextResponse: { json } } });
+  const schemas = (await route.GET()).body;
+  const relations = loadGeneratedModule(dir, "lib/schema-metadata.ts").relationsData();
+  // Through JSON, as the browser gets them.
+  return JSON.parse(JSON.stringify({ schemas, relations }));
+}
+
+const diagramOf = (dir: string, schemas: Schema.SchemasResponse, relations: Relations.RelationsData): SchemaDiagram.Diagram =>
+  loadGeneratedModule(dir, "lib/schema-diagram.ts").schemaDiagram(schemas, relations);
+
+const PRISMA = `
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id        Int        @id
+  customers Customer[]
+}
+
+model Customer {
+  tenantId Int
+  id       Int
+  tenant   Tenant  @relation(fields: [tenantId], references: [id])
+  orders   Order[]
+
+  @@id([tenantId, id])
+}
+
+model Order {
+  id         Int      @id
+  tenantId   Int      @map("tenant_id")
+  customerId Int      @map("customer_id")
+  note       String?
+  customer   Customer @relation(fields: [tenantId, customerId], references: [tenantId, id])
+}
+
+model Employee {
+  id        Int        @id
+  managerId Int?
+  manager   Employee?  @relation("Management", fields: [managerId], references: [id])
+  reports   Employee[] @relation("Management")
+}
+
+model Tag {
+  id    Int    @id
+  label String
+}
+`;
+
+describe("a Prisma schema the catalog hasn't verified", () => {
+  const schema = parse("prisma", PRISMA);
+  const dir = panel(schema);
+
+  test("every model is a card, isolated ones included, with all its columns, keys and nullability", async () => {
+    const { schemas, relations } = await responses(dir);
+    const { cards } = diagramOf(dir, schemas, relations);
+    expect(cards.map((card) => card.id)).toEqual(["model:Tenant", "model:Customer", "model:Order", "model:Employee", "model:Tag"]);
+    const order = cards.find((card) => card.id === "model:Order")!;
+    expect(order).toMatchObject({ model: "Order", table: "Order", title: "Order", status: "unverified" });
+    expect(order.columns).toEqual([
+      { name: "id", type: "Int", nullable: false, primaryKey: true, foreignKey: false },
+      { name: "tenant_id", type: "Int", nullable: false, primaryKey: false, foreignKey: true },
+      { name: "customer_id", type: "Int", nullable: false, primaryKey: false, foreignKey: true },
+      { name: "note", type: "String", nullable: true, primaryKey: false, foreignKey: false },
+    ]);
+    expect(cards.find((card) => card.id === "model:Customer")!.columns.filter((c) => c.primaryKey).map((c) => c.name)).toEqual(["tenantId", "id"]);
+    expect(cards.find((card) => card.id === "model:Tag")!.columns.map((c) => c.name)).toEqual(["id", "label"]);
+  });
+
+  test("a composite key is one edge with its column pairs in key order", async () => {
+    const { schemas, relations } = await responses(dir);
+    const edge = diagramOf(dir, schemas, relations).edges.find((e) => e.id === "relation:Order.customer")!;
+    expect(edge).toEqual({
+      id: "relation:Order.customer",
+      source: "model:Order",
+      target: "model:Customer",
+      pairs: [
+        { from: "tenant_id", to: "tenantId" },
+        { from: "customer_id", to: "id" },
+      ],
+      precision: "columns",
+      provenance: "unverified",
+      status: "unverified",
+      differences: [],
+      name: null,
+      label: "Order.customer",
+      type: expect.any(String),
+    });
+  });
+
+  test("a self-relation links two columns of the same card", async () => {
+    const { schemas, relations } = await responses(dir);
+    const edge = diagramOf(dir, schemas, relations).edges.find((e) => e.id === "relation:Employee.manager")!;
+    expect(edge).toMatchObject({ source: "model:Employee", target: "model:Employee", pairs: [{ from: "managerId", to: "id" }], precision: "columns" });
+  });
+
+  test("one edge per relation: back-relations draw nothing more", async () => {
+    const { schemas, relations } = await responses(dir);
+    expect(diagramOf(dir, schemas, relations).edges.map((e) => e.id)).toEqual(["relation:Customer.tenant", "relation:Order.customer", "relation:Employee.manager"]);
+  });
+
+  test("links only the cards when the column mapping is unavailable or names a column no card has", async () => {
+    const { schemas, relations } = await responses(dir);
+    const unpaired = relations.relations.map((r) => (r.fromField === "customer" ? { ...r, columnPairs: [] } : r));
+    const unknownColumn = relations.relations.map((r) => (r.fromField === "tenant" ? { ...r, columnPairs: [{ from: "tenantId", to: "missing" }] } : r));
+    const fallback = (list: Relations.RelationMetadata[], id: string) =>
+      diagramOf(dir, schemas, { ...relations, relations: list }).edges.find((e) => e.id === id)!;
+    expect(fallback(unpaired, "relation:Order.customer")).toMatchObject({ source: "model:Order", target: "model:Customer", pairs: [], precision: "tables" });
+    expect(fallback(unknownColumn, "relation:Customer.tenant")).toMatchObject({ pairs: [], precision: "tables" });
+  });
+
+  test("a key that names no referenced columns references the target's primary key", async () => {
+    const { schemas, relations } = await responses(dir);
+    const list = relations.relations.map((r) => (r.fromField === "customer" ? { ...r, columnPairs: r.columnPairs.map((p) => ({ ...p, to: "" })) } : r));
+    const edge = diagramOf(dir, schemas, { ...relations, relations: list }).edges.find((e) => e.id === "relation:Order.customer")!;
+    expect(edge.pairs).toEqual([
+      { from: "tenant_id", to: "tenantId" },
+      { from: "customer_id", to: "id" },
+    ]);
+  });
+
+  test("a model the snapshot has no table for shows its scalar fields", async () => {
+    const { schemas, relations } = await responses(dir);
+    const withoutTables = { ...schemas, metadata: { ...schemas.metadata, tables: schemas.metadata.tables.filter((t) => t.model !== "Order") } };
+    const { cards, edges } = diagramOf(dir, withoutTables, relations);
+    expect(cards.map((card) => card.id)).toContain("model:Order");
+    expect(cards.find((card) => card.id === "model:Order")).toEqual({
+      id: "model:Order",
+      model: "Order",
+      table: null,
+      title: "Order",
+      status: null,
+      columns: [
+        { name: "id", type: "Int", nullable: false, primaryKey: true, foreignKey: false },
+        { name: "tenantId", type: "Int", nullable: false, primaryKey: false, foreignKey: true },
+        { name: "customerId", type: "Int", nullable: false, primaryKey: false, foreignKey: true },
+        { name: "note", type: "String", nullable: true, primaryKey: false, foreignKey: false },
+      ],
+    });
+    // Its key's database columns aren't on the card, so the edge links the cards only.
+    expect(edges.find((e) => e.id === "relation:Order.customer")).toMatchObject({ precision: "tables", pairs: [] });
+  });
+
+  test("the same input always gives the same diagram", async () => {
+    const { schemas, relations } = await responses(dir);
+    expect(diagramOf(dir, schemas, relations)).toEqual(diagramOf(dir, JSON.parse(JSON.stringify(schemas)), JSON.parse(JSON.stringify(relations))));
+  });
+});
+
+describe("a SQL schema verified against the catalog", () => {
+  const SQL = `
+CREATE TABLE customers (
+  tenant_id INTEGER NOT NULL,
+  id INTEGER NOT NULL,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE TABLE orders (
+  id INTEGER PRIMARY KEY,
+  tenant_id INTEGER NOT NULL,
+  customer_id INTEGER NOT NULL,
+  FOREIGN KEY (tenant_id, customer_id) REFERENCES customers (tenant_id, id) ON DELETE CASCADE
+);
+CREATE TABLE audit (
+  id INTEGER PRIMARY KEY,
+  order_id INTEGER NOT NULL
+);
+`;
+  const schema = parse("sql", SQL);
+  const row = (table: string, name: string) => ({ schema_name: "public", table_name: table, column_name: name, data_type: "integer", nullable: false, default_value: null, generated: null, is_identity: false });
+  const constraint = (table: string, name: string, kind: "p" | "f", columns: string[], ref?: { table: string; columns: string[]; onDelete: string }) => ({
+    schema_name: "public",
+    table_name: table,
+    constraint_name: name,
+    kind,
+    columns,
+    definition: "",
+    ref_schema: ref ? "public" : null,
+    ref_table: ref?.table ?? null,
+    ref_columns: ref?.columns ?? null,
+    on_delete: ref?.onDelete ?? null,
+    on_update: ref ? "a" : null,
+  });
+  const catalog = normalizeCatalog("postgresql", {
+    searchPath: { rows: [{ schemas: JSON.stringify(["public"]) }] },
+    columns: {
+      rows: [
+        row("customers", "tenant_id"),
+        row("customers", "id"),
+        row("orders", "id"),
+        row("orders", "tenant_id"),
+        row("orders", "customer_id"),
+        row("audit", "id"),
+        row("audit", "order_id"),
+        row("legacy_events", "id"),
+        row("legacy_events", "audit_id"),
+      ],
+    },
+    constraints: {
+      rows: [
+        constraint("customers", "customers_pkey", "p", ["tenant_id", "id"]),
+        constraint("orders", "orders_pkey", "p", ["id"]),
+        constraint("orders", "orders_customer_fkey", "f", ["tenant_id", "customer_id"], { table: "customers", columns: ["tenant_id", "id"], onDelete: "r" }),
+        constraint("audit", "audit_pkey", "p", ["id"]),
+        constraint("audit", "audit_order_fkey", "f", ["order_id"], { table: "orders", columns: ["id"], onDelete: "c" }),
+        constraint("legacy_events", "legacy_events_pkey", "p", ["id"]),
+        constraint("legacy_events", "legacy_events_audit_fkey", "f", ["audit_id"], { table: "audit", columns: ["id"], onDelete: "c" }),
+      ],
+    },
+    indexes: { rows: [] },
+    routines: { rows: [] },
+  });
+
+  test("the catalog fixture normalizes", () => {
+    expect(catalog.ok).toBe(true);
+  });
+
+  const set = catalog.ok ? verifiedSet({ orm: "pure-sql", schema, fullSchema: schema }, catalog.catalog, { now: new Date("2026-12-07T12:00:00.000Z") }) : null;
+
+  test("a key the database has differently is verified, with its differences", async () => {
+    const dir = panel(schema, set!.schemaMetadata);
+    const { schemas, relations } = await responses(dir);
+    const edge = diagramOf(dir, schemas, relations).edges.find((e) => e.source === "model:orders")!;
+    expect(edge).toMatchObject({
+      target: "model:customers",
+      pairs: [
+        { from: "tenant_id", to: "tenant_id" },
+        { from: "customer_id", to: "id" },
+      ],
+      precision: "columns",
+      provenance: "verified",
+      status: "differs",
+      differences: ["onDelete"],
+      name: "orders_customer_fkey",
+    });
+  });
+
+  test("a table only the database has is a card, and keys only the database has are verified edges", async () => {
+    const dir = panel(schema, set!.schemaMetadata);
+    const { schemas, relations } = await responses(dir);
+    const { cards, edges } = diagramOf(dir, schemas, relations);
+    expect(cards.map((card) => card.id)).toEqual(["model:customers", "model:orders", "model:audit", "table:public.legacy_events"]);
+    expect(cards[3]).toMatchObject({ model: null, table: "legacy_events", title: "legacy_events", status: "verified-only" });
+    expect(edges.filter((e) => e.id.startsWith("database-key:")).map(({ source, target, pairs, provenance, status, type }) => ({ source, target, pairs, provenance, status, type }))).toEqual([
+      { source: "model:audit", target: "model:orders", pairs: [{ from: "order_id", to: "id" }], provenance: "verified", status: "verified-only", type: null },
+      { source: "table:public.legacy_events", target: "model:audit", pairs: [{ from: "audit_id", to: "id" }], provenance: "verified", status: "verified-only", type: null },
+    ]);
+  });
+});
+
+// Type-checked with every generated panel in tests/generated-panel-typecheck.test.ts.
+test("lib/schema-diagram.ts reads nothing but its arguments", () => {
+  const dir = panel(parse("prisma", PRISMA));
+  const text = fs.readFileSync(path.join(dir, "lib", "schema-diagram.ts"), "utf-8");
+  expect(text).not.toMatch(/^import /m);
+});

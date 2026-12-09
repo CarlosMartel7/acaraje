@@ -521,6 +521,64 @@ declare namespace Relations {
   }
 }
 
+/** SchemaDiagram — the Models diagram's cards and edges (lib/schema-diagram.ts). */
+declare namespace SchemaDiagram {
+  /** verified: the last catalog read confirmed the key; unverified: only the schema declares it (or no key was found). */
+  type Provenance = "verified" | "unverified";
+
+  interface Column {
+    /** The database column (the field name when the snapshot has no table for the model). */
+    name: string;
+    type: string | null;
+    nullable: boolean | null;
+    primaryKey: boolean;
+    foreignKey: boolean;
+  }
+
+  /** A model, or a table only the database has, with every column in table order. */
+  interface Card {
+    /** "model:<Model>" or "table:<schema>.<table>". */
+    id: string;
+    /** The panel model, or null for a table only the database has. */
+    model: string | null;
+    /** The database table, or null when the snapshot has no table for the model. */
+    table: string | null;
+    title: string;
+    /** The table's provenance; null when the snapshot has no table for the model. */
+    status: SchemaMetadata.Provenance | null;
+    columns: Column[];
+  }
+
+  /** One relationship: a relation, or a foreign key only the database has. */
+  interface Edge {
+    id: string;
+    /** The referencing card. */
+    source: string;
+    /** The referenced card. */
+    target: string;
+    /** Referencing (source) and referenced (target) columns in key order; [] when only the tables are known. */
+    pairs: { from: string; to: string }[];
+    /** columns: every pair is known and on both cards; tables: the column mapping is unavailable. */
+    precision: "columns" | "tables";
+    provenance: Provenance;
+    /** The foreign key's provenance; null when no key in either source backs the relation. */
+    status: SchemaMetadata.Provenance | null;
+    /** Details of the key the database has differently from the schema. */
+    differences: string[];
+    /** The constraint name, when known. */
+    name: string | null;
+    /** "Model.field" for a relation; "table (columns)" for a key only the database has. */
+    label: string;
+    /** The relation's cardinality; null for a key only the database has. */
+    type: Relations.Relation["type"] | null;
+  }
+
+  interface Diagram {
+    cards: Card[];
+    edges: Edge[];
+  }
+}
+
 /** Functions & Procedures: the routines the last catalog read listed (lib/parsed-routines.ts). */
 declare namespace Routines {
   /** A routine as the list shows it: everything but its definition, which only the detail serves. */

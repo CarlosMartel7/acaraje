@@ -151,6 +151,8 @@ export declare function internalError(err: unknown, fallback: string): never;
         // Functions & Procedures (lib/routines.ts is the only importer of lib/parsed-routines.ts).
         "../app/api/routines/**/*.ts",
         "../server/trpc/routers/routines.ts",
+        // The Models diagram's mapping from the Schemas and Relations responses, when the panel has it.
+        "../lib/schema-diagram.ts",
       ],
     }),
   );

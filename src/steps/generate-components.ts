@@ -4,6 +4,7 @@ import { sanitizeProjectName } from './generate-folders'
 import { ApiLayer } from '../shared/api-layer'
 
 import writeUtils from '../../templates/lib/utils'
+import writeSchemaDiagramLib from '../../templates/lib/schema-diagram'
 import writeNotify from '../../templates/lib/notify'
 import writeAcarajeRoutes from '../../templates/lib/acaraje-routes'
 
@@ -194,6 +195,8 @@ export function generateComponents(
   fs.writeFileSync(path.join(libDir, "utils.ts"), writeUtils().toString())
   // The notification API components/ui/toast.tsx renders and every action flow reports through.
   fs.writeFileSync(path.join(libDir, "notify.ts"), writeNotify().toString())
+  // The Models diagram's cards and edges, mapped from the Schemas and Relations responses.
+  fs.writeFileSync(path.join(libDir, "schema-diagram.ts"), writeSchemaDiagramLib().toString())
   // acarajePath must resolve under the same app/<projectName>/... folder the pages actually get
   // generated under (see generate-front-end.ts) — never hardcoded to "acaraje".
   fs.writeFileSync(path.join(libDir, "acaraje-routes.ts"), writeAcarajeRoutes(sanitizeProjectName(name)).toString())

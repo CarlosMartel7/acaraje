@@ -5,6 +5,7 @@ import { ApiLayer } from "../src/shared/api-layer";
 import { cleanupProjects, generatedProject, sampleSchema, writeSchema } from "./helpers/generated-project";
 import { runCommand } from "./helpers/run-command";
 import { typeCheckPanel } from "./helpers/type-check";
+import { generateComponents } from "../src/steps/generate-components";
 import { generateRestOfApi } from "../src/steps/generate-rest-of-api";
 import { generateSchemaMetadata } from "../src/steps/generate-metadata";
 import { readGeneratedSchema } from "../src/update/generated-state";
@@ -67,8 +68,10 @@ describe.each([
   ["pure-sql", "trpc"],
 ] as [Orm, ApiLayer][])("generated panel (%s + %s)", (orm, api) => {
   const dir = generatedProject({ orm, api });
-  // The Schemas and Relations endpoints and the metadata files, as init writes them.
+  // The Schemas and Relations endpoints, the metadata files and the components' lib files
+  // (lib/schema-diagram.ts among them), as init writes them.
   generateRestOfApi(api, dir);
+  generateComponents("Acaraje", api, dir);
   const generated = readGeneratedSchema(dir);
   if (!generated.ok) throw new Error(generated.message);
   generateSchemaMetadata(generated.schema, orm, dir);
