@@ -61,8 +61,9 @@ export const DETAILED: AuditCapture = {
 
 const q = (db: TestDatabase, name: string) => (db.dialect === "mysql" ? `\`${name}\`` : `"${name}"`);
 
-export async function prepare(db: TestDatabase, capture: AuditCapture = DETAILED): Promise<void> {
-  await db.exec(auditLogSql(db.dialect));
+/** Creates AuditLogs (unless `auditLogs` is false: it already exists) and Product, with Product's triggers. */
+export async function prepare(db: TestDatabase, capture: AuditCapture = DETAILED, { auditLogs = true } = {}): Promise<void> {
+  if (auditLogs) await db.exec(auditLogSql(db.dialect));
   await db.exec(PRODUCT_DDL[db.dialect]);
   for (const statement of auditTriggerSql(db.dialect, PRODUCT, capture).create) await db.exec(statement);
 }

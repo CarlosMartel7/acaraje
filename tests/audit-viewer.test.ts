@@ -74,6 +74,15 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a %s panel", (api) => {
       expect(viewer).toContain(title);
     }
   });
+
+  test("tells a compatible table apart from active capture, naming the captured tables", () => {
+    const viewer = read("components/routes/audit/index.tsx");
+    expect(viewer).toContain('data?.setup.state === "ready" && <CaptureStatus tables={data.setup.capturedTables} />');
+    expect(viewer).toContain("No table is being captured");
+    expect(viewer).toContain("Capturing changes to {joinNames(tables)}.");
+    expect(viewer).toContain("Nothing is recorded until a table has capture triggers.");
+    expect(viewer).not.toContain("Capture is set up");
+  });
 });
 
 describe("display rules", () => {

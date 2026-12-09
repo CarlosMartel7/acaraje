@@ -780,6 +780,18 @@ reported as incompatible and stays an ordinary table of your project. `occurredA
 absolute instant (MySQL's `TIMESTAMP` holds dates up to 2038). Retention and cleanup are yours:
 the panel only reads the table.
 
+### Capture triggers
+
+The table only stores events. Changes are recorded once a table has capture triggers, and this
+release doesn't install them: the Trigger Manager, which will review, install and keep them in
+step with your schema, comes separately. Until a table has its triggers, nothing about it is
+recorded, and the viewer says that no table is being captured. It recognizes capture triggers by
+their names, which start with `acaraje_audit_`, and lists the tables that have them.
+
+On MySQL, foreign-key actions (`ON DELETE CASCADE`, `ON UPDATE CASCADE`, `SET NULL`) don't fire
+triggers, so rows a cascade changes or deletes leave no event; only the change to the parent row
+is recorded. PostgreSQL and SQLite record cascaded changes like any other.
+
 ### What an event holds
 
 Each event records when it happened, the table, the database operation (`INSERT`, `UPDATE`,
@@ -850,7 +862,8 @@ record lookup.
 
 Each answer says whether capture is set up: `unconfigured` without an `AuditLogs` table,
 `incompatible` (with the missing columns) when the table doesn't follow the contract, `ready`
-otherwise. The list reads only event metadata and changed field names. A record lookup has no
+otherwise. A `ready` answer also lists `capturedTables`, the tables with capture triggers
+installed; it is empty while nothing is being recorded. The list reads only event metadata and changed field names. A record lookup has no
 index of its own: it reads the payloads of the events the other filters leave, so on a large log
 combine it with a table or a period.
 

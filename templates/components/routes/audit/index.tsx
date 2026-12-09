@@ -30,6 +30,7 @@ const actorLabel = imp("actorLabel@./audit-format");
 const sourceLabel = imp("sourceLabel@./audit-format");
 const localInputToIso = imp("localInputToIso@./audit-format");
 const formatOccurredAt = imp("formatOccurredAt@./audit-format");
+const joinNames = imp("joinNames@./audit-format");
 
 /**
  * components/routes/audit/index.tsx: the global Audit Logs viewer. Newest events first, filtered
@@ -90,6 +91,26 @@ function SetupNotice({ setup }: { setup: Exclude<${AuditSetup}, { state: "ready"
   );
 }
 
+// A compatible AuditLogs table only stores events: changes are recorded once a table has capture
+// triggers, which the setup reads from the database's catalog.
+function CaptureStatus({ tables }: { tables: string[] }) {
+  if (tables.length === 0) {
+    return (
+      <div className="flex gap-3 rounded-xl border border-border p-4">
+        <${TriangleAlert} className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+        <div>
+          <p className="text-sm font-medium">No table is being captured</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            The AuditLogs table is ready, but no table has Audit Logs capture triggers, so no change is being recorded.
+            Events already stored are still shown.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  return <p className="text-xs text-muted-foreground">Capturing changes to {${joinNames}(tables)}.</p>;
+}
+
 export function AuditLogsContent() {
   const [form, setForm] = ${useState}<FilterForm>(EMPTY_FORM);
   const [filters, setFilters] = ${useState}<${AuditFilters}>({});
@@ -116,6 +137,8 @@ export function AuditLogsContent() {
             retention are shown.
           </p>
         </div>
+
+        {data?.setup.state === "ready" && <CaptureStatus tables={data.setup.capturedTables} />}
 
         <form
           className="grid gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]"
@@ -184,7 +207,9 @@ export function AuditLogsContent() {
           <Notice icon={filtered ? ${SearchX} : ${ScrollText}} title={filtered ? "No events match these filters" : "No events yet"}>
             {filtered
               ? "Change or clear the filters to see other events."
-              : "Capture is set up, but no change has been recorded yet, or retention removed the older ones."}
+              : data.setup.capturedTables.length === 0
+                ? "Nothing is recorded until a table has capture triggers."
+                : "No captured change has been recorded yet, or retention removed the older ones."}
           </Notice>
         ) : (
           <>

@@ -33,6 +33,12 @@ export const AUDIT_LOG_TABLE = "AuditLogs";
  */
 export const AUDIT_MARKER_VARIABLE = "@acaraje_audit_marker";
 
+/**
+ * The prefix of every capture trigger's name (and, on PostgreSQL, its function's). Audit Logs
+ * reports a table as captured when the database has a trigger of this name on it.
+ */
+export const AUDIT_TRIGGER_PREFIX = "acaraje_audit_";
+
 /** The columns every compatible audit table has. Extra columns are allowed and ignored. */
 export const AUDIT_LOG_COLUMNS = [
   "id",

@@ -133,7 +133,7 @@ export const QUERY_SCENARIOS: QueryScenario[] = [
     "an empty log is ready and empty",
     async (db, modules) => {
       await createAuditLogs(db);
-      expect(await list(modules)).toEqual({ setup: { state: "ready" }, events: [], nextCursor: null });
+      expect(await list(modules)).toEqual({ setup: { state: "ready", capturedTables: [] }, events: [], nextCursor: null });
     },
   ],
   [
@@ -198,7 +198,7 @@ export const QUERY_SCENARIOS: QueryScenario[] = [
       await insertEvent(db, { at: "2026-03-01T10:00:00Z", operation: "UPDATE", action: "Update", actor: "admin", source: "panel", affectedCount: 60, payload: { version: 1, fields: ["status", "note", "passwordHash"], records } });
 
       const first = await detail(modules, { id: 1, limit: 25 });
-      expect(first.setup).toEqual({ state: "ready" });
+      expect(first.setup).toEqual({ state: "ready", capturedTables: [] });
       expect(first.event).toMatchObject({ id: 1, affectedCount: 60, fields: ["status", "note", "passwordHash"], payloadError: null });
       expect(first.event.records.total).toBe(60);
       expect(first.event.records.items).toHaveLength(25);
@@ -218,7 +218,7 @@ export const QUERY_SCENARIOS: QueryScenario[] = [
       expect((await detail(modules, { id: 1 })).event).toMatchObject({ captureMode: "Summary", affectedCount: 9, fields: ["status"], records: null });
       expect((await detail(modules, { id: 2 })).event).toMatchObject({ id: 2, fields: null, records: null, payloadError: expect.any(String) });
       expect((await list(modules)).events[0]).toMatchObject({ id: 2, fields: null });
-      expect(await detail(modules, { id: 99 })).toEqual({ setup: { state: "ready" }, event: null });
+      expect(await detail(modules, { id: 99 })).toEqual({ setup: { state: "ready", capturedTables: [] }, event: null });
     },
   ],
   [

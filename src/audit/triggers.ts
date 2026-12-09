@@ -1,4 +1,4 @@
-import { AUDIT_LOG_TABLE, AUDIT_MARKER_VARIABLE } from "../shared/audit-log";
+import { AUDIT_LOG_TABLE, AUDIT_MARKER_VARIABLE, AUDIT_TRIGGER_PREFIX } from "../shared/audit-log";
 
 // The SQL of Audit Logs' capture triggers: for one table, the triggers that record every enabled
 // operation into AuditLogs, following the event contract (lib/audit/contract.ts in a panel). The
@@ -125,12 +125,12 @@ const literal = (text: string): string => "'" + text.replace(/'/g, "''") + "'";
 // Trigger and function names stay within PostgreSQL's 63 and MySQL's 64 characters: a long table
 // name is shortened and suffixed with a hash of the full name, so two tables never share one.
 function objectName(table: string, suffix: string): string {
-  const name = `acaraje_audit_${table}${suffix}`;
+  const name = `${AUDIT_TRIGGER_PREFIX}${table}${suffix}`;
   if (name.length <= 63) return name;
   let hash = 0;
   for (const char of name) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
   const tag = `_${hash.toString(16).padStart(8, "0")}${suffix}`;
-  return `acaraje_audit_${table}`.slice(0, 63 - tag.length) + tag;
+  return `${AUDIT_TRIGGER_PREFIX}${table}`.slice(0, 63 - tag.length) + tag;
 }
 
 const SUFFIX: Record<AuditOperation, string> = { INSERT: "_insert", UPDATE: "_update", DELETE: "_delete" };

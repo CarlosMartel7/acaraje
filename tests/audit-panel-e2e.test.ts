@@ -122,7 +122,7 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a %s panel", (api) => {
 
     const all = await panel.auditRead("list", {});
     expect(all.status).toBe(200);
-    expect(all.body.setup).toEqual({ state: "ready" });
+    expect(all.body.setup).toEqual({ state: "ready", capturedTables: ["Category"] });
     expect(all.body.events.map((event: any) => [event.operation, event.action, event.affectedCount])).toEqual([
       ["DELETE", "Delete", 2],
       ["INSERT", "Create", 1],
