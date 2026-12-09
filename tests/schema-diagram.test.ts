@@ -352,6 +352,35 @@ describe("the automatic layout", () => {
     expect([...second.positions.entries()]).toEqual([...first.positions.entries()]);
   });
 
+  test("lays out a large schema with every card placed and none overlapping", () => {
+    // 200 tables of 12 columns: chains, fan-ins, self-relations, composite keys and 40 isolated tables.
+    const cards: SchemaDiagram.Card[] = Array.from({ length: 200 }, (_, i) => ({
+      id: "model:T" + i, model: "T" + i, table: "t" + i, title: "T" + i, status: null,
+      columns: Array.from({ length: 12 }, (_, c) => ({ name: "c" + c, type: "int", nullable: false, primaryKey: c === 0, foreignKey: c > 0 && c < 3 })),
+    }));
+    const edge = (id: string, source: number, target: number, pairs: number): SchemaDiagram.Edge => ({
+      id, source: "model:T" + source, target: "model:T" + target,
+      pairs: Array.from({ length: pairs }, (_, p) => ({ from: "c" + (p + 1), to: "c" + p })),
+      precision: "columns", provenance: "verified", status: "match", differences: [], name: null, label: id, type: null,
+    });
+    const edges = [
+      ...Array.from({ length: 159 }, (_, i) => edge("chain" + i, i + 1, Math.floor(i / 3), i % 5 === 0 ? 2 : 1)),
+      ...Array.from({ length: 20 }, (_, i) => edge("self" + i, i * 7, i * 7, 1)),
+    ];
+    const diagram = { cards, edges };
+    const started = Date.now();
+    const positions: Map<string, Position> = lib.layoutDiagram(diagram);
+    expect(Date.now() - started).toBeLessThan(10000);
+    expect(positions.size).toBe(200);
+    const boxes = cards.map((card) => box(card, positions.get(card.id)!)).sort((a, b) => a.left - b.left);
+    for (const [i, a] of boxes.entries()) {
+      for (const b of boxes.slice(i + 1)) {
+        if (b.left >= a.right) break;
+        expect(a.bottom <= b.top || b.bottom <= a.top).toBe(true);
+      }
+    }
+  });
+
   test("a schema of only isolated tables is a grid", () => {
     const card = (i: number): SchemaDiagram.Card => ({ id: "model:M" + i, model: "M" + i, table: "m" + i, title: "M" + i, status: null, columns: [] });
     const positions: Map<string, Position> = lib.layoutDiagram({ cards: Array.from({ length: 6 }, (_, i) => card(i)), edges: [] });
@@ -373,6 +402,8 @@ describe("the Models diagram", () => {
     react: {},
     "lucide-react": {},
     "@/lib/utils": {},
+    "next/link": {},
+    "@/components/ui/button": {},
     "@/components/ui/card": {},
     "@/components/ui/skeleton": {},
     "@/query/hooks/use-relations": {},
@@ -430,5 +461,68 @@ describe("the Models diagram", () => {
     const imports = [read("diagram.tsx"), read("diagram-card.tsx")].join("\n").match(/^import .*$/gm)!.join("\n");
     expect(imports).not.toMatch(/@\/lib\/(db|prisma|parsed-schema|parsed-routines)|acaraje-catalog|fetch\(/);
     expect(read("diagram.tsx")).toContain("useRelations()");
+  });
+
+  describe("selection and provenance", () => {
+    async function setup() {
+      const { schemas, relations } = await responses(dir);
+      const diagram = diagramOf(dir, schemas, relations);
+      const positions = loadGeneratedModule(dir, "lib/schema-diagram-layout.ts").layoutDiagram(diagram);
+      return { diagram, positions, lib: view() };
+    }
+    type Line = { id: string; style: { strokeDasharray?: string; opacity: number; stroke?: string }; data: { relationship: SchemaDiagram.Edge } };
+
+    test("selecting a card emphasises it, the cards it links to and the linked columns, and keeps every card", async () => {
+      const { diagram, lib } = await setup();
+      const emphasis = lib.emphasisOf(diagram, { kind: "card", id: "model:Customer" });
+      expect([...emphasis.cards].sort()).toEqual(["model:Customer", "model:Order", "model:Tenant"]);
+      expect([...emphasis.relationships].sort()).toEqual(["relation:Customer.tenant", "relation:Order.customer"]);
+      expect([...emphasis.columns.get("model:Customer")].sort()).toEqual(["id", "tenantId"]);
+      expect([...emphasis.columns.get("model:Order")]).toEqual(["tenant_id", "customer_id"]);
+      // Emphasis never removes anything: every card and every line is still drawn.
+      expect(diagram.cards).toHaveLength(5);
+    });
+
+    test("selecting one line of a composite key selects the whole relationship", async () => {
+      const { diagram, positions, lib } = await setup();
+      const emphasis = lib.emphasisOf(diagram, { kind: "relationship", id: "relation:Order.customer" });
+      const lines: Line[] = lib.flowEdges(diagram, positions, emphasis);
+      expect(lines).toHaveLength(4);
+      const emphasised = lines.filter((line) => line.style.opacity === 1).map((line) => line.id);
+      expect(emphasised).toEqual(["relation:Order.customer#0", "relation:Order.customer#1"]);
+      expect(lines.filter((line) => line.style.opacity < 1).map((line) => line.id)).toEqual(["relation:Customer.tenant#0", "relation:Employee.manager#0"]);
+      expect([...emphasis.cards].sort()).toEqual(["model:Customer", "model:Order"]);
+    });
+
+    test("verified keys are solid lines, unverified ones dashed", async () => {
+      const { diagram, positions, lib } = await setup();
+      const verified = { ...diagram, edges: diagram.edges.map((e: SchemaDiagram.Edge) => (e.id === "relation:Order.customer" ? { ...e, provenance: "verified", status: "match" } : e)) };
+      const lines: Line[] = lib.flowEdges(verified, positions);
+      expect(lines.filter((l) => l.data.relationship.id === "relation:Order.customer").map((l) => l.style.strokeDasharray)).toEqual([undefined, undefined]);
+      expect(lines.filter((l) => l.data.relationship.id === "relation:Customer.tenant").map((l) => l.style.strokeDasharray)).toEqual(["6 4"]);
+    });
+
+    test("the selection states the provenance in words, and a legend explains the line styles", () => {
+      const diagram = read("diagram.tsx");
+      for (const words of [
+        "Verified: the database has this foreign key as the schema declares it.",
+        "Unverified: declared in the schema; the database catalog hasn't confirmed it.",
+        "Unverified: no foreign key in the schema or the database backs this relation.",
+        "The column mapping is unavailable: only the two tables are known.",
+      ]) expect(diagram).toContain(words);
+      expect(diagram).toContain("<Legend />");
+      expect(diagram).toContain("Open in List");
+      expect(diagram).toContain("View in Relations");
+    });
+
+    test("Fit all refits the whole diagram, cards move for this view only, and reopening lays it out afresh", () => {
+      const diagram = read("diagram.tsx");
+      expect(diagram).toContain("Fit all");
+      expect(diagram).toContain("fitView({ ...FIT_VIEW, duration: 300 })");
+      expect(diagram).not.toContain("nodesDraggable={false}");
+      // Positions start from the automatic layout and are kept nowhere but in the component's state.
+      expect(diagram).toContain("useState(initialNodes)");
+      expect(diagram).not.toMatch(/localStorage|sessionStorage|searchParams/);
+    });
   });
 });
