@@ -19,6 +19,7 @@ const buildExportSchema = imp("buildExportSchema@@/lib/export/columns")
 const findExportSource = imp("findExportSource@@/lib/export/columns")
 const selectExportColumns = imp("selectExportColumns@@/lib/export/columns")
 const ExportColumn = imp("t:ExportColumn@@/lib/export/columns")
+const modelFieldMappings = imp("modelFieldMappings@@/lib/crud/field-mappings")
 
 export const writeCrudListApiCalls = () => code`
 /** A duplication in progress on one row: the inline confirmation, or the Edit before modal. */
@@ -97,11 +98,10 @@ export default function AcarajeCalls_crud() {
 
   // The table's columns are the model's visible export columns (lib/export/columns.ts), so the
   // columns an export calls "visible" are exactly the ones shown here.
-  const columns: ${ExportColumn}[] = ${useMemo}(() => {
-    if (!schemaData) return [];
-    const source = ${findExportSource}(${buildExportSchema}(schemaData), model);
-    return source ? ${selectExportColumns}(source, "visible") : [];
-  }, [schemaData, model]);
+  const exportSource = ${useMemo}(() => (schemaData ? ${findExportSource}(${buildExportSchema}(schemaData), model) : null), [schemaData, model]);
+  const columns: ${ExportColumn}[] = ${useMemo}(() => (exportSource ? ${selectExportColumns}(exportSource, "visible") : []), [exportSource]);
+  // Mapped fields (file references, colors) get a compact cell of their own.
+  const fieldMappings = ${useMemo}(() => (exportSource ? ${modelFieldMappings}(exportSource.name) : {}), [exportSource]);
 
   // One toast per delete, worded from what the API confirmed (./delete-outcome.ts). On failure the
   // confirmation stays open.
@@ -127,6 +127,7 @@ export default function AcarajeCalls_crud() {
     handleDelete,
     data: data ?? null,
     columns,
+    fieldMappings,
     deleteIds,
     selectedIds,
     deleteLoading: deleteMutation.isPending,

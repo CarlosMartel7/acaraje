@@ -269,7 +269,14 @@ click **Apply**. **Cancel**, Escape or closing the picker keeps the field as it 
 checked against the field's accepted types and size limit. Each file shows its progress, and one
 notification sums up the batch. Uploaded files join the selection. They stay in Drive even if the
 record is never saved. A name that's already taken is never overwritten: use the existing file,
-or upload under another name. Retry re-sends only the failed files. If storage can't be read, the picker
+or upload under another name. Retry re-sends only the failed files. Each selected file shows a preview. A stored image appears as a
+thumbnail, and a document shows its name, type, size and a download link. Both are served
+through the signed-in panel (`/api/drive/file`), whatever the provider or access mode. A stored
+file that's gone, or storage that can't be reached, is flagged at the file, and its reference is
+kept until you remove or replace it. An external URL's image is loaded by your browser only: the
+panel's server never fetches it. Removing, replacing or clearing a reference never deletes a
+stored file. In the record list, mapped fields show the file name (and how many more) or a color
+swatch. If storage can't be read, the picker
 says so and the rest of the form keeps working. A `color` field shows an inline color panel
 (saturation area, hue slider, hex input and preset swatches), which needs no storage. A problem
 the server reports on save is shown at its field, or at the item in a list. Copies made with

@@ -26,6 +26,7 @@ const FieldIssue = imp("t:FieldIssue@@/lib/crud/field-values")
 const FileField = imp("FileField@@/components/routes/crud/fields/file-field")
 const ColorField = imp("ColorField@@/components/routes/crud/fields/color-field")
 const PickerUpload = imp("PickerUpload@@/components/routes/crud/fields/picker-upload")
+const FilePreview = imp("FilePreview@@/components/routes/crud/fields/file-preview")
 
 export const writeDynamicForm = () => code`
 /** Radix Select requires non-empty string values; map empty selection to this sentinel. */
@@ -260,6 +261,7 @@ export function DynamicForm({
                 value={Array.isArray(f.state.value) ? f.state.value : []}
                 onChange={(references) => f.handleChange(references)}
                 issues={fieldIssues.filter((issue) => issue.field === key)}
+                renderItem={(reference) => <${FilePreview} reference={reference} media={mapping.media} />}
                 renderFolderExtra={(folder, addToDraft) => (
                   <${PickerUpload} folder={folder} field={\`\${modelName}.\${field.name}\`} mapping={mapping} addToDraft={addToDraft} />
                 )}

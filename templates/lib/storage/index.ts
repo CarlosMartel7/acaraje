@@ -59,7 +59,7 @@ export {
   type UploadRestrictions,
   type DriveUploadResult,
 } from "./upload";
-export { assertFileKey, resolveFileUrl, serveDriveFile } from "./delivery";
+export { assertFileKey, describeDriveFile, resolveFileUrl, serveDriveFile } from "./delivery";
 export { driveFileUrl } from "./file-url";
 export {
     FileTooLargeError,

@@ -92,6 +92,7 @@ import writeFileField from '../../templates/components/routes/crud/fields/file-f
 import writeFilePickerDialog from '../../templates/components/routes/crud/fields/file-picker-dialog'
 import writeColorField from '../../templates/components/routes/crud/fields/color-field'
 import writePickerUpload from '../../templates/components/routes/crud/fields/picker-upload'
+import writeFilePreview from '../../templates/components/routes/crud/fields/file-preview'
 
 // Relative output path (under components/) -> the write function producing that file's content.
 // Mirrors templates/components/ 1:1, dropping the "templates/" prefix.
@@ -120,6 +121,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/fields/file-picker-dialog.tsx': writeFilePickerDialog,
   'routes/crud/fields/color-field.tsx': writeColorField,
   'routes/crud/fields/picker-upload.tsx': writePickerUpload,
+  'routes/crud/fields/file-preview.tsx': writeFilePreview,
 
   'routes/audit/index.tsx': writeAuditLogsContent,
   'routes/audit/event-detail.tsx': writeAuditEventDetail,

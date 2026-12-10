@@ -76,7 +76,7 @@ export function FileField({ label, required, mapping, value, onChange, issues = 
           {value.map((reference, index) => (
             <li key={reference} className="rounded border border-border/50 px-2 py-1.5">
               <div className="flex items-center gap-2 text-xs">
-                {${isExternalUrl}(reference) && <${Link2} className="w-3.5 h-3.5 shrink-0 text-muted-foreground" aria-label="External URL" />}
+                {!renderItem && ${isExternalUrl}(reference) && <${Link2} className="w-3.5 h-3.5 shrink-0 text-muted-foreground" aria-label="External URL" />}
                 <div className="flex-1 min-w-0">
                   {renderItem ? renderItem(reference) : (
                     <span className="block truncate font-mono" title={reference}>
