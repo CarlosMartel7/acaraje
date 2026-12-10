@@ -74,6 +74,11 @@ declare namespace Storage {
     lastModified: Date;
   }
 
+  /** A stored file's version and the content type it was stored with. */
+  interface StoredFileInfo extends FileVersion {
+    contentType: string;
+  }
+
   /** What a Drive upload answers: the stored file, or the file already at its path. */
   type UploadResult =
     | { status: "uploaded"; file: { id: string; name: string; mimeType: string; size: string; version: string } }
@@ -163,6 +168,8 @@ declare namespace Storage {
     listFiles(prefix?: string): Promise<StorageFileEntry[]>;
     /** The file's current version, or null when nothing is stored at `key`. */
     statFile(key: string): Promise<FileVersion | null>;
+    /** The file's version and content type, read without its contents; null when nothing is stored at `key`. */
+    fileInfo(key: string): Promise<StoredFileInfo | null>;
     /** The file's contents as a stream, or null when nothing is stored at `key`. */
     openFile(key: string): Promise<OpenedFile | null>;
     /** The file's direct URL on a public store (no credentials in it), or null on a private one. */
