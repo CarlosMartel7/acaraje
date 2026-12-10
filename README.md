@@ -913,6 +913,20 @@ made it, what was captured and, for events that store records, each record's val
 time (a captured `null` is shown apart from a field that wasn't captured). Unknown actors and
 sources are shown as unknown. The page only reads: retention and cleanup stay with you.
 
+A record's page also has a **History** tab beside its details: a timeline of that record's
+captured events, newest first, loaded when the tab opens and again when it is reopened, after a
+save, or with **Refresh**; **Load more** reads earlier events. Each item is titled from the
+record's own change ("Price updated", "Record created"), with the time in your time zone, who
+made it and where it came from (or that they are unknown), and each field's value before and
+after, labeled in words. A captured `null` reads differently from a value that wasn't captured,
+long values and long lists of fields expand on request, and values are formatted the way the
+table shows them. A record that took part in a Summary event shows that, with the fields the
+whole batch changed listed separately. Every item links to its full event in Audit Logs, and the
+tab links to all of the record's events there, which is also where the events of a deleted
+record remain. The tab says so when capture isn't set up, the `AuditLogs` table isn't
+compatible, the table isn't captured, the history can't be read, or the model's records can't be
+identified in events.
+
 The panel reads the log through read-only endpoints behind the panel session: `GET /api/audit`
 and `GET /api/audit/<id>` in a REST panel, `audit.list` and `audit.event` in a tRPC one. The list
 is newest first (the event id breaks ties) and paged with the `cursor` it returns. It can be

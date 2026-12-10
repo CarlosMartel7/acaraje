@@ -70,7 +70,7 @@ export function CrudEditContent() {
             </${Card}>
           </${TabsContent}>
           <${TabsContent} value="history">
-            <${RecordHistory} model={model} id={id} />
+            <${RecordHistory} model={model} id={id} fieldTypes={Object.fromEntries(modelDef.fields.map((field) => [field.name, field.type]))} />
           </${TabsContent}>
         </${Tabs}>
       ) : null}

@@ -77,6 +77,75 @@ export function auditLogsPath(start: { event?: number; table?: string; record?: 
   return "/audit" + (query ? "?" + query : "");
 }
 
+/** "unitPrice" and "unit_price" read as "Unit price"; the recorded name is shown beside it. */
+export function humanizeField(name: string): string {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
+}
+
+/** What Record History needs of an event to title it. */
+export interface HistoryTitleInput {
+  operation: string;
+  action: string | null;
+  captureMode: string;
+  affectedCount: number;
+  fields: string[];
+  payloadError: string | null;
+}
+
+/**
+ * A Record History item's title, from the record's own changes: "Price updated", "Price and
+ * stock updated", "4 fields updated", "Record created". A Summary event only says the record
+ * took part, since its field names are the batch's.
+ */
+export function historyTitle(event: HistoryTitleInput): string {
+  const verb = VERBS[event.operation];
+  if (event.captureMode === "Summary") {
+    const batch = event.affectedCount === 1 ? "a change" : "a change of " + event.affectedCount.toLocaleString("en-US") + " records";
+    return "Part of " + batch + (verb ? " (" + verb + ")" : "");
+  }
+  if (event.operation === "INSERT") {
+    if (event.action === "Import") return "Record imported";
+    if (event.action === "Duplicate") return "Record created as a copy";
+    return "Record created";
+  }
+  if (event.operation === "DELETE") return "Record deleted";
+  if (event.operation !== "UPDATE") return "Record changed (" + event.operation + ")";
+  if (event.payloadError || event.fields.length === 0) return "Record updated";
+  if (event.fields.length <= 2) {
+    const [first, ...rest] = event.fields.map(humanizeField);
+    return joinNames([first, ...rest.map((name) => name.toLowerCase())]) + " updated";
+  }
+  return event.fields.length + " fields updated";
+}
+
+/** How long a value may be before it is shortened, with a way to expand it. */
+export const LONG_VALUE = 120;
+
+/**
+ * A captured value as the panel's table shows it, by the field's schema type when it is known
+ * (instants in the viewer's zone, booleans as true/false, JSON as JSON); a field no longer in the
+ * schema, or a value of another shape, is shown as recorded.
+ */
+export function formatHistoryValue(value: unknown, type?: string): string {
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "string") {
+    const base = (type ?? "").toLowerCase();
+    // Only an instant with its zone is moved to the viewer's: a zoneless date-time was stored as
+    // written, and reading it in any zone could shift it.
+    if ((base === "datetime" || base.startsWith("timestamp")) && /^\\d{4}-\\d{2}-\\d{2}T.*(?:[zZ]|[+-]\\d{2}:?\\d{2})$/.test(value)) {
+      const date = new Date(value);
+      if (!Number.isNaN(date.getTime())) return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    }
+    return value;
+  }
+  return JSON.stringify(value);
+}
+
 /** An event's time in the viewer's locale and zone, with seconds. */
 export function formatOccurredAt(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
