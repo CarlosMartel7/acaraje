@@ -64,6 +64,19 @@ export function localInputToIso(value: string): string | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
+/**
+ * The Audit Logs page's path (under the panel's base) opened on an event and/or filtered to a
+ * table's record: what app/<panel>/audit/page.tsx reads back.
+ */
+export function auditLogsPath(start: { event?: number; table?: string; record?: string }): string {
+  const params = new URLSearchParams();
+  if (start.table) params.set("table", start.table);
+  if (start.record) params.set("record", start.record);
+  if (start.event !== undefined) params.set("event", String(start.event));
+  const query = params.toString();
+  return "/audit" + (query ? "?" + query : "");
+}
+
 /** An event's time in the viewer's locale and zone, with seconds. */
 export function formatOccurredAt(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
