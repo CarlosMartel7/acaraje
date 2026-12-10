@@ -53,8 +53,35 @@ function newCondition(config: ${ModelFilterConfig}, field: string): Crud.FilterC
   return { field, operator: ${defaultOperatorForKind}(kind), value };
 }
 
-export function FilterBar({ model, filters, sortField, sortOrder, onFiltersChange, onSortChange }: FilterBarProps) {
+/** A model's filter and sort controls, from the schema the list endpoints derive their rules from. */
+export function FilterBar({ model, ...props }: FilterBarProps) {
   const { data: schemaData } = ${useSchemas}();
+  // The same derivation the list endpoints run on the generated parsed schema.
+  const filterSchema = ${useMemo}(() => (schemaData ? ${buildFilterSchema}(schemaData) : null), [schemaData]);
+  const found = filterSchema ? ${findModelConfig}(filterSchema, model) : null;
+  if (!filterSchema || !found) return null;
+  return <FilterControls {...props} filterSchema={filterSchema} model={found.name} />;
+}
+
+interface FilterControlsProps extends Omit<FilterBarProps, "model"> {
+  /** The rules the list endpoint validates against; \`model\` names its entry in \`filterSchema.models\`. */
+  filterSchema: ${FilterSchema};
+  model: string;
+  /** What "no sort field" means for this list. */
+  defaultSortLabel?: string;
+}
+
+/** Sort and filter controls for any list whose rules are given as a FilterSchema (models and views). */
+export function FilterControls({
+  filterSchema,
+  model,
+  filters,
+  sortField,
+  sortOrder,
+  onFiltersChange,
+  onSortChange,
+  defaultSortLabel = "Default (newest first)",
+}: FilterControlsProps) {
   const [localFilters, setLocalFilters] = ${useState}<Crud.FilterGroup>(filters);
   const debounceRef = ${useRef}<ReturnType<typeof setTimeout> | null>(null);
 
@@ -63,13 +90,10 @@ export function FilterBar({ model, filters, sortField, sortOrder, onFiltersChang
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(filters)]);
 
-  // The same derivation the list endpoints run on the generated parsed schema.
-  const filterSchema = ${useMemo}(() => (schemaData ? ${buildFilterSchema}(schemaData) : null), [schemaData]);
-  const found = filterSchema ? ${findModelConfig}(filterSchema, model) : null;
-
-  if (!filterSchema || !found) return null;
-  const sortableFields = Object.keys(found.config.fieldKinds);
-  if (sortableFields.length === 0 && Object.keys(found.config.relations).length === 0) return null;
+  const config = filterSchema.models[model];
+  if (!config) return null;
+  const sortableFields = Object.keys(config.fieldKinds);
+  if (sortableFields.length === 0 && Object.keys(config.relations).length === 0) return null;
 
   const pushFilters = (next: Crud.FilterGroup) => {
     setLocalFilters(next);
@@ -86,7 +110,7 @@ export function FilterBar({ model, filters, sortField, sortOrder, onFiltersChang
             <${SelectValue} placeholder="Sort by..." />
           </${SelectTrigger}>
           <${SelectContent}>
-            <${SelectItem} value={SELECT_EMPTY}>Default (newest first)</${SelectItem}>
+            <${SelectItem} value={SELECT_EMPTY}>{defaultSortLabel}</${SelectItem}>
             {sortableFields.map((f) => (
               <${SelectItem} key={f} value={f}>
                 {f}
@@ -108,7 +132,7 @@ export function FilterBar({ model, filters, sortField, sortOrder, onFiltersChang
       </div>
 
       <div className="flex-1">
-        <FilterGroupEditor schema={filterSchema} model={found.name} group={localFilters} depth={0} onChange={pushFilters} />
+        <FilterGroupEditor schema={filterSchema} model={model} group={localFilters} depth={0} onChange={pushFilters} />
       </div>
     </div>
   );
