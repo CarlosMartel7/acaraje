@@ -1,4 +1,5 @@
 import { AUDIT_LOG_TABLE, AUDIT_MARKER_VARIABLE, AUDIT_TRIGGER_PREFIX } from "../shared/audit-log";
+import { managedTriggerMarker } from "../triggers/catalog";
 
 // The SQL of Audit Logs' capture triggers: for one table, the triggers that record every enabled
 // operation into AuditLogs, following the event contract (lib/audit/contract.ts in a panel). The
@@ -133,6 +134,13 @@ function objectName(table: string, suffix: string): string {
   return `${AUDIT_TRIGGER_PREFIX}${table}`.slice(0, 63 - tag.length) + tag;
 }
 
+// Every capture trigger carries Trigger Manager's ownership marker where its dialect's catalog
+// shows it: the PostgreSQL function's body, the MySQL and SQLite trigger bodies. The marker, not
+// the acaraje_audit_ name, is what makes a trigger a managed audit trigger. A block comment, so the
+// mysql client and every driver keep it in the stored body.
+export const AUDIT_TRIGGER_VERSION = 1;
+const OWNERSHIP_COMMENT = `/* ${managedTriggerMarker("audit", AUDIT_TRIGGER_VERSION)} */`;
+
 const SUFFIX: Record<AuditOperation, string> = { INSERT: "_insert", UPDATE: "_update", DELETE: "_delete" };
 
 interface Plan {
@@ -264,7 +272,7 @@ ${changedChecks}
 END;`;
 
   const create = [
-    `CREATE OR REPLACE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $acaraje_audit$\n${body}\n$acaraje_audit$`,
+    `CREATE OR REPLACE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $acaraje_audit$\n${OWNERSHIP_COMMENT}\n${body}\n$acaraje_audit$`,
     ...AUDIT_OPERATIONS.filter((operation) => p.capture.operations.includes(operation)).map(
       (operation) =>
         `CREATE TRIGGER ${quoteIdent("postgresql", objectName(p.table.table, SUFFIX[operation]))} AFTER ${operation} ON ${table} FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
@@ -308,16 +316,19 @@ function mysql(p: Plan): AuditTriggerSql {
 
   const bodies: Record<AuditOperation, string> = {
     INSERT: `BEGIN
+  ${OWNERSHIP_COMMENT}
   ${declareContext}
 ${readContext("  ")}
   ${insert("INSERT", allFields, record(keySql(p, "NEW"), `, 'after', ${values("NEW")}`))}
 END`,
     DELETE: `BEGIN
+  ${OWNERSHIP_COMMENT}
   ${declareContext}
 ${readContext("  ")}
   ${insert("DELETE", allFields, record(keySql(p, "OLD"), `, 'before', ${values("OLD")}`))}
 END`,
     UPDATE: `BEGIN
+  ${OWNERSHIP_COMMENT}
   DECLARE changed JSON DEFAULT JSON_ARRAY();
   DECLARE before_values JSON DEFAULT JSON_OBJECT();
   DECLARE after_values JSON DEFAULT JSON_OBJECT();
@@ -385,7 +396,7 @@ function sqlite(p: Plan): AuditTriggerSql {
     const { when, body } = bodies[operation];
     return `CREATE TRIGGER ${quoteIdent("sqlite", objectName(p.table.table, SUFFIX[operation]))} AFTER ${operation} ON ${table} FOR EACH ROW${
       when ? ` WHEN ${when}` : ""
-    }\nBEGIN\n  ${body}\nEND`;
+    }\nBEGIN\n  ${OWNERSHIP_COMMENT}\n  ${body}\nEND`;
   });
   const drop = AUDIT_OPERATIONS.map((operation) => `DROP TRIGGER IF EXISTS ${quoteIdent("sqlite", objectName(p.table.table, SUFFIX[operation]))}`);
   return { create, drop };
