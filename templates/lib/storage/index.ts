@@ -53,8 +53,10 @@ export {
   readBoundedUploadBody,
   readUploadForm,
   uploadDriveFile,
+  fieldUploadRestrictions,
   UPLOAD_FRAMING_ALLOWANCE_BYTES,
   type DriveUpload,
+  type UploadRestrictions,
   type DriveUploadResult,
 } from "./upload";
 export { assertFileKey, resolveFileUrl, serveDriveFile } from "./delivery";

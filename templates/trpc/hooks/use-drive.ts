@@ -79,7 +79,14 @@ export function useDeleteDriveSelection(prefix: string) {
  *  A file already at the path resolves as a conflict for the admin to review, not as an error. */
 export function useDriveUpload() {
   const trpcClient = ${useTRPCClient}();
+  const trpc = ${useTRPC}();
+  const queryClient = ${useQueryClient}();
   return ${useMutation}({
+    // The folder's listing shows what was uploaded (the record forms' picker browses it).
+    onSettled: (_data, _error, formData) => {
+      const prefix = formData.get("folderId");
+      if (typeof prefix === "string") void queryClient.invalidateQueries(trpc.drive.contents.queryFilter({ prefix }));
+    },
     mutationFn: (formData: FormData): Promise<Storage.UploadResult> => trpcClient.drive.upload.mutate(formData),
   });
 }

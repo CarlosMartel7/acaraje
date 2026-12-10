@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 
 import writeGlobalTypes from "../../templates/config/global.d";
+import { writeFieldMappings } from "../../templates/lib/crud/field-mappings";
 
 const ROOT = path.join(__dirname, "..", "..");
 const TSC = path.join(ROOT, "node_modules", ".bin", "tsc");
@@ -346,6 +347,9 @@ export declare function internalError(err: unknown, fallback: string): never;
     path.join(stubs, "lib-auth.d.ts"),
     `export declare function requireAuthResponse(): Promise<{ session: unknown; error?: undefined } | { session?: undefined; error: Response }>;\n`,
   );
+  // An upload made from a record form's picker reads that field's limits from lib/crud, which the
+  // CRUD step generates; the real module (no field mapped) stands in for it.
+  fs.writeFileSync(path.join(stubs, "lib-crud-field-mappings.ts"), writeFieldMappings([]).toString());
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -363,6 +367,7 @@ export declare function internalError(err: unknown, fallback: string): never;
         paths: {
           "@/server/trpc/init": ["./trpc-init.d.ts"],
           "@/lib/auth": ["./lib-auth.d.ts"],
+          "@/lib/crud/field-mappings": ["./lib-crud-field-mappings.ts"],
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
           "next/headers": ["./next-headers.d.ts"],

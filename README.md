@@ -265,7 +265,11 @@ In the create and edit forms, a `file` field shows its selected files and a **Ch
 It opens a Drive picker: browse the folders and pick files. A `multiple` field can mix files
 from several folders, reorder them and remove some. The selection reaches the form only when you
 click **Apply**. **Cancel**, Escape or closing the picker keeps the field as it was. With
-`allowExternalUrls`, you can also paste an `http(s)` URL. If storage can't be read, the picker
+`allowExternalUrls`, you can also paste an `http(s)` URL. Inside a folder, **Upload** stores new files there,
+checked against the field's accepted types and size limit. Each file shows its progress, and one
+notification sums up the batch. Uploaded files join the selection. They stay in Drive even if the
+record is never saved. A name that's already taken is never overwritten: use the existing file,
+or upload under another name. Retry re-sends only the failed files. If storage can't be read, the picker
 says so and the rest of the form keeps working. A `color` field shows an inline color panel
 (saturation area, hue slider, hex input and preset swatches), which needs no storage. A problem
 the server reports on save is shown at its field, or at the item in a list. Copies made with
