@@ -932,6 +932,27 @@ installed; it is empty while nothing is being recorded. The list reads only even
 index of its own: it reads the payloads of the events the other filters leave, so on a large log
 combine it with a table or a period.
 
+A record's own history comes from `GET /api/audit/history?model=<Model>&id=<id>` (REST) or
+`audit.history` (tRPC), behind the same session. It names the record the way its page does, and
+the panel turns that into the table and primary key the triggers store (an integer id in its
+canonical form, so `042` is record `42`). It returns only the events of that table whose stored
+records have exactly that key, newest first and paged with `cursor` (20 events by default, at
+most 50), and each event is cut down to that record on the server: a Detailed bulk event returns
+only this record's values, never another record's, and a Summary event with keys only says that
+the record took part, with the fields its whole batch changed listed apart. Summary events
+without keys never appear. Credential values and field names are withheld, and field names are
+the ones recorded with the event, even for fields no longer in the schema. Only the panel's
+models are answered: another name is not found.
+
+The history shows what the captured events can tell apart. When a key was deleted and then used
+again, events up to its newest `DELETE` belong to the earlier record, so the answer leaves them
+out and names that deletion (`previousRecord`); they stay in the global log. An update that
+changed the record's key (when the key column is captured) is marked with the old key
+(`keyChangedFrom`); older events are stored under that key and aren't followed. A model whose
+records audit events can't identify (no primary key, a composite one, or a key column the
+triggers never store) answers why (`unidentifiable`) instead of events. On MySQL this needs
+8.0.17 or later (`JSON_OVERLAPS`).
+
 ## Dashboard Technologies
 
 The generated admin panel is a standalone app — none of this is a dependency of the CLI itself:

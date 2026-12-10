@@ -7,6 +7,8 @@ const auditListInput = imp("auditListInput@@/lib/audit/queries");
 const auditEventInput = imp("auditEventInput@@/lib/audit/queries");
 const listAuditEvents = imp("listAuditEvents@@/lib/audit/queries");
 const readAuditEventDetail = imp("readAuditEventDetail@@/lib/audit/queries");
+const recordHistoryInput = imp("recordHistoryInput@@/lib/audit/queries");
+const lookUpRecordHistory = imp("lookUpRecordHistory@@/lib/audit/record-history");
 
 // Both routes are read-only (GET), behind the panel session, and keep the driver's message (which
 // can carry hosts, credentials or row values) in the server log. The tRPC counterpart is
@@ -56,6 +58,30 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   } catch (err) {
     console.error("Failed to read the audit event", err);
     return ${NextResponse}.json({ error: "Failed to read the audit event" }, { status: 500 });
+  }
+}
+`;
+
+/**
+ * app/api/audit/history/route.ts: one record's history (?model=&id=&cursor=), the events that
+ * store its key, projected to it on the server.
+ */
+export const writeRecordHistoryRoute = () => code`
+${invalid}
+
+export async function GET(req: Request) {
+  const auth = await ${requireAuthResponse}();
+  if (auth.error) return auth.error;
+
+  const input = ${recordHistoryInput}.safeParse(Object.fromEntries(new URL(req.url).searchParams));
+  if (!input.success) return invalidRequest(input.error.issues);
+  try {
+    const lookup = await ${lookUpRecordHistory}(${auditQuery}, input.data);
+    if (!lookup.ok) return ${NextResponse}.json({ error: lookup.error }, { status: lookup.status });
+    return ${NextResponse}.json(lookup.result);
+  } catch (err) {
+    console.error("Failed to read the record's history", err);
+    return ${NextResponse}.json({ error: "Failed to read the record's history" }, { status: 500 });
   }
 }
 `;
