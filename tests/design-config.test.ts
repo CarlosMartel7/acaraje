@@ -43,12 +43,13 @@ describe("validateDesignConfig", () => {
         DATABASE: { config: { orm: "prisma", schemaPath: "/prisma" } },
         STORAGE: { enable: true, config: { provider: "minio" } },
         AUTH: { config: { mode: "env" } },
+        FIELDS: { config: { mappings: [] } },
       },
     });
   });
 
   test("keeps every value of the advanced README example", () => {
-    expect(validateDesignConfig(ADVANCED)).toEqual({ ok: true, config: { ...ADVANCED, AUTH: { config: { mode: "env" } } } });
+    expect(validateDesignConfig(ADVANCED)).toEqual({ ok: true, config: { ...ADVANCED, AUTH: { config: { mode: "env" } }, FIELDS: { config: { mappings: [] } } } });
   });
 
   test("defaults the schema folder per ORM", () => {
@@ -281,7 +282,7 @@ describe("readDesignConfig / writeDesignConfig", () => {
 
     writeDesignConfig(result.config, dir);
 
-    expect(readDesignConfig(dir)).toEqual({ ok: true, config: { ...ADVANCED, AUTH: { config: { mode: "env" } } } });
+    expect(readDesignConfig(dir)).toEqual({ ok: true, config: { ...ADVANCED, AUTH: { config: { mode: "env" } }, FIELDS: { config: { mappings: [] } } } });
     expect(fs.readFileSync(path.join(dir, DESIGN_FILE), "utf-8")).toMatch(/\n$/);
   });
 });

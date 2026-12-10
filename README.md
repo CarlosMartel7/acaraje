@@ -138,7 +138,7 @@ at runtime. Keep it in your project root, next to `package.json`.
 The file is made of UPPERCASE sections, and it is strict: an unknown section or key is an error,
 so a typo can't be silently ignored.
 
-- **Core sections** (`PANEL`, `DATABASE`, `AUTH`) always apply, so they only have a `config` object.
+- **Core sections** (`PANEL`, `DATABASE`, `AUTH`, `FIELDS`) always apply, so they only have a `config` object.
 - **Feature sections** (`STORAGE`, and later ones such as auditing) have `enable` and, when the
   feature owns a database table, `table` at the top level. Every other option goes under `config`.
 - **No secrets.** Admin credentials, storage keys and database URLs stay in the generated `.env`.
@@ -164,6 +164,7 @@ so a typo can't be silently ignored.
 | `AUTH` *(better-auth)* | `config.models.<model>.fields.<field>` | The field (Prisma) or column (SQL) holding each Better Auth field. `user.fields.displayUsername` may be `null` | Better Auth's own field names |
 | `AUTH` *(better-auth)* | `config.hashing.algorithm` | Password hashing. Only `scrypt`, Better Auth's default, is supported | `scrypt` |
 | `AUTH` *(better-auth, required)* | `config.access` | `{ "field": "<user field>", "allowedValues": ["…"] }`: only users whose field holds exactly one of these values can use the panel | — |
+| `FIELDS` | `config.mappings` | Fields that get a file picker or a color picker in the record forms, each named by `model` and `field`. See [Mapped form fields](#mapped-form-fields) | `[]` |
 
 #### Example `acaraje-design.json`
 
@@ -218,6 +219,54 @@ For pure SQL, `provider` is required, and the schema folder can be changed:
   },
   "STORAGE": { "enable": true, "config": { "provider": "gcs" } }
 }
+```
+
+#### Mapped form fields
+
+By default every field gets the standard control for its type. `FIELDS.config.mappings` opts
+individual fields into a dedicated control. Nothing is inferred from a field's name or type: only
+the fields you list change.
+
+```json
+{
+  "FIELDS": {
+    "config": {
+      "mappings": [
+        { "model": "Product", "field": "coverPath", "kind": "file", "media": "image", "allowExternalUrls": true },
+        { "model": "Product", "field": "galleryPaths", "kind": "file", "media": "image", "multiple": true, "maxItems": 6 },
+        { "model": "Product", "field": "specSheetPath", "kind": "file", "media": "document", "acceptedMimeTypes": ["application/pdf"] },
+        { "model": "Product", "field": "accentColor", "kind": "color", "format": "hex" }
+      ]
+    }
+  }
+}
+```
+
+| Key | Applies to | Values | Default |
+| --- | --- | --- | --- |
+| `model`, `field` *(required)* | every mapping | The model and field (Prisma) or table and column (SQL), spelled as in your schema | — |
+| `kind` *(required)* | every mapping | `file` (a Drive file picker) or `color` (a color picker) | — |
+| `media` *(required)* | `file` | `image` (selected files are previewed) or `document` (shown by filename, with a download link) | — |
+| `multiple` | `file` | `true` keeps an ordered list of files | `false` |
+| `acceptedMimeTypes` | `file` | MIME types or families (`application/pdf`, `image/*`). An `image` field accepts only `image/*` types | any type |
+| `maxSizeBytes` | `file` | Largest file accepted, in bytes | the panel's upload limit |
+| `maxItems` | `file`, `multiple: true` | Most files the field holds | no limit |
+| `allowExternalUrls` | `file` | Also accept an `http(s)` URL, stored as entered | `false` |
+| `format` | `color` | `hex` (`#RRGGBB`) | `hex` |
+
+A single file is stored as its storage path in a text field (`String` in Prisma, `TEXT`/`VARCHAR`
+in SQL). A `multiple` field stores an ordered JSON array of paths, so it needs a `Json` field in
+Prisma, or a `JSON`/`JSONB` column in SQL (a SQLite table may also use `TEXT`). A color is stored
+as text. A field can be mapped only once, and the record's id, foreign keys, enums, list fields and
+`createdAt`/`updatedAt` can't be mapped. Better Auth's models stay out of the panel, so they can't
+be mapped either.
+
+`acaraje init` and `acaraje update-schema` check every mapping against the schema before they change
+anything. A mapping that doesn't fit (a field that was removed, renamed or given another type) stops
+the command with the model, the field and the reason, for example:
+
+```text
+FIELDS.config.mappings: Product.galleryPaths: an ordered list of files needs a Json field, but "galleryPaths" is String
 ```
 
 #### Creating the file for an existing project

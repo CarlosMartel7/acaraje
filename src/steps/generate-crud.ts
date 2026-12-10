@@ -12,6 +12,7 @@ import writePrismaFilters from '../../templates/lib/crud/prisma-filters'
 import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
 import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
+import writeFieldMappings from '../../templates/lib/crud/field-mappings'
 import writeDuplication from '../../templates/lib/crud/duplication'
 import writeDuplicateRecords from '../../templates/lib/crud/duplicate-records'
 import writePrismaDuplication from '../../templates/lib/crud/prisma-duplication'
@@ -59,6 +60,7 @@ import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
 import writeKyselyCrudHandlers from '../../templates/trpc/routers/crud/sql'
 import { ApiLayer } from '../shared/api-layer'
+import { FieldMapping } from '../shared/design-config'
 import { importLedgerCollision } from '../shared/import-ledger'
 
 // The project's database client singleton: lib/prisma.ts, or lib/db.ts built for the SQL provider.
@@ -82,6 +84,8 @@ export function generateCRUD(
   orm: string,
   api: ApiLayer = "rest",
   baseDir: string = process.cwd(),
+  // FIELDS.config.mappings from acaraje-design.json, already checked against `schema`.
+  fieldMappings: FieldMapping[] = [],
 ): void {
   if (orm !== "prisma" && orm !== "pure-sql") {
     throw new Error(`CRUD generation for orm "${orm}" is not implemented yet`);
@@ -99,6 +103,9 @@ export function generateCRUD(
   // Derived from lib/parsed-schema.ts, which generate-seeder writes alongside on init and update.
   fs.writeFileSync(path.join(libCrudDir, "filter-schema.ts"), writeFilterSchema().toString())
   fs.writeFileSync(path.join(libCrudDir, "build-form-schema.ts"), writeBuildFormSchema().toString())
+  // The dedicated controls (file pickers, color pickers) mapped fields get, read by the record
+  // forms and by the server's write validation.
+  fs.writeFileSync(path.join(libCrudDir, "field-mappings.ts"), writeFieldMappings(fieldMappings).toString())
   // Record duplication policy, shared by the duplicate handlers and the table's duplicate controls.
   fs.writeFileSync(path.join(libCrudDir, "duplication.ts"), writeDuplication().toString())
   fs.writeFileSync(path.join(libCrudDir, "duplicate-records.ts"), writeDuplicateRecords().toString())
