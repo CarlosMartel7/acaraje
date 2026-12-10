@@ -96,6 +96,10 @@ export declare function internalError(err: unknown, fallback: string): never;
   // lib/audit/actor.ts reads the session; a check of the CRUD code alone has no lib/auth/session.ts.
   const sessionPath = fs.existsSync(path.join(dir, "lib", "auth", "session.ts")) ? {} : { "@/lib/auth/session": ["./auth-session.d.ts"] };
   fs.writeFileSync(path.join(stubs, "auth-session.d.ts"), `export declare function getSession(): Promise<{ username: string } | null>;\n`);
+  // lib/crud/field-writes.ts checks file references through lib/storage, which a check of the CRUD
+  // code alone doesn't generate.
+  const storagePath = fs.existsSync(path.join(dir, "lib", "storage", "index.ts")) ? {} : { "@/lib/storage": ["./lib-storage.d.ts"] };
+  fs.writeFileSync(path.join(stubs, "lib-storage.d.ts"), `export declare function getObjectStorage(): Storage.ObjectStorage;\n`);
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -119,6 +123,7 @@ export declare function internalError(err: unknown, fallback: string): never;
           "@/server/trpc/init": ["./trpc-init.d.ts"],
           "@/lib/auth": ["./lib-auth.d.ts"],
           ...sessionPath,
+          ...storagePath,
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
           "next/headers": ["./next-headers.d.ts"],

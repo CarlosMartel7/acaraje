@@ -261,6 +261,19 @@ as text. A field can be mapped only once, and the record's id, foreign keys, enu
 `createdAt`/`updatedAt` can't be mapped. Better Auth's models stay out of the panel, so they can't
 be mapped either.
 
+When a record is created or saved, REST and tRPC alike, the server checks each mapped value it
+receives before writing anything. A file path that is new or changed must exist in storage, have
+an accepted type (the content type it was stored with) and fit `maxSizeBytes`. A `multiple` field
+also respects `maxItems` and can't list a file twice. An external URL is stored as entered and
+never fetched. A URL with a user name or password, or a temporary signed link (S3/MinIO or GCS
+signatures), is refused. A path the record already holds is kept as it is, even if its file was
+deleted or storage is down, so editing other fields never fails because of it. Clearing a field
+stores `null` (an empty list for `multiple`) when the schema allows it. A required field can't be
+cleared. A color is stored as lowercase `#rrggbb`. A refused save answers `422` (`503` when
+storage couldn't be reached to check a file), with one entry per problem in `fieldIssues` (REST)
+or the error's `data.fieldIssues` (tRPC). Saving a record never writes, replaces or deletes a
+stored file.
+
 `acaraje init` and `acaraje update-schema` check every mapping against the schema before they change
 anything. A mapping that doesn't fit (a field that was removed, renamed or given another type) stops
 the command with the model, the field and the reason, for example:

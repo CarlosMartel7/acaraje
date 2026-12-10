@@ -13,6 +13,8 @@ const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
 const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 const insertRecord = imp("insertRecord@@/lib/crud/kysely-writes");
+const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
+const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
 
 /** The database a pure-SQL project targets, as the Kysely adapter (lib/crud/kysely-filters.ts) names it. */
 export type SqlDialect = "postgresql" | "mysql" | "sqlite";
@@ -105,7 +107,8 @@ export const writeCreateFoo = (
 
   try {
     const body = await req.json();
-    const sanitized = ${sanitizeInput}(body);
+    // Mapped fields (file references, colors) are validated and may clear the field.
+    const sanitized = { ...${sanitizeInput}(body), ...(await ${prepareMappedFields}("${table}", body, { action: "create" })) };
 
     // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
     const record = await ${withAuditContext}(${db}, await ${panelAuditContext}("Create"), (trx) =>
@@ -114,6 +117,8 @@ export const writeCreateFoo = (
 
     return ${NextResponse}.json(record, { status: 201 });
   } catch (err: any) {
+    // A mapped field's value was refused: nothing was written, and each problem names its field.
+    if (err instanceof ${FieldValidationError}) return ${NextResponse}.json({ error: err.message, fieldIssues: err.fieldIssues }, { status: err.status });
     // Nothing was changed; the message tells the user to retry in smaller batches.
     if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json({ error: err.message || "Failed to create record" }, { status: 500 });

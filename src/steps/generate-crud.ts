@@ -13,6 +13,8 @@ import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
 import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
 import writeFieldMappings from '../../templates/lib/crud/field-mappings'
+import writeFieldValues from '../../templates/lib/crud/field-values'
+import writeFieldWrites from '../../templates/lib/crud/field-writes'
 import writeDuplication from '../../templates/lib/crud/duplication'
 import writeDuplicateRecords from '../../templates/lib/crud/duplicate-records'
 import writePrismaDuplication from '../../templates/lib/crud/prisma-duplication'
@@ -106,6 +108,10 @@ export function generateCRUD(
   // The dedicated controls (file pickers, color pickers) mapped fields get, read by the record
   // forms and by the server's write validation.
   fs.writeFileSync(path.join(libCrudDir, "field-mappings.ts"), writeFieldMappings(fieldMappings).toString())
+  fs.writeFileSync(path.join(libCrudDir, "field-values.ts"), writeFieldValues().toString())
+  // Checks mapped values (file references, colors) on every create and update. Prisma takes a
+  // multiple field's array as is; Kysely gets its JSON text.
+  fs.writeFileSync(path.join(libCrudDir, "field-writes.ts"), writeFieldWrites(orm === "prisma" ? "native" : "text").toString())
   // Record duplication policy, shared by the duplicate handlers and the table's duplicate controls.
   fs.writeFileSync(path.join(libCrudDir, "duplication.ts"), writeDuplication().toString())
   fs.writeFileSync(path.join(libCrudDir, "duplicate-records.ts"), writeDuplicateRecords().toString())

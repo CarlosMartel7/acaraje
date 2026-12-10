@@ -14,6 +14,8 @@ const parseRecordIds = imp("parseRecordIds@@/lib/crud/record-ids");
 const Prisma = imp("Prisma@@prisma/client");
 const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
+const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
+const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
 
 // The delegate expression ("prisma.product") as reached through a transaction client ("tx.product").
 const inTransaction = (prisma: string) => prisma.replace(/^prisma\./, "tx.");
@@ -97,12 +99,18 @@ export const writeCreateFoo = (
 
   try {
     const body = await req.json();
-    const sanitized = ${sanitizeInput}(body) as ${Prisma}.${modelName}UncheckedCreateInput;
+    // Mapped fields (file references, colors) are validated and may clear the field.
+    const sanitized = {
+      ...${sanitizeInput}(body),
+      ...(await ${prepareMappedFields}(${JSON.stringify(modelName)}, body, { action: "create" })),
+    } as ${Prisma}.${modelName}UncheckedCreateInput;
 
     const record = await ${withAuditContext}(prisma, await ${panelAuditContext}("Create"), (tx) => ${inTransaction(prisma)}.create({ data: sanitized }));
 
     return ${NextResponse}.json(record, { status: 201 });
   } catch (err: any) {
+    // A mapped field's value was refused: nothing was written, and each problem names its field.
+    if (err instanceof ${FieldValidationError}) return ${NextResponse}.json({ error: err.message, fieldIssues: err.fieldIssues }, { status: err.status });
     // Nothing was changed; the message tells the user to retry in smaller batches.
     if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json({ error: err.message || "Failed to create record" }, { status: 500 });

@@ -90,7 +90,7 @@ describe("record writes never manage stored files", () => {
     ["prisma", "trpc"],
     ["pure-sql", "rest"],
     ["pure-sql", "trpc"],
-  ] as const)("%s/%s: no CRUD route, handler or lib/crud module reaches storage", (orm, api) => {
+  ] as const)("%s/%s: no CRUD route, handler or lib/crud module writes or deletes stored files", (orm, api) => {
     const appDir = tmpDir(`${orm}-${api}`);
     generateCRUD(orm === "prisma" ? parsePrisma() : parseSql(), orm, api, appDir);
 
@@ -106,12 +106,14 @@ describe("record writes never manage stored files", () => {
     for (const dir of ["app/api/crud", "server/trpc/routers/crud", "lib/crud"]) walk(path.join(appDir, dir));
 
     expect(files.length).toBeGreaterThan(0);
+    // Only the mapped-field check (lib/crud/field-writes.ts) reaches storage, and only to read a
+    // reference's metadata before a save.
     for (const file of files) {
+      const relative = path.relative(appDir, file);
       const text = fs.readFileSync(file, "utf-8");
-      expect({ file: path.relative(appDir, file), storage: /@\/lib\/storage|deleteFile|removeObject/.test(text) }).toEqual({
-        file: path.relative(appDir, file),
-        storage: false,
-      });
+      const reachesStorage = /@\/lib\/storage/.test(text) && relative !== path.join("lib", "crud", "field-writes.ts");
+      const changesStorage = /deleteFile|removeObject|writeFile|uploadFile|uploadDriveFile|\bdel\(|\bput\(/.test(text);
+      expect({ file: relative, reachesStorage, changesStorage }).toEqual({ file: relative, reachesStorage: false, changesStorage: false });
     }
   });
 

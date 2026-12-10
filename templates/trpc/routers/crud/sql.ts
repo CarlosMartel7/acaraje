@@ -17,6 +17,8 @@ const updateRecord = imp("updateRecord@@/lib/crud/kysely-writes");
 const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
+const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
+const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -47,6 +49,13 @@ const MODEL = ${JSON.stringify(model.name)};
 
 // Relation-picker page size, matching the REST options route.
 const OPTIONS_PAGE_SIZE = 20;
+
+// A mapped field's value was refused: nothing was written. The issues travel to the form in the
+// error's data (server/trpc/init.ts), so each is shown at its field.
+function rethrowFieldError(err: unknown): void {
+  if (!(err instanceof ${FieldValidationError})) return;
+  throw new ${TRPCError}({ code: err.status === 503 ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_CONTENT", message: err.message, cause: err });
+}
 
 export const handlers: ${CrudHandlers} = {
   async list({ page, pageSize, search, filters = [], sortField, sortOrder = "desc" }) {
@@ -98,20 +107,30 @@ export const handlers: ${CrudHandlers} = {
   // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
   async create(data) {
     try {
+      const values = { ...${sanitizeInput}(data), ...(await ${prepareMappedFields}(${tableName}, data, { action: "create" })) };
       return await ${withAuditContext}(${db}, await ${panelAuditContext}("Create"), (trx) =>
-        ${insertRecord}(trx, ${tableName}, ${sanitizeInput}(data)),
+        ${insertRecord}(trx, ${tableName}, values),
       );
     } catch (err) {
+      rethrowFieldError(err);
       ${internalError}(err, "Failed to create record");
     }
   },
 
   async update(id, data) {
     try {
+      const values = {
+        ...${sanitizeInput}(data),
+        ...(await ${prepareMappedFields}(${tableName}, data, {
+          action: "update",
+          readCurrent: () => ${db}.selectFrom(${tableName} as any).selectAll().where("id" as any, "=", id).executeTakeFirst(),
+        })),
+      };
       return await ${withAuditContext}(${db}, await ${panelAuditContext}("Update"), (trx) =>
-        ${updateRecord}(trx, ${tableName}, id, ${sanitizeInput}(data)),
+        ${updateRecord}(trx, ${tableName}, id, values),
       );
     } catch (err) {
+      rethrowFieldError(err);
       ${internalError}(err, "Failed to update record");
     }
   },
