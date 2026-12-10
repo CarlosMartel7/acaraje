@@ -32,10 +32,13 @@ The generated app comes with:
   per-field-type inputs (relations render as a searchable picker, enums as a select, etc.).
 - **Data export** — download a table's current result as CSV, JSON or Excel (see
   [Data Export](#data-export)).
-- A **schema viewer** (models, fields, enums) and a **relations** view grouping every
-  one-to-one / one-to-many / many-to-one / many-to-many relation by model.
+- A **schema metadata viewer**: **Models** (fields, keys, unique and check constraints, indexes),
+  **Relations** (foreign keys with their columns and actions) and **Functions & Procedures**
+  (PostgreSQL and MySQL routines, with their definitions where the database shows them), each
+  compared with the database's own catalog (see [Schema metadata](#schema-metadata)).
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
-- A **drive** page to browse/upload/delete files against MinIO or Google Cloud Storage.
+- A **drive** page to browse, upload, open, download and delete files in MinIO, Google Cloud
+  Storage or Vercel Blob (see [Drive and file storage](#drive-and-file-storage)).
 - Single-account **auth** (env-configured username/password, signed session cookie) — no user
   table, no external auth provider.
 
@@ -50,7 +53,8 @@ A few specific things worth knowing:
   strongly recommend**  replacing the current method of saving credentials with proper auth before any
   real use before exposing the panel to anyone but yourself.
 - **Default/local credentials everywhere else, too.** The generated `docker-compose.yml` uses
-  fixed, well-known credentials and ports for Postgres/MySQL/MinIO — fine for a local dev loop,
+  fixed, well-known credentials and ports for Postgres/MySQL/MinIO and the Vercel Blob emulator —
+  fine for a local dev loop,
   not for anything shared or reachable outside your machine.
 - **No authorization model beyond "logged in or not."** The CRUD, drive, and seeder routes trust
   any authenticated session completely. If your real project needs per-model permissions, field-
@@ -98,7 +102,8 @@ In a basic installation you'll be asked:
 | ORM | `prisma` or `pure-sql` (Kysely) | — |
 | Database provider *(pure-sql only)* | `postgresql`, `mysql`, or `sqlite` | — |
 | Schema location | Folder holding `schema.prisma` / `schema.sql` | `/prisma` or `/database` |
-| Storage | `minio` or `gcs` | — |
+| Storage | `minio`, `gcs` or `vercel-blob` | — |
+| Blob access *(vercel-blob only)* | `private` (files only through the signed-in panel) or `public` (files also have direct URLs anyone can open) | `private` |
 | API layer | `rest` (Next.js route handlers + TanStack Query) or `trpc` (tRPC + TanStack Query) — skipped when `--api` is passed | — |
 | Use Docker locally? | Whether to also write `docker-compose.yml` | — |
 | Username / Password | Admin login for the generated panel | `admin` / `password` |
@@ -151,7 +156,8 @@ so a typo can't be silently ignored.
 | `DATABASE` | `config.provider` | `postgresql`, `mysql` or `sqlite`. Required for `pure-sql`, not allowed for `prisma` (Prisma reads it from your schema) | — |
 | `DATABASE` | `config.schemaPath` | Folder holding the schema, starting with `/` | `/prisma` or `/database` |
 | `STORAGE` | `enable` | Can be left out. If given, it must be `true`: every panel currently includes the file browser | `true` |
-| `STORAGE` | `config.provider` | `minio` or `gcs` | `minio` |
+| `STORAGE` | `config.provider` | `minio`, `gcs` or `vercel-blob` | `minio` |
+| `STORAGE` *(vercel-blob)* | `config.access` | `private` or `public`; must match the access your Blob store was created with. Not allowed for other providers | `private` |
 | `AUTH` | `config.mode` | `env` (one admin account configured in `.env`) or `better-auth` (accounts stored in your database through [Better Auth](https://www.better-auth.com), opt-in) | `env` |
 | `AUTH` *(better-auth)* | `config.signIn.identifiers` | What people sign in with: `["email"]`, `["username"]` or both | `["email"]` |
 | `AUTH` *(better-auth)* | `config.models.<user\|session\|account\|verification>.model` | The model (Prisma) or table (SQL) holding each of Better Auth's records | `User`, `Session`, `Account`, `Verification` |
@@ -409,6 +415,69 @@ that fails, the panel is restored so the next run redoes the update (a migration
 already changed the database, and you're told so). After a successful update, `dry-run.txt` is renamed to `old-dry-run.txt` (replacing
 the previous one). Running `update-schema` again changes nothing.
 
+Every update also refreshes the [schema metadata](#schema-metadata) from the database catalog. If the
+catalog can't be read once the panel holds verified metadata, the update stops before anything is
+applied (a migration you approved has already run) and the previous metadata is kept.
+
+### Schema metadata
+
+The **Models**, **Relations** and **Functions & Procedures** pages show what your schema declares
+next to what the database itself reports. Each item is marked:
+
+| Mark | Meaning |
+|---|---|
+| verified | Declared in the schema and confirmed in the database. |
+| differs | Declared in the schema, but the database has it differently. |
+| schema only | Declared in the schema, but the database doesn't have it. |
+| database only | In the database, but not declared in the schema. |
+| unverified | Declared in the schema; the database catalog hasn't confirmed it. |
+
+**Models** also has a **List** / **Diagram** switch (the diagram's address ends in `?view=diagram`).
+The diagram shows every model, and every table only the database has, as a card listing all its
+columns with their types, nullability (`?`) and `PK` / `FK` tags. Each foreign key is a line between
+the exact columns it links; a composite key draws one line per column pair.
+
+- A **solid line** is a key the database catalog confirmed, drawn as the database has it.
+- A **dashed line** is a key only the schema declares, or one the catalog hasn't confirmed.
+- A line between two card headers, labelled **column mapping unavailable**, links tables whose
+  columns can't be paired from the metadata.
+
+Selecting a card or a line highlights its columns and the cards it links and dims the rest; no card
+is ever hidden. The selection says in words whether the key is verified, lists its column pairs,
+and links to **Open in List** and **View in Relations** for the full details. You can pan, zoom and
+drag cards, and **Fit all** brings the whole schema back into view. Dragged positions aren't saved:
+opening the diagram again lays it out afresh.
+
+The pages read saved snapshots (`lib/parsed-schema.ts`, `lib/parsed-routines.ts`), never the live
+database, so they're read-only and cost no queries. The snapshots are refreshed together, by the
+CLI only:
+
+- **`acaraje init`** reads the catalog once the project can reach its database. Without access (no
+  database yet, wrong credentials), the panel shows the schema's declarations as unverified and
+  Functions & Procedures as unavailable until a later `update-schema` reads it.
+- **`acaraje update-schema`** reads the catalog after the migration step, through the panel's own
+  database client and `DATABASE_URL`. If the read fails on a panel that already holds verified
+  metadata, the update stops and the previous metadata is kept as it was: newer declarations are
+  never shown next to an older catalog read, and a failed read never looks like a removal.
+
+The catalog is read with fixed `SELECT`s on the database's catalog views, run by
+`scripts/acaraje-catalog.ts`. It sees what the panel's database role may see:
+
+- **PostgreSQL:** tables and routines in the schemas of the connection's search path (Prisma's
+  `?schema=`, or the role's and database's `search_path`). An unqualified table is matched with the
+  first schema in that path that has it, as PostgreSQL resolves it; a same-named table elsewhere is
+  shown as database only. A routine is listed when the role owns it (or belongs to the owning role)
+  or may execute it, and its definition is shown only when the role owns it; otherwise the page
+  says the definition is withheld.
+- **MySQL:** the connection's database. A routine's definition is shown only to its definer or a
+  user with the `SHOW_ROUTINE` privilege (or `SELECT` on `mysql.proc`). Check constraints need MySQL
+  8.0.16 or later, expression indexes 8.0.13.
+- **SQLite:** the database file, which has no stored functions or procedures.
+
+Routine definitions are saved in the panel's source and shown to every signed-in user, so give the
+panel's role access only to routines whose bodies they may read. Other databases are not
+inspected: their declarations stay unverified.
+
 ### Data Export
 
 Each model's CRUD table has an **Export** button. It downloads every record matching the table's
@@ -462,6 +531,112 @@ regenerate components. So in an older panel:
 - the **Export** button and dialog aren't added. Only panels created with `acaraje init` have them,
   though the route works for any panel.
 
+### Drive and file storage
+
+The Drive page browses the store chosen at `init` (`STORAGE.config.provider`): folders, uploads,
+opening and downloading files, and deleting files or whole folders. The provider is fixed when
+the panel is generated; switching to another one means generating again.
+
+| Provider | Local development | Server settings (`.env`) |
+| --- | --- | --- |
+| `minio` | The `minio` service in `docker-compose.yml` | `MINIO_*` |
+| `gcs` | The `fake-gcs-server` service in `docker-compose.yml` | `GCS_*`, plus Google credentials |
+| `vercel-blob` | The pinned Vercel Blob emulator in `docker-compose.yml`, or a hosted store | `BLOB_READ_WRITE_TOKEN`, `VERCEL_BLOB_API_URL` |
+
+Every Drive request and file goes through the panel's server, so storage credentials never reach
+the browser. Deleting asks for confirmation, refuses the root folder and deletes a folder by its
+exact path (`photos/` never touches `photos-old/`). If some files can't be deleted, Drive says how
+many are left and shows them again. When the store can't be reached, the panel keeps running and
+Drive reports what to fix.
+
+#### Vercel Blob
+
+A Blob store is created as **private** or **public** in the Vercel dashboard, and the panel must
+be generated with the same access (`STORAGE.config.access`, asked by `init`):
+
+- **Private** (default): files can only be opened through the signed-in panel. Drive never hands
+  out a file URL that works without a session.
+- **Public**: anyone with a file's URL can open it, without signing in. Drive also offers
+  **Copy link** for each file. The link is built from the file's path and carries no token, so it
+  stays the same when the file is replaced. Hosted Blob serves public files from a CDN, so a
+  replaced file can take a short while to change for people who opened it before. Choose public
+  only for files meant to be shared.
+
+Drive keeps each file at the exact path you upload it to (no random suffix). Generated code and
+anything you build on it should store that path, not a URL: `resolveFileUrl(path)` in
+`lib/storage` turns it into the panel URL (private) or the direct URL (public) when needed, and
+`isPrivateStorage()` tells server code which applies.
+
+**With Docker** (`PANEL.config.docker`), `docker-compose.yml` runs a pinned Vercel Blob emulator
+on `http://localhost:3100`, and the generated `.env` points the panel at it:
+
+```bash
+BLOB_READ_WRITE_TOKEN=vercel_blob_rw_emulator_local   # placeholder: the emulator checks no credentials
+VERCEL_BLOB_API_URL=http://localhost:3100/api/blob
+```
+
+```bash
+docker compose up -d vercel-blob
+npm run dev
+```
+
+Files live in the `vercel_blob_data` Docker volume, so they survive `docker compose restart` and
+`docker compose down`/`up`; `docker compose down -v` deletes them. The emulator is for local
+development only: it doesn't enforce private access, so check access against a hosted store
+before relying on it. It also ignores the version condition a replace depends on, so Drive
+doesn't offer **Replace** on it (the panel refuses replaces whenever `VERCEL_BLOB_API_URL` is
+set): rename the upload, or delete the existing file and upload again.
+
+**Without Docker**, the generated `.env` has an empty `BLOB_READ_WRITE_TOKEN=`: paste the
+read-write token of a hosted store (Vercel dashboard → Storage → your store → `.env.local`) and
+start the panel. To use the emulator without the generated compose file, run the same image
+yourself and add the `VERCEL_BLOB_API_URL` line above:
+
+```bash
+docker run -d -p 127.0.0.1:3100:3000 -e EMULATOR_BASE_URL=http://localhost:3100 \
+  -v vercel_blob_data:/data \
+  ghcr.io/payloadcms/vercel-blob-emulator:1.0.2@sha256:d46bfcb8d9023ac02409b5e647c07e95e939a83ac22721ae606cdb135e61342a
+```
+
+**Switching a generated panel from the emulator to a hosted store** takes only `.env`; no code
+changes:
+
+1. Delete the `VERCEL_BLOB_API_URL` line.
+2. Set `BLOB_READ_WRITE_TOKEN` to the hosted store's read-write token (a store created with the
+   panel's access, private or public).
+3. Restart the panel (`npm run dev`, or redeploy). Environment variables are read at startup.
+
+Files uploaded to the emulator stay in its Docker volume; they aren't copied to the hosted store.
+Switching back is the reverse: restore the `VERCEL_BLOB_API_URL` line and the placeholder token.
+When the panel is deployed on Vercel with the store connected to the project, Vercel provides
+`BLOB_READ_WRITE_TOKEN` itself.
+
+The token stays on the server: never put it in a `NEXT_PUBLIC_*` variable or commit `.env`.
+
+#### Uploads
+
+Drive refuses a file that already exists in the target folder instead of overwriting it. It shows
+the existing file's size and date, and you can rename yours or replace the existing file. A replace
+happens only if the existing file is still the version you saw; if it changed in the meantime, you
+are shown the new version to review again. Each store enforces this itself (MinIO and hosted Blob
+by ETag, GCS by generation), so two people replacing the same file can't overwrite each other.
+Where the store can't enforce it (the local Vercel Blob emulator), replacing isn't offered.
+
+Uploads pass through the panel's server, so each file has a size limit that Drive shows and
+enforces before sending anything:
+
+| Variable | Default | Limit |
+| --- | --- | --- |
+| `ACARAJE_UPLOAD_MAX_BYTES` | `4194304` (4 MiB) on Vercel Blob panels; none on MinIO and GCS | Largest file one upload may carry, in bytes. Vercel caps a function's request body at 4.5 MB, so raise it only when the panel runs on a server that accepts larger requests. A value that isn't a positive whole number makes uploads fail with an error naming the variable. |
+
+#### Opening and downloading files
+
+**Open** and **Download** go through `GET /api/drive/file?key=<path>`, which requires a signed-in
+session on every provider (tRPC panels have this route too, since tRPC can't stream files).
+Images, audio, video, PDF and plain text open in the browser; any other type, HTML and SVG
+included, is always downloaded, so an uploaded page can't run inside the panel. On a public Blob
+store, **Open** uses the file's direct URL instead.
+
 ### Run it
 
 ```bash
@@ -471,6 +646,291 @@ npm run dev
 
 Visit `http://localhost:3000/login` and log in with the username/password you chose (with Better
 Auth, the first administrator's email or username and password).
+
+## Record duplication
+
+A record can be duplicated into a batch of 1 to 100 copies, through `POST /api/crud/<Model>/<id>`
+(REST) or the `crud.duplicate` procedure (tRPC). The copies either start from the source's values
+or, with Edit before, from one set of values applied to every copy. A batch is created in one
+transaction, so it's all or nothing, and the source record is never changed.
+
+What a copy carries over:
+
+- Ordinary values and references to other records are copied. That includes file URLs and storage
+  keys, which stay shared: record changes never delete stored files. References are checked
+  before anything is written.
+- Primary keys, generated values (timestamps, `uuid()`/`cuid()`, sequences), audit fields
+  (`createdBy`, `deletedAt`, ...), credentials (passwords, hashes, tokens, secrets) and
+  individually unique values are left to the normal create flow, which generates them per copy.
+- Collections, many-to-many links and exclusive one-to-one links stay with the source.
+- A copy can't repeat the source on every column of a multi-column unique constraint, and more
+  than one copy can't share a value entered for a unique column.
+
+If the source record changed since the duplication started, it stops and asks to start again
+from the updated row.
+
+In the panel, each row's actions include Duplicate. It turns the row's actions into an inline
+confirmation: `Duplicate?`, a Copies input, ✓ to create the copies from the source's values, ×
+to cancel, and Edit before. ✓ is disabled while the copies couldn't be created as they are (a
+required unique value, a multi-column unique constraint, or more than one copy); hovering it lists
+the reasons. Edit before opens the create form, prefilled with what a copy would carry over, and
+highlights what has to change; its values apply to every copy. After the batch is created, the
+list refreshes with its filters and sorting unchanged. The controls stay disabled while the batch
+is being created, so one confirmation sends one request.
+
+Duplication needs nothing added to your schema. It doesn't protect against retries, though: if the
+response is lost and you duplicate again, a second batch is created. Check the list before trying
+again.
+
+A route protected in `acaraje-design.json` keeps its code, so a model whose `[id]` route (REST) or
+handlers (tRPC) are protected doesn't get duplication until you adopt the regenerated code.
+
+## Audit Logs
+
+Audit Logs records changes to the tables you choose, made from the panel or from anywhere else
+(scripts, the seeder, other database clients), using database triggers. Capture is opt-in per
+table and operation, and only the columns you select keep their values. Credentials (passwords,
+hashes, tokens, secrets) and binary columns are never stored, even when selected, nor as part of
+a record's key: a table whose primary key includes one can only be captured in Summary mode
+without keys.
+
+### Create the AuditLogs table first
+
+Events are stored in a table named `AuditLogs` in your own database. Acaraje never creates or
+migrates it: add the template for your project below to your schema and apply the migration
+through your usual workflow (`prisma migrate dev` or `prisma db push` for Prisma; your SQL
+migrations for raw SQL) **before configuring audit triggers**. The panel leaves the table out of
+its record pages, CRUD APIs, seeder and `acaraje update schema`, so nobody edits the log from the
+panel. Without it, the panel works as before.
+
+Prisma, PostgreSQL:
+
+```prisma
+model AuditLog {
+  id              Int      @id @default(autoincrement())
+  occurredAt      DateTime @default(now()) @db.Timestamptz(3)
+  tableName       String
+  operation       String
+  action          String?
+  actor           String?
+  source          String?
+  captureMode     String
+  affectedCount   Int
+  payload         Json
+  originalEventId Int?
+
+  @@index([occurredAt, id], map: "audit_logs_occurred_at_id_idx")
+  @@index([operation], map: "audit_logs_operation_idx")
+  @@map("AuditLogs")
+}
+```
+
+Prisma, MySQL:
+
+```prisma
+model AuditLog {
+  id              Int      @id @default(autoincrement())
+  occurredAt      DateTime @default(now()) @db.Timestamp(3)
+  tableName       String
+  operation       String
+  action          String?
+  actor           String? @db.Text
+  source          String?
+  captureMode     String
+  affectedCount   Int
+  payload         Json
+  originalEventId Int?
+
+  @@index([occurredAt, id], map: "audit_logs_occurred_at_id_idx")
+  @@index([operation], map: "audit_logs_operation_idx")
+  @@map("AuditLogs")
+}
+```
+
+Prisma, SQLite (Prisma 5 has no `Json` type on SQLite, so the payload is stored as text):
+
+```prisma
+model AuditLog {
+  id              Int      @id @default(autoincrement())
+  occurredAt      DateTime @default(now())
+  tableName       String
+  operation       String
+  action          String?
+  actor           String?
+  source          String?
+  captureMode     String
+  affectedCount   Int
+  payload         String
+  originalEventId Int?
+
+  @@index([occurredAt, id], map: "audit_logs_occurred_at_id_idx")
+  @@index([operation], map: "audit_logs_operation_idx")
+  @@map("AuditLogs")
+}
+```
+
+PostgreSQL:
+
+```sql
+CREATE TABLE "AuditLogs" (
+  "id" INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  "occurredAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "tableName" TEXT NOT NULL,
+  "operation" TEXT NOT NULL,
+  "action" TEXT,
+  "actor" TEXT,
+  "source" TEXT,
+  "captureMode" TEXT NOT NULL,
+  "affectedCount" INTEGER NOT NULL,
+  "payload" JSONB NOT NULL,
+  "originalEventId" INTEGER
+);
+
+CREATE INDEX audit_logs_occurred_at_id_idx
+  ON "AuditLogs" ("occurredAt", "id");
+
+CREATE INDEX audit_logs_operation_idx
+  ON "AuditLogs" ("operation");
+```
+
+MySQL:
+
+```sql
+CREATE TABLE `AuditLogs` (
+  `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `occurredAt` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `tableName` VARCHAR(255) NOT NULL,
+  `operation` VARCHAR(16) NOT NULL,
+  `action` VARCHAR(64),
+  `actor` TEXT,
+  `source` VARCHAR(64),
+  `captureMode` VARCHAR(16) NOT NULL,
+  `affectedCount` INT NOT NULL,
+  `payload` JSON NOT NULL,
+  `originalEventId` INT,
+  INDEX audit_logs_occurred_at_id_idx (`occurredAt`, `id`),
+  INDEX audit_logs_operation_idx (`operation`)
+) ENGINE=InnoDB;
+```
+
+SQLite:
+
+```sql
+CREATE TABLE "AuditLogs" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "occurredAt" TEXT NOT NULL DEFAULT
+    (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  "tableName" TEXT NOT NULL,
+  "operation" TEXT NOT NULL,
+  "action" TEXT,
+  "actor" TEXT,
+  "source" TEXT,
+  "captureMode" TEXT NOT NULL,
+  "affectedCount" INTEGER NOT NULL,
+  "payload" TEXT NOT NULL CHECK (json_valid("payload")),
+  "originalEventId" INTEGER
+);
+
+CREATE INDEX audit_logs_occurred_at_id_idx
+  ON "AuditLogs" ("occurredAt", "id");
+
+CREATE INDEX audit_logs_operation_idx
+  ON "AuditLogs" ("operation");
+```
+
+Keep both indexes: one serves the newest-first list, the other lets every audit trigger find the
+panel's context for its transaction without scanning the log. A table with other columns as well
+still works; one that is missing any of these columns is
+reported as incompatible and stays an ordinary table of your project. `occurredAt` stores an
+absolute instant (MySQL's `TIMESTAMP` holds dates up to 2038). Retention and cleanup are yours:
+the panel only reads the table.
+
+### Capture triggers
+
+The table only stores events. Changes are recorded once a table has capture triggers, and this
+release doesn't install them: the Trigger Manager, which will review, install and keep them in
+step with your schema, comes separately. Until a table has its triggers, nothing about it is
+recorded, and the viewer says that no table is being captured. It recognizes capture triggers by
+their names, which start with `acaraje_audit_`, and lists the tables that have them.
+
+On MySQL, foreign-key actions (`ON DELETE CASCADE`, `ON UPDATE CASCADE`, `SET NULL`) don't fire
+triggers, so rows a cascade changes or deletes leave no event; only the change to the parent row
+is recorded. PostgreSQL and SQLite record cascaded changes like any other.
+
+### What an event holds
+
+Each event records when it happened, the table, the database operation (`INSERT`, `UPDATE`,
+`DELETE`), the panel action when the change came from the panel (`Create`, `Update`, `Delete`,
+`Duplicate`, `Import`), who performed it and where it came from when that is known, the capture
+mode, how many records it changed, and a JSON payload:
+
+```json
+{
+  "version": 1,
+  "fields": ["status"],
+  "records": [
+    { "key": { "id": "42" }, "before": { "status": "DRAFT" }, "after": { "status": "PUBLISHED" } }
+  ]
+}
+```
+
+- **Detailed** events keep every changed record: its primary key (as text) and the captured
+  values. An insert keeps the initial values (`after`), a delete the last ones (`before`), and an
+  update the before and after of each captured column that changed.
+- **Summary** events keep the changed column names and the count, plus the records' keys only when
+  the trigger is configured to store them.
+- A column that appears with `null` was captured as null; a column that doesn't appear wasn't
+  captured. An update that changed only columns you don't monitor is still recorded, with no
+  values. An update that changes nothing is not. Values are compared exactly, whatever the
+  column's collation, so changing only the letter case of a text is recorded.
+- One change from the panel is one event per table and operation: a bulk delete of 300 records is
+  a single `DELETE` event of 300, and a duplication or an import batch a single `INSERT` event. A
+  change made outside the panel is one event per record.
+- One event's payload is limited to 4 MiB. A panel change whose event would be larger is refused
+  and rolled back, so nothing is changed, and the panel asks to make it again in smaller batches.
+  On MySQL, `max_allowed_packet` must be larger (it is 64 MB by default on MySQL 8).
+
+### Who made a change
+
+Changes are recorded by the triggers installed on the tables you monitor, so nothing is captured
+until they are configured. The panel tells those triggers who is acting: every create, update,
+delete, duplicate and import runs in one transaction that records the action, the signed-in
+account (its username, plus its user id with Better Auth) and `panel` as the source. That context
+belongs to the transaction alone. It is gone when the transaction commits or rolls back, so a
+change made later on the same database connection, or from outside the panel, has no action,
+actor or source (unknown), never someone else's. When the panel can't verify a session, the
+action and source are still recorded and the actor stays unknown. The seeder writes from
+outside the panel, so its changes appear as external.
+
+With Prisma on SQLite, the panel runs these write transactions one at a time: SQLite has a single
+writer, and Prisma can't make one of its SQLite transactions wait for another, so concurrent
+ones would fail.
+
+### Reading the log
+
+**Audit Logs** in the sidebar lists the events newest first. Filter them, then open one to see who
+made it, what was captured and, for events that store records, each record's values a page at a
+time (a captured `null` is shown apart from a field that wasn't captured). Unknown actors and
+sources are shown as unknown. The page only reads: retention and cleanup stay with you.
+
+The panel reads the log through read-only endpoints behind the panel session: `GET /api/audit`
+and `GET /api/audit/<id>` in a REST panel, `audit.list` and `audit.event` in a tRPC one. The list
+is newest first (the event id breaks ties) and paged with the `cursor` it returns. It can be
+filtered by `table`, `operation`, `action`, `actor`, a period (`from`, `to`, ISO 8601) and
+`record`: a primary key value (as text) that finds every event whose stored records include it,
+bulk events included. A Summary event without keys has no records, so it appears in the list but
+never in a record lookup. An event's detail returns its records a page at a time (`offset`,
+`limit`). Credential values are never returned, in values or record keys, even if another
+source stored them. An event whose payload can't be read (not JSON, or not in the contract's
+shape) stays in the list with its metadata, its details marked unavailable, and never matches a
+record lookup.
+
+Each answer says whether capture is set up: `unconfigured` without an `AuditLogs` table,
+`incompatible` (with the missing columns) when the table doesn't follow the contract, `ready`
+otherwise. A `ready` answer also lists `capturedTables`, the tables with capture triggers
+installed; it is empty while nothing is being recorded. The list reads only event metadata and changed field names. A record lookup has no
+index of its own: it reads the payloads of the events the other filters leave, so on a large log
+combine it with a table or a period.
 
 ## Dashboard Technologies
 
@@ -484,7 +944,7 @@ The generated admin panel is a standalone app — none of this is a dependency o
 | Tables & forms | TanStack Table, TanStack Form |
 | Validation | Zod |
 | ORM / DB access | Prisma **or** Kysely (raw SQL), depending on the ORM you chose |
-| File storage | MinIO (S3-compatible) or Google Cloud Storage |
+| File storage | MinIO (S3-compatible), Google Cloud Storage or Vercel Blob |
 | Fake data | `@faker-js/faker` |
 | Auth | Signed session cookie with a single admin account in `.env`, or [Better Auth](#better-auth-optional) with accounts in your database |
 | Notifications | Sonner |

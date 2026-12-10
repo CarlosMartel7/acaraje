@@ -6,6 +6,7 @@ const useRouter = imp("useRouter@next/navigation")
 const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
 const useCrudCreate = imp("useCrudCreate@@/query/hooks/use-crud")
+const notify = imp("notify@@/lib/notify")
 
 export const writeCrudNewApiCalls = () => code`
 export default function AcarajeCalls_crud_new() {
@@ -21,10 +22,16 @@ export default function AcarajeCalls_crud_new() {
     [schemaData, model],
   );
 
+  // The toast reports the outcome and survives the redirect to the list; the error's details stay
+  // above the form, where the user fixes them.
   const handleSubmit = async (data: Record<string, any>) => {
     try {
-      await createMutation.mutateAsync(data);
-      setTimeout(() => router.push(${acarajePath}(\`/crud/\${model}\`)), 1200);
+      await ${notify}.track(createMutation.mutateAsync(data), {
+        loading: \`Creating \${model} record…\`,
+        success: \`\${model} record created\`,
+        error: { title: \`Couldn't create the \${model} record\`, description: "See the details above the form." },
+      });
+      router.push(${acarajePath}(\`/crud/\${model}\`));
     } catch {
       // surfaced via createMutation.error below
     }
@@ -36,7 +43,6 @@ export default function AcarajeCalls_crud_new() {
     schemaData: schemaData ?? null,
     modelDef,
     loading: createMutation.isPending,
-    success: createMutation.isSuccess,
     error: createMutation.error ? (createMutation.error as Error).message : null,
     handleSubmit,
   };

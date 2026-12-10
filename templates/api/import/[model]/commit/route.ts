@@ -1,5 +1,6 @@
 import { code, imp } from "ts-poet";
 
+const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
 const NextRequest = imp("NextRequest@next/server");
 const NextResponse = imp("NextResponse@next/server");
 const requireAuthResponse = imp("requireAuthResponse@@/lib/auth/require-auth");
@@ -17,6 +18,7 @@ const isImportRequestId = imp("isImportRequestId@@/lib/import/ledger");
 const importLedgerSetup = imp("importLedgerSetup@@/lib/import/ledger");
 const findImportBatch = imp("findImportBatch@@/lib/import/ledger");
 const runImportBatch = imp("runImportBatch@@/lib/import/ledger");
+const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 const ImportRequestConflictError = imp("ImportRequestConflictError@@/lib/import/ledger");
 const commitImport = imp("commitImport@@/lib/import/commit");
 const parsePreviewToken = imp("parsePreviewToken@@/lib/import/commit");
@@ -80,6 +82,8 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
       return ${NextResponse}.json({ error: "Send the preview you confirmed (form field \\"preview\\", its previewToken)." }, { status: 400 });
     }
 
+    // The imported records reach the audit triggers as one Import by the signed-in account.
+    const audit = await ${panelAuditContext}("Import");
     const result = await ${commitImport}({
       requestId,
       model: name,
@@ -92,7 +96,7 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
       deps: {
         reader: ${importReader},
         findImportBatch: ${findImportBatch},
-        runImportBatch: ${runImportBatch},
+        runImportBatch: (id, model, work) => ${runImportBatch}(id, model, work, audit),
         createImportRecords: ${createImportRecords},
       },
     });
@@ -135,6 +139,9 @@ export async function POST(req: ${NextRequest}, { params }: { params: Promise<{ 
     }
     if (err instanceof ${ImportRequestConflictError}) {
       return ${NextResponse}.json({ error: err.message, code: "REQUEST_CONFLICT" }, { status: 409 });
+    }
+    if (err instanceof ${AuditEventTooLargeError}) {
+      return ${NextResponse}.json({ error: err.message, code: "AUDIT_EVENT_TOO_LARGE" }, { status: 413 });
     }
     const known = ${importErrorStatus}(err);
     if (known) return ${NextResponse}.json({ error: known.error, code: known.code }, { status: known.status });

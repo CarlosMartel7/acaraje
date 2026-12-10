@@ -36,7 +36,7 @@ export function sanitizeProjectName(name: string): string {
 
 // app/api/* folders whose REST routes become server/trpc/routers/* in the tRPC flavor — skipped
 // there so the project doesn't ship empty REST route folders. auth always stays REST.
-const REST_ONLY_API_FOLDERS = new Set(["crud", "drive", "relations", "schemas", "seed", "stats"]);
+const REST_ONLY_API_FOLDERS = new Set(["crud", "drive", "relations", "routines", "schemas", "seed", "stats"]);
 
 function withoutRestDataFolders(structure: FolderNode[]): FolderNode[] {
   return structure.map((root) =>

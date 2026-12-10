@@ -1,12 +1,12 @@
 import { code, imp } from "ts-poet";
 
 const useMemo = imp("useMemo@react")
-const useState = imp("useState@react")
 const useParams = imp("useParams@next/navigation")
 const useRouter = imp("useRouter@next/navigation")
 const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
 const useCrudRecord = imp("useCrudRecord@@/query/hooks/use-crud")
 const useCrudUpdate = imp("useCrudUpdate@@/query/hooks/use-crud")
+const notify = imp("notify@@/lib/notify")
 
 export const writeCrudEditApiCalls = () => code`
 export default function AcarajeCalls_crud_edit() {
@@ -18,19 +18,18 @@ export default function AcarajeCalls_crud_edit() {
   const { data: schemaData } = ${useSchemas}();
   const { data: record, isError: recordIsError, error: recordError } = ${useCrudRecord}(model, id);
   const updateMutation = ${useCrudUpdate}(model, id);
-  const [transientSuccess, setTransientSuccess] = ${useState}(false);
 
   const modelDef = ${useMemo}(
     () => schemaData?.models?.find((m) => m.name.toLowerCase() === model.toLowerCase()) ?? null,
     [schemaData, model],
   );
 
+  // The error's details stay above the form, where the user fixes them.
   const handleSubmit = async (data: Record<string, any>) => {
-    await updateMutation.mutateAsync(data, {
-      onSuccess: () => {
-        setTransientSuccess(true);
-        setTimeout(() => setTransientSuccess(false), 3000);
-      },
+    await ${notify}.track(updateMutation.mutateAsync(data), {
+      loading: "Saving changes…",
+      success: "Changes saved",
+      error: { title: \`Couldn't save the \${model} record\`, description: "See the details above the form." },
     });
   };
 
@@ -42,7 +41,6 @@ export default function AcarajeCalls_crud_edit() {
     record: record ?? (recordIsError ? { error: recordError?.message ?? "Record not found" } : null),
     modelDef,
     saving: updateMutation.isPending,
-    success: transientSuccess,
     error: updateMutation.error ? updateMutation.error.message : null,
     handleSubmit,
   };

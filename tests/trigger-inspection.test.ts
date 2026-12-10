@@ -12,7 +12,7 @@ import { CATALOG_QUERIES, TRIGGER_DIALECTS, managedTriggerMarker } from "../src/
 import { inspectTriggerCatalog, redactCredentials, refreshParsedTriggers, TRIGGERS_SCRIPT } from "../src/triggers/inspect";
 import { PARSED_TRIGGERS_FILE, readParsedTriggers, writeParsedTriggersFile } from "../src/triggers/parsed-triggers";
 import { generateTriggers, NOT_INSPECTED_REASON } from "../src/steps/generate-triggers";
-import { NodeRunner } from "../src/shared/project-script";
+import { NodeRunner, PROJECT_SCRIPT_OUTPUT_LIMIT } from "../src/shared/project-script";
 import { TRIGGERS_SCRIPT_RESULT_MARKER } from "../templates/scripts/acaraje-triggers";
 import { cleanupProjects, generatedProject } from "./helpers/generated-project";
 import { loadGeneratedModule } from "./helpers/generated-module";
@@ -141,7 +141,7 @@ describe("refreshParsedTriggers", () => {
 
     const result = refreshParsedTriggers("sqlite", { baseDir: dir, run, now });
 
-    expect(run).toHaveBeenCalledWith([expect.stringContaining("tsx"), TRIGGERS_SCRIPT, "inspect"], { cwd: dir, input: undefined });
+    expect(run).toHaveBeenCalledWith([expect.stringContaining("tsx"), TRIGGERS_SCRIPT, "inspect"], { cwd: dir, input: undefined, maxOutput: PROJECT_SCRIPT_OUTPUT_LIMIT });
     expect(result).toMatchObject({ ok: true, catalog: { triggers: [{ name: "touch", timing: "AFTER", events: ["UPDATE"] }] } });
     expect(readParsedTriggers(dir)).toEqual({ status: "verified", inspectedAt: "2026-12-07T10:00:00.000Z", catalog: (result as any).catalog });
   });

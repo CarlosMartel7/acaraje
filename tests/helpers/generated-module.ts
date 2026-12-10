@@ -9,7 +9,8 @@ import { transformSync } from "@swc/core";
  * named in `stubs` is replaced by the given object (e.g. "next/server", "@/lib/prisma");
  * everything else goes through Node's `require`.
  */
-export function loadGeneratedModule(appDir: string, file: string, stubs: Record<string, unknown> = {}): any {
+export function loadGeneratedModule(appDir: string, file: string, givenStubs: Record<string, unknown> = {}): any {
+  const stubs: Record<string, unknown> = { "@/lib/audit/actor": auditActorStub, ...givenStubs };
   const cache = new Map<string, { exports: any }>();
 
   const resolveFile = (base: string, id: string) => {
@@ -44,6 +45,18 @@ export function loadGeneratedModule(appDir: string, file: string, stubs: Record<
   return load(path.join(appDir, file));
 }
 
+/** The account every generated handler records as its actor in tests. */
+export const TEST_ACTOR = "test-admin";
+
+/**
+ * "@/lib/audit/actor" without a Next.js request: every change is made by TEST_ACTOR. Loaded by
+ * default (the real module reads the session through next/headers); pass your own to override.
+ */
+export const auditActorStub = {
+  auditActor: (session: { username: string; userId?: string }) => (session.userId ? `${session.username} (${session.userId})` : session.username),
+  panelAuditContext: async (action: string) => ({ action, actor: TEST_ACTOR }),
+};
+
 /** Minimal "next/server" for calling generated route handlers outside Next.js. */
 export const nextServerStub = {
   NextResponse: {
@@ -66,3 +79,29 @@ export const trpcInitStub = {
     throw err;
   },
 };
+
+/**
+ * "@/server/trpc/init" with a procedure builder that keeps each resolver and its input schema, so
+ * a generated router's procedures can be called directly: `procedure.call(rawInput)`.
+ */
+export function trpcRouterStub() {
+  type Resolver = (opts: { input: unknown; ctx: unknown }) => unknown;
+  const procedure = (schema: { parse(value: unknown): unknown } | undefined, resolve: Resolver) => ({
+    call: async (raw?: unknown) => resolve({ input: schema ? schema.parse(raw) : undefined, ctx: {} }),
+  });
+  const builder = {
+    input: (schema: { parse(value: unknown): unknown }) => ({
+      query: (resolve: Resolver) => procedure(schema, resolve),
+      mutation: (resolve: Resolver) => procedure(schema, resolve),
+    }),
+    query: (resolve: Resolver) => procedure(undefined, resolve),
+    mutation: (resolve: Resolver) => procedure(undefined, resolve),
+  };
+  return {
+    router: (procedures: Record<string, unknown>) => procedures,
+    protectedProcedure: builder,
+    internalError: (err: unknown) => {
+      throw err;
+    },
+  };
+}

@@ -13,6 +13,7 @@ const TableCell = imp("TableCell@@/components/ui/table")
 const TableHead = imp("TableHead@@/components/ui/table")
 const TableHeader = imp("TableHeader@@/components/ui/table")
 const TableRow = imp("TableRow@@/components/ui/table")
+const SchemaTableMetadata = imp("SchemaTableMetadata@./metadata")
 
 export const writeSchemaModelViewer = () => code`
 /** Attributes already rendered from the parsed flags (isId / isUnique / hasDefault / isRelation). */
@@ -60,15 +61,34 @@ function FieldAttributes({ field }: { field: Schema.Field }) {
 
 export function SchemaModelViewer({
   model,
+  table,
+  snapshot,
   recordCount,
   modelsCount,
   enumNames,
 }: {
   model: Schema.Model | null;
+  /** The model's table metadata, or the selected database-only table when no model is selected. */
+  table: SchemaMetadata.TableMetadata | null;
+  snapshot: SchemaMetadata.Snapshot;
   recordCount: number | undefined;
   modelsCount: number;
   enumNames: Set<string>;
 }) {
+  if (!model && table) {
+    return (
+      <div className="space-y-4">
+        <${Card} className="p-[18px]">
+          <h2 className="truncate font-mono text-base font-bold">{table.name}</h2>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            The database has this table, but the schema doesn't declare it, so the panel has no pages for it.
+          </p>
+        </${Card}>
+        <${SchemaTableMetadata} table={table} snapshot={snapshot} />
+      </div>
+    );
+  }
+
   if (!model) {
     return (
       <${Card} className="flex flex-col items-center justify-center px-6 py-16 text-center">
@@ -129,7 +149,9 @@ export function SchemaModelViewer({
         </${Table}>
       </${Card}>
 
-      {model.indexes.length > 0 && (
+      {table ? (
+        <${SchemaTableMetadata} table={table} snapshot={snapshot} />
+      ) : model.indexes.length > 0 && (
         <${Card} className="p-[18px]">
           <h3 className="mb-3 text-sm font-semibold">Indexes &amp; constraints</h3>
           <ul className="divide-y divide-border">

@@ -12,7 +12,9 @@ import { generateComponents } from "../src/steps/generate-components";
 import { generateFrontEnd } from "../src/steps/generate-front-end";
 import { generateQuery } from "../src/steps/generate-query";
 import { generateRestOfApi } from "../src/steps/generate-rest-of-api";
+import { generateSchemaMetadata } from "../src/steps/generate-metadata";
 import { generateTriggers } from "../src/steps/generate-triggers";
+import { readGeneratedSchema } from "../src/update/generated-state";
 import { writeParsedTriggersFile } from "../src/triggers/parsed-triggers";
 import { cleanupProjects, generatedProject, read } from "./helpers/generated-project";
 import { loadGeneratedModule, TRPCErrorStub, trpcInitStub } from "./helpers/generated-module";
@@ -60,6 +62,10 @@ const VERIFIED: Triggers.ParsedTriggers = {
 function panel(api: ApiLayer, state: Triggers.ParsedTriggers = VERIFIED): string {
   const dir = generatedProject({ orm: "pure-sql", api });
   generateRestOfApi(api, dir);
+  // lib/routines.ts, written by generateRestOfApi, reads the metadata step's lib/parsed-routines.ts.
+  const generated = readGeneratedSchema(dir);
+  if (!generated.ok) throw new Error(generated.message);
+  generateSchemaMetadata(generated.schema, "pure-sql", dir);
   generateTriggers("Acaraje", "sqlite", "pure-sql", dir);
   writeParsedTriggersFile(state, dir);
   return dir;

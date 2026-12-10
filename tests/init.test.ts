@@ -240,9 +240,10 @@ describe("prisma + trpc (via the --api flag)", () => {
     }
   });
 
-  test("writes no REST data routes — only auth, the export download and the import uploads stay REST", () => {
-    // A file download is a plain HTTP response and a file upload a plain multipart request, not tRPC procedures.
-    expect(fs.readdirSync(path.join(outDir, "app", "api")).sort()).toEqual(["auth", "export", "import", "trpc"]);
+  test("writes no REST data routes — only auth, the file downloads and the import uploads stay REST", () => {
+    // A file download is a plain HTTP response and an import upload a plain multipart request, not tRPC procedures.
+    expect(fs.readdirSync(path.join(outDir, "app", "api")).sort()).toEqual(["auth", "drive", "export", "import", "trpc"]);
+    expect(fs.readdirSync(path.join(outDir, "app", "api", "drive"))).toEqual(["file"]);
   });
 
   test("adds the tRPC packages to package.json", () => {
@@ -350,6 +351,73 @@ describe("pure-sql + no docker", () => {
     expect(execSync).toHaveBeenCalledWith("npm install", expect.objectContaining({ cwd: outDir }));
     expect(execSync).not.toHaveBeenCalledWith("npx prisma generate", expect.anything());
     expect(execSync).not.toHaveBeenCalledWith("npx prisma db push", expect.anything());
+  });
+});
+
+describe("pure-sql + Vercel Blob (basic installation)", () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-init-sql-blob-"));
+
+  beforeAll(async () => {
+    seedSqlSchema(outDir, SQLITE_SCHEMA_FIXTURE);
+    await runInit(
+      {
+        name: "Acaraje",
+        orm: "pure-sql",
+        prov: "sqlite",
+        schemaPath: "/database",
+        storage: "vercel-blob",
+        blobAccess: "public",
+        api: "rest",
+        docker: false,
+        username: "admin",
+        password: "password",
+      },
+      outDir,
+    );
+  });
+
+  afterAll(() => {
+    fs.rmSync(outDir, { recursive: true, force: true });
+  });
+
+  test("asks for the store's access only when Vercel Blob is the storage", () => {
+    const restOfPrompts = lastGroupMock.mock.calls[2][0] as Record<string, (opts: { results: Record<string, unknown> }) => unknown>;
+    expect(restOfPrompts.blobAccess({ results: { storage: "vercel-blob" } })).toBe("prompted");
+    expect(restOfPrompts.blobAccess({ results: { storage: "minio" } })).toBeUndefined();
+  });
+
+  test("records the provider and the chosen access in acaraje-design.json", () => {
+    expect(readJson(outDir, "acaraje-design.json").STORAGE).toEqual({ enable: true, config: { provider: "vercel-blob", access: "public" } });
+  });
+
+  test("generates the Vercel Blob storage code with the chosen access", () => {
+    const config = fs.readFileSync(path.join(outDir, "lib", "storage", "config.ts"), "utf-8");
+    expect(config).toContain('VERCEL_BLOB_ACCESS: Storage.BlobAccess = "public"');
+    expect(fs.readFileSync(path.join(outDir, "lib", "storage", "info.ts"), "utf-8")).toMatch(/driver: "vercel-blob",\s+access: "public"/);
+  });
+
+  test("leaves the read-write token for the developer to fill in .env", () => {
+    expect(fs.readFileSync(path.join(outDir, ".env"), "utf-8")).toMatch(/^BLOB_READ_WRITE_TOKEN=$/m);
+  });
+});
+
+describe("Vercel Blob without an access answer", () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-init-blob-default-"));
+
+  beforeAll(async () => {
+    seedSqlSchema(outDir, SQLITE_SCHEMA_FIXTURE);
+    await runInit(
+      { name: "Acaraje", orm: "pure-sql", prov: "sqlite", schemaPath: "/database", storage: "vercel-blob", api: "rest", docker: false, username: "admin", password: "password" },
+      outDir,
+    );
+  });
+
+  afterAll(() => {
+    fs.rmSync(outDir, { recursive: true, force: true });
+  });
+
+  test("defaults to a private store", () => {
+    expect(readJson(outDir, "acaraje-design.json").STORAGE.config).toEqual({ provider: "vercel-blob", access: "private" });
   });
 });
 
@@ -597,6 +665,8 @@ describe("design-driven installation that cannot proceed", () => {
           "scripts/acaraje-auth.ts check",
           "scripts/acaraje-auth.ts create-admin",
           "generate --schema prisma/schema.prisma",
+          // Read-only: the catalog read that verifies the schema metadata.
+          "scripts/acaraje-catalog.ts inspect",
           // Read-only: lists the installed triggers for lib/parsed-triggers.ts.
           "scripts/acaraje-triggers.ts inspect",
         ]);

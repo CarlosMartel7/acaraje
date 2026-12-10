@@ -44,6 +44,10 @@ ${auth === "env" ? ENV_AUTH : BETTER_AUTH}
 # ACARAJE_IMPORT_MAX_BYTES=2097152
 # ACARAJE_IMPORT_MAX_ROWS=10000
 
+# Drive uploads (optional). Largest file one upload may carry, in bytes. Vercel Blob panels default
+# to 4194304 (4 MiB), under Vercel's 4.5 MB request limit; MinIO and GCS panels set none.
+# ACARAJE_UPLOAD_MAX_BYTES=4194304
+
 # MinIO — matches docker-compose defaults
 MINIO_ENDPOINT=localhost
 MINIO_PORT=9000
@@ -61,6 +65,14 @@ GCS_API_ENDPOINT=http://localhost:4443
 # (files matching *-service-account*.json are gitignored) or omit when running on GCP infra with
 # an attached service account.
 # GOOGLE_APPLICATION_CREDENTIALS=/absolute/path/to/acaraje-service-account.json
+
+# Vercel Blob — only read by panels generated with the "vercel-blob" storage provider.
+# The read-write token of your Blob store (Vercel dashboard > Storage > your store > .env.local).
+# BLOB_READ_WRITE_TOKEN=
+# Local emulator (\`docker compose up -d vercel-blob\`): use these two lines instead. To switch to a
+# hosted store, delete the VERCEL_BLOB_API_URL line, set the hosted token and restart the panel.
+# BLOB_READ_WRITE_TOKEN=vercel_blob_rw_emulator_local
+# VERCEL_BLOB_API_URL=http://localhost:3100/api/blob
 `;
 
 export default writeEnvExample;

@@ -31,9 +31,12 @@ test("writes app/api/schemas, app/api/relations, and app/api/stats routes", () =
 });
 
 test("every route is baked against the generated parsed-schema, not a runtime parser", () => {
-  for (const content of Object.values(files)) {
+  // The relations route reads it through lib/schema-metadata.ts.
+  const schemaMetadataLib = fs.readFileSync(path.join(outDir, "lib", "schema-metadata.ts"), "utf-8");
+  for (const content of [files.schemas, files.stats, schemaMetadataLib]) {
     expect(content).toMatch(/from "@\/lib\/parsed-schema"/);
   }
+  expect(files.relations).toMatch(/from "@\/lib\/schema-metadata"/);
 });
 
 test("schemas route returns models, enums, datasource, and generator", () => {
@@ -43,8 +46,8 @@ test("schemas route returns models, enums, datasource, and generator", () => {
   expect(files.schemas).toContain("generator: parsedSchema.generator");
 });
 
-test("relations route returns the inferred relations list", () => {
-  expect(files.relations).toContain("relations: parsedSchema.relations");
+test("relations route returns the inferred relations with the foreign keys behind them", () => {
+  expect(files.relations).toContain("NextResponse.json(relationsData())");
 });
 
 test("stats route counts records through the database-agnostic model store and aggregates field/relation/index counts", () => {

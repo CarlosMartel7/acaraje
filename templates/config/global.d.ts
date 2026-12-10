@@ -18,9 +18,9 @@ declare namespace Auth {
   }
 }
 
-/** Drive — MinIO object browser UI */
+/** Drive — object browser UI for the panel's storage provider */
 declare namespace Drive {
-  type DriveType = "minio";
+  type DriveType = Storage.StorageDriver;
 
   interface SelectedFolder {
     folderId: string;
@@ -31,8 +31,12 @@ declare namespace Drive {
     file: File;
     id: string;
     displayName: string;
-    status: "pending" | "uploading" | "success" | "error";
+    status: "pending" | "uploading" | "success" | "error" | "conflict";
     error?: string;
+    /** Set when a file already exists at the upload's path: what's there now. */
+    conflict?: Storage.FileConflict;
+    /** The version of the existing file the admin reviewed and chose to replace. */
+    replaceVersion?: string;
   }
 
   interface FolderNode {
@@ -48,9 +52,44 @@ declare namespace Drive {
   }
 }
 
-/** Storage — MinIO / S3-compatible or Google Cloud Storage object storage */
+/** Storage — MinIO / S3-compatible, Google Cloud Storage or Vercel Blob object storage */
 declare namespace Storage {
-  type StorageDriver = "minio" | "gcs";
+  type StorageDriver = "minio" | "gcs" | "vercel-blob";
+
+  /** Vercel Blob store access: private files need the store's credentials to be read. */
+  type BlobAccess = "private" | "public";
+
+  /** The provider the panel was generated for and who can open its files, as
+   *  /api/drive/storage-config reports it. MinIO and GCS files are always private. */
+  interface StorageInfo {
+    driver: StorageDriver;
+    access: BlobAccess;
+    /** Largest file Drive uploads accept, in bytes; null when the panel sets no limit. */
+    uploadLimitBytes: number | null;
+    /** Whether an existing file can be replaced: only on stores that enforce the reviewed version. */
+    replaceSupported: boolean;
+  }
+
+  /** A store-assigned tag that changes on every write to a path (ETag, or GCS generation). */
+  interface FileVersion {
+    version: string;
+    size: number;
+    lastModified: Date;
+  }
+
+  /** What a Drive upload answers: the stored file, or the file already at its path. */
+  type UploadResult =
+    | { status: "uploaded"; file: { id: string; name: string; mimeType: string; size: string; version: string } }
+    | { status: "conflict"; message: string; conflict: FileConflict };
+
+  /** The file already at an upload's path, for the admin to review before replacing it. */
+  interface FileConflict {
+    key: string;
+    name: string;
+    version: string;
+    size: number;
+    lastModified: string;
+  }
 
   interface MinioEnvConfig {
     endPoint: string;
@@ -68,6 +107,11 @@ declare namespace Storage {
     apiEndpoint?: string;
   }
 
+  /** Credentials come from the server environment (BLOB_READ_WRITE_TOKEN), never from here. */
+  interface VercelBlobConfig {
+    access: BlobAccess;
+  }
+
   interface FolderRecord {
     id: string;
     name: string;
@@ -83,6 +127,19 @@ declare namespace Storage {
     key: string;
     name: string;
     size: number;
+    lastModified: Date;
+    /** The file's direct URL, which anyone can open, on a public Vercel Blob store; absent on
+     *  private stores, whose files are served by the panel at /api/drive/file. */
+    publicUrl?: string;
+  }
+
+  /** A stored file opened for reading. */
+  interface OpenedFile {
+    body: ReadableStream<Uint8Array>;
+    /** Length in bytes, or null when the store didn't say. */
+    size: number | null;
+    contentType: string;
+    version: string;
     lastModified: Date;
   }
 
@@ -107,6 +164,22 @@ declare namespace Storage {
     downloadFile(key: string): Promise<Buffer>;
     deleteFile(key: string): Promise<void>;
     listFiles(prefix?: string): Promise<StorageFileEntry[]>;
+    /** The file's current version, or null when nothing is stored at \`key\`. */
+    statFile(key: string): Promise<FileVersion | null>;
+    /** The file's contents as a stream, or null when nothing is stored at \`key\`. */
+    openFile(key: string): Promise<OpenedFile | null>;
+    /** The file's direct URL on a public store (no credentials in it), or null on a private one. */
+    publicUrl(key: string): Promise<string | null>;
+    /**
+     * Writes \`key\` only if it is still in the state the caller saw: absent (\`ifVersion: null\`) or
+     * at that version. Throws StorageConflictError, carrying what is there now, otherwise.
+     */
+    writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<FileVersion>;
+    /**
+     * Whether the store itself refuses a write whose \`ifVersion\` is no longer current. Where it
+     * doesn't, replacing a file can't be made safe, so writeFile refuses \`ifVersion\` writes.
+     */
+    supportsConditionalReplace(): boolean;
   }
 }
 
@@ -158,6 +231,12 @@ declare namespace Schema {
     relations: Relation[];
     datasource: { provider: string; url: string } | null;
     generator: { provider: string } | null;
+  }
+
+  /** What the Schemas endpoints return: the schema plus its published metadata. */
+  interface SchemasResponse extends SchemaData {
+    /** Tables, keys, constraints and indexes, declared and as the last catalog read verified them. */
+    metadata: SchemaMetadata.Snapshot;
   }
 }
 
@@ -313,6 +392,185 @@ declare namespace Dashboard {
   }
 }
 
+/**
+ * SchemaMetadata — tables, keys, constraints and indexes as the project schema declares them.
+ * Every list keeps the declared order (composite keys keep their column order). A null detail was
+ * not stated by the source; text the parser could not interpret is kept, as written, in unparsed.
+ */
+declare namespace SchemaMetadata {
+  type ReferentialAction = "CASCADE" | "RESTRICT" | "NO ACTION" | "SET NULL" | "SET DEFAULT";
+  type Direction = "ASC" | "DESC";
+
+  interface Column {
+    /** The column's name in the database (a Prisma field's @map, or the field name). */
+    name: string;
+    /** The panel field it backs, when it backs one (Prisma field names can differ from columns). */
+    field: string | null;
+    /** The type as written: a SQL type, or a Prisma type (its native @db type when given). */
+    type: string | null;
+    nullable: boolean | null;
+    /** The default expression as written, e.g. "CURRENT_TIMESTAMP" or "autoincrement()". */
+    default: string | null;
+    /** The expression of a generated (computed) column. */
+    generated: string | null;
+    autoIncrement: boolean;
+  }
+
+  /** A primary key or UNIQUE constraint: its columns in key order. */
+  interface Key {
+    name: string | null;
+    columns: string[];
+  }
+
+  interface Check {
+    name: string | null;
+    /** The column a column-level CHECK was written on. */
+    column: string | null;
+    expression: string;
+  }
+
+  /** One indexed element: a column, or an expression. */
+  interface IndexColumn {
+    column: string | null;
+    expression: string | null;
+    direction: Direction | null;
+  }
+
+  interface Index {
+    name: string | null;
+    unique: boolean;
+    /** Index columns in index order. */
+    columns: IndexColumn[];
+    /** The WHERE predicate of a partial index. */
+    predicate: string | null;
+    /** The access method or index kind when one was named (e.g. "gin", "Hash", "FULLTEXT"). */
+    method: string | null;
+  }
+
+  interface ForeignKey {
+    name: string | null;
+    /** Referencing columns, paired by position with references.columns. */
+    columns: string[];
+    references: {
+      schema: string | null;
+      table: string;
+      /** null when the key names no columns, which means the referenced table's primary key. */
+      columns: string[] | null;
+    };
+    onDelete: ReferentialAction | null;
+    onUpdate: ReferentialAction | null;
+  }
+
+  interface Table {
+    schema: string | null;
+    name: string;
+    columns: Column[];
+    primaryKey: Key | null;
+    uniques: Key[];
+    checks: Check[];
+    indexes: Index[];
+    foreignKeys: ForeignKey[];
+    /** Declarations kept as written because they could not be interpreted. */
+    unparsed: string[];
+  }
+
+  /** A database dialect whose catalog the CLI can read. */
+  type Dialect = "postgresql" | "mysql" | "sqlite";
+
+  /** Catalog details that may be missing: the dialect can't report them, or the database user can't read them. */
+  type CatalogSection = "checks" | "generated" | "routines" | "routine-definitions";
+
+  interface Unavailable {
+    section: CatalogSection;
+    /** unsupported: the dialect has no such detail; inaccessible: reading it failed (often privileges). */
+    kind: "unsupported" | "inaccessible";
+    reason: string;
+  }
+
+  interface Parameter {
+    name: string | null;
+    type: string;
+    mode: "IN" | "OUT" | "INOUT" | "VARIADIC" | "TABLE";
+  }
+
+  /** A stored function or procedure, identified by schema and signature (overloads differ by signature). */
+  interface Routine {
+    id: string;
+    schema: string | null;
+    name: string;
+    kind: "function" | "procedure" | "aggregate" | "window";
+    /** name(argument types), e.g. "double_amount(numeric)". */
+    signature: string;
+    parameters: Parameter[];
+    returns: string | null;
+    language: string | null;
+    /** The stored definition; null when the catalog doesn't expose it to this user. */
+    definition: string | null;
+  }
+
+  /** The installed schema as one catalog read saw it. */
+  interface Catalog {
+    dialect: Dialect;
+    tables: Table[];
+    /** null when routines couldn't be read (see unavailable). */
+    routines: Routine[] | null;
+    unavailable: Unavailable[];
+    /**
+     * PostgreSQL only: the panel connection's effective search path, in order. An unqualified table
+     * name is the table in the first of these schemas that has one; tables elsewhere aren't the panel's.
+     */
+    searchPath?: string[];
+  }
+
+  /**
+   * How the two sources agree on one object: match (both describe it, comparable details agree),
+   * differs (both describe it, some details differ: see differences), declared-only / verified-only
+   * (found in one source; matching is never guessed), unverified (no catalog snapshot to compare with).
+   */
+  type Provenance = "match" | "differs" | "declared-only" | "verified-only" | "unverified";
+
+  interface Compared<T> {
+    status: Provenance;
+    declared: T | null;
+    verified: T | null;
+    /** The details that differ, e.g. "onDelete" or "nullable". */
+    differences: string[];
+  }
+
+  interface TableMetadata {
+    /** The panel model, or null for a table only the database has. */
+    model: string | null;
+    schema: string | null;
+    name: string;
+    status: Provenance;
+    columns: Compared<Column>[];
+    primaryKey: Compared<Key> | null;
+    uniques: Compared<Key>[];
+    checks: Compared<Check>[];
+    indexes: Compared<Index>[];
+    foreignKeys: Compared<ForeignKey>[];
+    /** Declarations (or installed definitions) kept as written because they could not be interpreted. */
+    unparsed: string[];
+  }
+
+  type Verification =
+    /** verifiedAt: when a catalog read last confirmed exactly this content. */
+    | { status: "verified"; verifiedAt: string; dialect: Dialect }
+    | { status: "unverified"; reason: string };
+
+  /** lib/parsed-schema.ts's schemaMetadata: declarations reconciled with one catalog read. */
+  interface Snapshot {
+    verification: Verification;
+    tables: TableMetadata[];
+    unavailable: Unavailable[];
+  }
+
+  /** lib/parsed-routines.ts (server-only), published together with the Snapshot. */
+  type RoutineSnapshot =
+    | { status: "verified"; verifiedAt: string; dialect: Dialect; routines: Routine[] | null; unavailable: Unavailable[] }
+    | { status: "unavailable"; reason: string };
+}
+
 /** PrismaSchema — \`lib/schema-parser\` (raw Prisma file AST) */
 declare namespace PrismaSchema {
   interface PrismaField {
@@ -338,6 +596,9 @@ declare namespace PrismaSchema {
     fields: PrismaField[];
     mapName?: string;
     indexes: string[];
+    /** The table the model maps to, as the schema declares it. Missing in snapshots written
+     *  before declarations were recorded. */
+    table?: SchemaMetadata.Table;
   }
 
   interface PrismaEnum {
@@ -377,6 +638,115 @@ declare namespace Relations {
     fromField: string;
     to: string;
     type: "one-to-one" | "one-to-many" | "many-to-one" | "many-to-many";
+  }
+
+  /** A relation with the foreign key behind it, as declared and as verified in the database. */
+  interface RelationMetadata extends Relation {
+    /** The constraint's columns: each referencing column (on 'from') and the column it references (on 'to'), in key order. */
+    columnPairs: { from: string; to: string }[];
+    /** null when no foreign key in either source has the relation's columns. */
+    foreignKey: SchemaMetadata.Compared<SchemaMetadata.ForeignKey> | null;
+  }
+
+  /** A foreign key the database has but the schema doesn't declare as a relation. */
+  interface DatabaseOnlyForeignKey {
+    /** The table's schema: same-named tables in different schemas are different tables. */
+    schema: string | null;
+    table: string;
+    model: string | null;
+    foreignKey: SchemaMetadata.Compared<SchemaMetadata.ForeignKey>;
+  }
+
+  interface RelationsData {
+    relations: RelationMetadata[];
+    databaseOnly: DatabaseOnlyForeignKey[];
+    verification: SchemaMetadata.Verification;
+  }
+}
+
+/** SchemaDiagram — the Models diagram's cards and edges (lib/schema-diagram.ts). */
+declare namespace SchemaDiagram {
+  /** verified: the last catalog read confirmed the key; unverified: only the schema declares it (or no key was found). */
+  type Provenance = "verified" | "unverified";
+
+  interface Column {
+    /** The database column (the field name when the snapshot has no table for the model). */
+    name: string;
+    type: string | null;
+    nullable: boolean | null;
+    primaryKey: boolean;
+    foreignKey: boolean;
+  }
+
+  /** A model, or a table only the database has, with every column in table order. */
+  interface Card {
+    /** "model:<Model>" or "table:<schema>.<table>". */
+    id: string;
+    /** The panel model, or null for a table only the database has. */
+    model: string | null;
+    /** The database table, or null when the snapshot has no table for the model. */
+    table: string | null;
+    /** The table's schema, when the metadata names one. */
+    schema: string | null;
+    /** The model, or the table (schema-qualified when another table has the same name). */
+    title: string;
+    /** The table's provenance; null when the snapshot has no table for the model. */
+    status: SchemaMetadata.Provenance | null;
+    columns: Column[];
+  }
+
+  /** One relationship: a relation, or a foreign key only the database has. */
+  interface Edge {
+    id: string;
+    /** The referencing card. */
+    source: string;
+    /** The referenced card. */
+    target: string;
+    /** Referencing (source) and referenced (target) columns in key order; [] when only the tables are known. */
+    pairs: { from: string; to: string }[];
+    /** columns: every pair is known and on both cards; tables: the column mapping is unavailable. */
+    precision: "columns" | "tables";
+    provenance: Provenance;
+    /** The foreign key's provenance; null when no key in either source backs the relation. */
+    status: SchemaMetadata.Provenance | null;
+    /** Details of the key the database has differently from the schema. */
+    differences: string[];
+    /** The constraint name, when known. */
+    name: string | null;
+    /** "Model.field" for a relation; "table (columns)" for a key only the database has. */
+    label: string;
+    /** The relation's cardinality; null for a key only the database has. */
+    type: Relations.Relation["type"] | null;
+  }
+
+  interface Diagram {
+    cards: Card[];
+    edges: Edge[];
+  }
+}
+
+/** Functions & Procedures: the routines the last catalog read listed (lib/parsed-routines.ts). */
+declare namespace Routines {
+  /** A routine as the list shows it: everything but its definition, which only the detail serves. */
+  type Summary = Omit<SchemaMetadata.Routine, "definition"> & { hasDefinition: boolean };
+
+  type ListData =
+    | {
+        status: "verified";
+        verifiedAt: string;
+        dialect: SchemaMetadata.Dialect;
+        /** null when this database has no routines to list (e.g. SQLite). */
+        routines: Summary[] | null;
+        unavailable: SchemaMetadata.Unavailable[];
+      }
+    | { status: "unavailable"; reason: string };
+
+  interface Detail {
+    routine: SchemaMetadata.Routine;
+    verifiedAt: string;
+    dialect: SchemaMetadata.Dialect;
+    /** Why the definition is missing, when the catalog couldn't give it. */
+    definitionUnavailable: SchemaMetadata.Unavailable | null;
   }
 }
 

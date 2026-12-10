@@ -4,6 +4,9 @@ import { sanitizeProjectName } from './generate-folders'
 import { ApiLayer } from '../shared/api-layer'
 
 import writeUtils from '../../templates/lib/utils'
+import writeSchemaDiagramLib from '../../templates/lib/schema-diagram'
+import writeSchemaDiagramLayoutLib from '../../templates/lib/schema-diagram-layout'
+import writeNotify from '../../templates/lib/notify'
 import writeAcarajeRoutes from '../../templates/lib/acaraje-routes'
 
 import writeConnectionBadgeComponent from '../../templates/components/connection-badge'
@@ -19,6 +22,8 @@ import writeDynamicForm from '../../templates/components/routes/crud/dynamic-for
 import writeCrudListApiCalls from '../../templates/components/routes/crud/[model]/[[api-calls]]'
 import writeCrudListContent from '../../templates/components/routes/crud/[model]/index'
 import writeDeleteModal from '../../templates/components/routes/crud/[model]/delete-modal'
+import writeDeleteOutcome from '../../templates/components/routes/crud/[model]/delete-outcome'
+import writeDuplicateModal from '../../templates/components/routes/crud/[model]/duplicate-modal'
 import writeExportDialog from '../../templates/components/routes/crud/[model]/export-dialog'
 import writeImportDialog from '../../templates/components/routes/crud/[model]/import-dialog'
 import writeFilterBar from '../../templates/components/routes/crud/[model]/filter-bar'
@@ -50,11 +55,17 @@ import writeRelationsContent from '../../templates/components/routes/relations/i
 import writeRelationModelCard from '../../templates/components/routes/relations/relation-model-card'
 import writeRelationsConstants from '../../templates/components/routes/relations/relations-constants'
 
+import writeRoutinesApiCalls from '../../templates/components/routes/routines/[[api-calls]]'
+import writeRoutinesContent from '../../templates/components/routes/routines/index'
+import writeRoutineDetail from '../../templates/components/routes/routines/detail'
 import writeSchemasApiCalls from '../../templates/components/routes/schemas/[[api-calls]]'
 import writeSchemaEnumsTab from '../../templates/components/routes/schemas/enums'
 import writeSchemasContent from '../../templates/components/routes/schemas/index'
 import writeSchemaModelsTab from '../../templates/components/routes/schemas/models'
+import writeSchemaMetadata from '../../templates/components/routes/schemas/metadata'
 import writeSchemaModelViewer from '../../templates/components/routes/schemas/viewer'
+import writeSchemaDiagramView from '../../templates/components/routes/schemas/diagram'
+import writeDiagramCard from '../../templates/components/routes/schemas/diagram-card'
 
 import writeTriggersContent from '../../templates/components/routes/triggers/index'
 import writeTriggerDetail from '../../templates/components/routes/triggers/detail'
@@ -66,15 +77,21 @@ import writeSeederIndexComponent from '../../templates/components/routes/seeder/
 
 import writeSkeletonsComponent from '../../templates/components/routes/skeletons'
 
+import writeAuditLogsContent from '../../templates/components/routes/audit/index'
+import writeAuditEventDetail from '../../templates/components/routes/audit/event-detail'
+import writeAuditFormat from '../../templates/components/routes/audit/audit-format'
+
 import writeButtonComponent from '../../templates/components/ui/button'
 import writeCardComponent from '../../templates/components/ui/card'
 import writeCheckboxComponent from '../../templates/components/ui/checkbox'
+import writeConfirmDialog from '../../templates/components/ui/confirm-dialog'
 import writeInputComponent from '../../templates/components/ui/input'
 import writeSelectComponent from '../../templates/components/ui/select'
 import writeSkeletonComponent from '../../templates/components/ui/skeleton'
-import writeSonnerComponent from '../../templates/components/ui/sonner'
 import writeTableComponent from '../../templates/components/ui/table'
 import writeTabsComponent from '../../templates/components/ui/tabs'
+import writeToastComponent from '../../templates/components/ui/toast'
+import writeTooltipComponent from '../../templates/components/ui/tooltip'
 
 // Relative output path (under components/) -> the write function producing that file's content.
 // Mirrors templates/components/ 1:1, dropping the "templates/" prefix.
@@ -90,6 +107,8 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/[[api-calls]].tsx': writeCrudListApiCalls,
   'routes/crud/[model]/index.tsx': writeCrudListContent,
   'routes/crud/[model]/delete-modal.tsx': writeDeleteModal,
+  'routes/crud/[model]/delete-outcome.ts': writeDeleteOutcome,
+  'routes/crud/[model]/duplicate-modal.tsx': writeDuplicateModal,
   'routes/crud/[model]/export-dialog.tsx': writeExportDialog,
   'routes/crud/[model]/import-dialog.tsx': writeImportDialog,
   'routes/crud/[model]/filter-bar.tsx': writeFilterBar,
@@ -97,6 +116,10 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/new/index.tsx': writeCrudNewContent,
   'routes/crud/[model]/edit/[[api-calls]].tsx': writeCrudEditApiCalls,
   'routes/crud/[model]/edit/index.tsx': writeCrudEditContent,
+
+  'routes/audit/index.tsx': writeAuditLogsContent,
+  'routes/audit/event-detail.tsx': writeAuditEventDetail,
+  'routes/audit/audit-format.ts': writeAuditFormat,
 
   'routes/dashboard/[[api-calls]].tsx': writeDashboardApiCalls,
   'routes/dashboard/index.tsx': writeDashboardContent,
@@ -121,11 +144,18 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/relations/relation-model-card.tsx': writeRelationModelCard,
   'routes/relations/relations-constants.ts': writeRelationsConstants,
 
+  'routes/routines/[[api-calls]].tsx': writeRoutinesApiCalls,
+  'routes/routines/detail.tsx': writeRoutineDetail,
+  'routes/routines/index.tsx': writeRoutinesContent,
+
   'routes/schemas/[[api-calls]].tsx': writeSchemasApiCalls,
   'routes/schemas/enums.tsx': writeSchemaEnumsTab,
   'routes/schemas/index.tsx': writeSchemasContent,
+  'routes/schemas/metadata.tsx': writeSchemaMetadata,
   'routes/schemas/models.tsx': writeSchemaModelsTab,
   'routes/schemas/viewer.tsx': writeSchemaModelViewer,
+  'routes/schemas/diagram.tsx': writeSchemaDiagramView,
+  'routes/schemas/diagram-card.tsx': writeDiagramCard,
 
   'routes/triggers/index.tsx': writeTriggersContent,
   'routes/triggers/detail.tsx': writeTriggerDetail,
@@ -140,12 +170,14 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'ui/button.tsx': writeButtonComponent,
   'ui/card.tsx': writeCardComponent,
   'ui/checkbox.tsx': writeCheckboxComponent,
+  'ui/confirm-dialog.tsx': writeConfirmDialog,
   'ui/input.tsx': writeInputComponent,
   'ui/select.tsx': writeSelectComponent,
   'ui/skeleton.tsx': writeSkeletonComponent,
-  'ui/sonner.tsx': writeSonnerComponent,
   'ui/table.tsx': writeTableComponent,
   'ui/tabs.tsx': writeTabsComponent,
+  'ui/toast.tsx': writeToastComponent,
+  'ui/tooltip.tsx': writeTooltipComponent,
 }
 
 // Same output path and export name (QueryProvider) in both flavors, so app/layout.tsx is shared.
@@ -182,6 +214,11 @@ export function generateComponents(
   const libDir = path.join(baseDir, "lib")
   fs.mkdirSync(libDir, { recursive: true })
   fs.writeFileSync(path.join(libDir, "utils.ts"), writeUtils().toString())
+  // The notification API components/ui/toast.tsx renders and every action flow reports through.
+  fs.writeFileSync(path.join(libDir, "notify.ts"), writeNotify().toString())
+  // The Models diagram's cards and edges, mapped from the Schemas and Relations responses.
+  fs.writeFileSync(path.join(libDir, "schema-diagram.ts"), writeSchemaDiagramLib().toString())
+  fs.writeFileSync(path.join(libDir, "schema-diagram-layout.ts"), writeSchemaDiagramLayoutLib().toString())
   // acarajePath must resolve under the same app/<projectName>/... folder the pages actually get
   // generated under (see generate-front-end.ts) — never hardcoded to "acaraje".
   fs.writeFileSync(path.join(libDir, "acaraje-routes.ts"), writeAcarajeRoutes(sanitizeProjectName(name)).toString())

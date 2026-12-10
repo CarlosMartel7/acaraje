@@ -16,6 +16,10 @@ import { generateQuery } from "../steps/generate-query";
 import { generateConfigFiles } from "../steps/generate-config-files";
 import { generateTriggers } from "../steps/generate-triggers";
 import { RefreshResult, refreshParsedTriggers } from "../triggers/inspect";
+import { generateSchemaMetadata } from "../steps/generate-metadata";
+import { inspectCatalog } from "../metadata/inspect";
+import { publishMetadataSet, readMetadataSet } from "../metadata/metadata-files";
+import { synchronizeMetadata } from "../metadata/sync";
 import {
   SQL_DB_TYPES,
   isBlank,
@@ -27,6 +31,7 @@ import {
   SchemaSourceAnswers,
 } from "../shared/schema-prompts";
 import { ApiLayer, writeAcarajeConfig } from "../shared/api-layer";
+import { BlobAccess, StorageProvider, StorageSettings } from "../shared/storage";
 import { importLedgerCollision } from "../shared/import-ledger";
 import { ResolvedBetterAuth, validateBetterAuth } from "../auth/validate";
 import { withoutAuthModels } from "../auth/panel-schema";
@@ -69,7 +74,9 @@ function pushPrismaDb(baseDir: string = process.cwd()): void {
 // Annotate the resolved shape explicitly instead of fighting the inference.
 // storage/api/docker are undefined when skipped (design-driven installation, or `--api`).
 type RestOfPromptAnswers = {
-  storage?: "minio" | "gcs";
+  storage?: StorageProvider;
+  // Only asked for Vercel Blob.
+  blobAccess?: BlobAccess;
   api?: ApiLayer;
   docker?: boolean;
   username: string;
@@ -95,6 +102,20 @@ function buildPrompts({ apiPreset, fromDesign = false }: { apiPreset?: ApiLayer;
           options: [
             { value: "minio", label: "MinIO (local/AWS-Integration)" },
             { value: "gcs", label: "Google Cloud Storage" },
+            { value: "vercel-blob", label: "Vercel Blob" },
+          ],
+        });
+      },
+
+      // Private comes first and is the initial choice: a public store is always opted into.
+      blobAccess: ({ results }) => {
+        if (fromDesign || results.storage !== "vercel-blob") return;
+        return p.select({
+          message: "Who can open files in your Vercel Blob store?",
+          initialValue: "private",
+          options: [
+            { value: "private", label: "Private", hint: "files are served only to signed-in admins" },
+            { value: "public", label: "Public", hint: "anyone with a file's URL can open it" },
           ],
         });
       },
@@ -260,7 +281,12 @@ async function askBasicDesign(apiPreset?: ApiLayer) {
           ? { orm, schemaPath: orDefault(schemaPath, "/prisma") }
           : { orm, provider: prov!, schemaPath: orDefault(schemaPath, "/database") },
     },
-    STORAGE: { enable: true, config: { provider: answers.storage ?? "minio" } },
+    STORAGE: {
+      enable: true,
+      config: answers.storage === "vercel-blob"
+        ? { provider: "vercel-blob", access: answers.blobAccess ?? "private" }
+        : { provider: answers.storage ?? "minio" },
+    },
   };
 
   // The prompts validate the same rules as the design schema, so this only fails on a bug.
@@ -295,7 +321,8 @@ const C = async (opts: InitOptions = {}) => {
   const database = design.DATABASE.config;
   const orm = database.orm;
   const prov = database.orm === "pure-sql" ? database.provider : undefined;
-  const storage = design.STORAGE.config.provider;
+  const storageSettings = design.STORAGE.config;
+  const storage = storageSettings.provider;
   const username = orDefault(answers?.username ?? "", "admin");
   const password = orDefault(answers?.password ?? "", "password");
 
@@ -313,7 +340,7 @@ const C = async (opts: InitOptions = {}) => {
 
   if (!isBetterAuth(design)) {
     const provider = resolveDbProvider(orm, prov, schema);
-    generatePanel({ name, schema, orm, api, storage, provider });
+    generatePanel({ name, schema, orm, api, storage: storageSettings, provider });
     generateConfigFiles(name, provider, storage, docker, username, password, api);
     recordDesign(design, api);
 
@@ -322,6 +349,7 @@ const C = async (opts: InitOptions = {}) => {
       generatePrismaClient()
       pushPrismaDb()
     }
+    syncSchemaMetadata(schema, schema, orm);
     reportTriggerInspection(refreshParsedTriggers(provider));
 
     p.outro(
@@ -333,7 +361,7 @@ const C = async (opts: InitOptions = {}) => {
   // Better Auth: check the design against the schema, then the database, then create the first
   // administrator, and only then generate the panel. Nothing creates or migrates a table.
   const resolved = checkBetterAuthOrExit(design.AUTH.config, schema, database);
-  prepareBetterAuthOrExit({ resolved, orm, api, storage }, resolvedSchemaPath);
+  prepareBetterAuthOrExit({ resolved, orm, api, storage: { provider: storage, docker } }, resolvedSchemaPath);
   const admin = await createFirstAdminOrExit(design.AUTH.config);
 
   // The mapped authentication models stay out of the generic panel. The validation above already
@@ -342,11 +370,12 @@ const C = async (opts: InitOptions = {}) => {
   if (!panel.ok) throw new Error(panel.issues.join("\n"));
 
   try {
-    generatePanel({ name, schema: panel.schema, orm, api, storage, provider: resolved.provider, betterAuth: { resolved, orm } });
+    generatePanel({ name, schema: panel.schema, orm, api, storage: storageSettings, provider: resolved.provider, betterAuth: { resolved, orm } });
     generateConfigFiles(name, resolved.provider, storage, docker, "", "", api, process.cwd(), resolved);
     recordDesign(design, api);
     installNodeModules();
     if (orm === "prisma") generatePrismaClientFor(resolvedSchemaPath);
+    syncSchemaMetadata(panel.schema, schema, orm);
   } catch (error) {
     // The administrator already exists in the database: say so, so a re-run isn't a surprise.
     p.cancel(panelGenerationFailedMessage(error instanceof Error ? error.message : String(error), admin));
@@ -362,7 +391,7 @@ type PanelOptions = {
   schema: PrismaSchema.ParsedSchema;
   orm: "prisma" | "pure-sql";
   api: ApiLayer;
-  storage: "minio" | "gcs";
+  storage: StorageSettings;
   provider: Triggers.Dialect;
   betterAuth?: BetterAuthGeneration;
 };
@@ -379,6 +408,7 @@ function generatePanel({ name, schema, orm, api, storage, provider, betterAuth }
   generateComponents(name, api, process.cwd(), betterAuth && betterAuthLoginField(betterAuth.resolved.config.signIn.identifiers))
   generateFrontEnd(name)
   generateQuery(api)
+  generateSchemaMetadata(schema, orm)
   generateTriggers(name, provider, orm)
 }
 
@@ -394,6 +424,29 @@ function reportTriggerInspection(result: RefreshResult): void {
     ? `the panel keeps the triggers verified at ${result.kept.inspectedAt}`
     : "the panel shows them as unavailable";
   p.log.warn(`Couldn't read the database's triggers, so ${kept}:\n${result.error}`);
+}
+
+// Once the project can reach its database (dependencies installed, Prisma schema pushed), reads the
+// catalog and publishes the verified metadata set. Without catalog access the panel keeps the
+// declarations as unverified and routines unavailable; update-schema verifies them later.
+function syncSchemaMetadata(schema: PrismaSchema.ParsedSchema, fullSchema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-sql"): void {
+  const sync = synchronizeMetadata(
+    { orm, schema, fullSchema },
+    { inspect: (dialect) => inspectCatalog(dialect), previous: readMetadataSet() },
+  );
+  if (!sync.ok) {
+    p.log.warn(sync.message);
+    return;
+  }
+  const published = publishMetadataSet(schema, sync.set);
+  if (!published.ok) p.log.warn(`The schema metadata couldn't be updated: ${published.message}.`);
+  else if (sync.verified) p.log.info("Schema metadata verified against the database catalog.");
+  else {
+    p.log.warn(
+      `${sync.warning}\nModels and Relations show the schema's declarations as unverified, and Functions & Procedures stay unavailable ` +
+        "until `npx acaraje update-schema` reads the catalog.",
+    );
+  }
 }
 
 // Both installation modes record the effective design; acaraje.config.json stays for

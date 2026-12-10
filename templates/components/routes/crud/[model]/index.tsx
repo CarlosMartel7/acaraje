@@ -16,8 +16,11 @@ const AlertCircle = imp("AlertCircle@lucide-react")
 const Loader2 = imp("Loader2@lucide-react")
 const RefreshCw = imp("RefreshCw@lucide-react")
 const Copy = imp("Copy@lucide-react")
+const CopyPlus = imp("CopyPlus@lucide-react")
+const Check = imp("Check@lucide-react")
+const X = imp("X@lucide-react")
 const Download = imp("Download@lucide-react")
-const toast = imp("toast@sonner")
+const notify = imp("notify@@/lib/notify")
 const ColumnDef = imp("t:ColumnDef@@tanstack/react-table")
 const RowSelectionState = imp("t:RowSelectionState@@tanstack/react-table")
 const flexRender = imp("flexRender@@tanstack/react-table")
@@ -31,6 +34,14 @@ const Checkbox = imp("Checkbox@@/components/ui/checkbox")
 const Input = imp("Input@@/components/ui/input")
 const Card = imp("Card@@/components/ui/card")
 const Skeleton = imp("Skeleton@@/components/ui/skeleton")
+const Tooltip = imp("Tooltip@@/components/ui/tooltip")
+const TooltipContent = imp("TooltipContent@@/components/ui/tooltip")
+const TooltipTrigger = imp("TooltipTrigger@@/components/ui/tooltip")
+const directDuplicationIssues = imp("directDuplicationIssues@@/lib/crud/duplication")
+const parseCopies = imp("parseCopies@@/lib/crud/duplication")
+const MIN_COPIES = imp("MIN_COPIES@@/lib/crud/duplication")
+const MAX_COPIES = imp("MAX_COPIES@@/lib/crud/duplication")
+const DuplicateModal = imp("DuplicateModal=./duplicate-modal")
 const Table = imp("Table@@/components/ui/table")
 const TableBody = imp("TableBody@@/components/ui/table")
 const TableCell = imp("TableCell@@/components/ui/table")
@@ -78,6 +89,26 @@ function formatCell(val: any): string {
   return str;
 }
 
+/** Wraps a control in a hover/focus tooltip when there is something to explain. A disabled button
+ *  gets no pointer events, so the trigger is a focusable span around it. */
+function Explained({ reason, children }: { reason: string | null; children: React.ReactNode }) {
+  if (!reason) return <>{children}</>;
+  return (
+    <${Tooltip}>
+      <${TooltipTrigger} asChild>
+        <span tabIndex={0} className="inline-flex">
+          {children}
+        </span>
+      </${TooltipTrigger}>
+      <${TooltipContent} className="whitespace-pre-line">{reason}</${TooltipContent}>
+    </${Tooltip}>
+  );
+}
+
+function copiesLabel(n: number): string {
+  return n === 1 ? "1 copy" : n + " copies";
+}
+
 function serializeForClipboard(val: any): string {
   if (val === null || val === undefined) return "";
   if (val instanceof Date) return val.toISOString();
@@ -111,6 +142,13 @@ export default function CrudListContent() {
     filters,
     sortField,
     sortOrder,
+    duplication,
+    duplicating,
+    setDuplicating,
+    startDuplicate,
+    confirmDuplicate,
+    duplicateLoading,
+    duplicateError,
   } = ${AcarajeCalls_crud}();
 
   const router = ${useRouter}();
@@ -155,6 +193,26 @@ export default function CrudListContent() {
       sp.set("sortOrder", nextSortOrder);
     }
     router.push(\`\${${acarajePath}(\`/crud/\${model}\`)}?\${sp}\`);
+  };
+
+  /** Confirms the duplication in progress; on success the row actions come back and the list
+   *  refreshes with the same filters and sorting (its query is invalidated, not reset). */
+  // One toast per duplication. The Edit before modal shows a failure next to the values being
+  // fixed, so it gets no Error toast there; the inline confirmation has nowhere else to show it.
+  // The server already keeps diagnostics out of these messages (DuplicationError or a generic one).
+  const submitDuplicate = async (copies: number, values?: Record<string, unknown>) => {
+    try {
+      await ${notify}.track(confirmDuplicate(copies, values), {
+        loading: \`Duplicating \${model} record…\`,
+        success: (outcome) => \`Created \${copiesLabel(outcome.copies)} of \${model}\`,
+        error: duplicating?.editing
+          ? null
+          : (err) => ({ title: "Couldn't duplicate the record", description: err instanceof Error && err.message ? err.message : "Try again." }),
+      });
+    } catch {
+      // A changed or deleted source shows up in the refreshed list.
+      fetchData();
+    }
   };
 
   const goPage = (p: number) => buildAndPush({ page: p });
@@ -203,8 +261,8 @@ export default function CrudListContent() {
               const text = serializeForClipboard(row.original[col.key]);
               void navigator.clipboard
                 .writeText(text)
-                .then(() => ${toast}.success("Copied"))
-                .catch(() => ${toast}.error("Could not copy"));
+                .then(() => ${notify}.success("Copied"))
+                .catch(() => ${notify}.error("Could not copy"));
             }}
           >
             <${Copy} className="w-3 h-3" />
@@ -216,8 +274,79 @@ export default function CrudListContent() {
     const actionsColumn: ${ColumnDef}<typeof tableFeatureSet, Crud.RecordRow, any> = {
       id: "actions",
       header: () => <div className="text-right">Actions</div>,
-      cell: ({ row }) => (
+      cell: ({ row }) => {
+        if (duplicating && !duplicating.editing && duplicating.row.id === row.original.id && duplication?.plan) {
+          const copies = ${parseCopies}(duplicating.copies);
+          const blockers = copies.ok
+            ? ${directDuplicationIssues}(duplication.plan, row.original, copies.value).map((issue) => issue.message)
+            : [copies.error];
+          const reason = blockers.length > 0 ? blockers.join("\\n") + (copies.ok ? "\\nUse Edit before to fix this." : "") : null;
+          return (
+            <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+              <span className="text-xs font-sans text-muted-foreground">Duplicate?</span>
+              <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                Copies
+                <${Input}
+                  type="number"
+                  min={${MIN_COPIES}}
+                  max={${MAX_COPIES}}
+                  step={1}
+                  value={duplicating.copies}
+                  onChange={(e) => setDuplicating({ ...duplicating, copies: e.target.value })}
+                  className="h-7 w-16 px-2 text-xs font-mono"
+                />
+              </label>
+              <Explained reason={reason}>
+                <${Button}
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Confirm duplication"
+                  disabled={reason !== null || duplicateLoading}
+                  onClick={() => copies.ok && submitDuplicate(copies.value)}
+                  className="h-7 w-7 text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10"
+                >
+                  {duplicateLoading ? <${Loader2} className="w-3.5 h-3.5 animate-spin" /> : <${Check} className="w-3.5 h-3.5" />}
+                </${Button}>
+              </Explained>
+              <${Button}
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Cancel duplication"
+                disabled={duplicateLoading}
+                onClick={() => setDuplicating(null)}
+                className="h-7 w-7 text-muted-foreground hover:text-foreground"
+              >
+                <${X} className="w-3.5 h-3.5" />
+              </${Button}>
+              <${Button}
+                variant="outline"
+                size="sm"
+                disabled={duplicateLoading}
+                onClick={() => setDuplicating({ ...duplicating, editing: true })}
+                className="h-7 px-2 text-xs"
+              >
+                Edit before
+              </${Button}>
+            </div>
+          );
+        }
+
+        const duplicateBlocked = duplication === null ? "Loading the schema…" : duplication.unavailable;
+        return (
         <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+          <Explained reason={duplicateBlocked}>
+            <${Button}
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Duplicate"
+              title={duplicateBlocked ? undefined : "Duplicate"}
+              disabled={duplicateBlocked !== null || duplicating !== null}
+              onClick={() => startDuplicate(row.original)}
+              className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10"
+            >
+              <${CopyPlus} className="w-3.5 h-3.5" />
+            </${Button}>
+          </Explained>
           <${Link}
             href={${acarajePath}(\`/crud/\${model}/\${row.original.id}\`)}
             className="p-1.5 rounded hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors"
@@ -233,11 +362,12 @@ export default function CrudListContent() {
             <${Trash2} className="w-3.5 h-3.5" />
           </${Button}>
         </div>
-      ),
+        );
+      },
     };
 
     return [selectColumn, ...dataColumns, actionsColumn];
-  }, [columns, model]);
+  }, [columns, model, duplication, duplicating, duplicateLoading]);
 
   const table = ${useTable}({
     features: tableFeatureSet,
@@ -272,6 +402,21 @@ export default function CrudListContent() {
       )}
       {importOpen && importInfo && (
         <${ImportDialog} info={importInfo} onClose={() => setImportOpen(false)} onImported={fetchData} />
+      )}
+
+      {duplicating?.editing && duplication?.plan && (
+        <${DuplicateModal}
+          model={model}
+          fields={duplication.fields}
+          enums={duplication.enums}
+          plan={duplication.plan}
+          source={duplicating.row}
+          copies={duplicating.copies}
+          loading={duplicateLoading}
+          error={duplicateError}
+          onSubmit={(values, copies) => submitDuplicate(copies, values)}
+          onCancel={() => setDuplicating(null)}
+        />
       )}
 
       <div className="flex items-center justify-between gap-4">

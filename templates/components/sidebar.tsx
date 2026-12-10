@@ -6,11 +6,13 @@ const useState = imp("useState@react")
 const LayoutDashboard = imp("LayoutDashboard@lucide-react")
 const Table2 = imp("Table2@lucide-react")
 const GitBranch = imp("GitBranch@lucide-react")
+const Braces = imp("Braces@lucide-react")
 const Wrench = imp("Wrench@lucide-react")
 const Sprout = imp("Sprout@lucide-react")
 const Cloud = imp("Cloud@lucide-react")
 const Upload = imp("Upload@lucide-react")
 const FolderOpen = imp("FolderOpen@lucide-react")
+const ScrollText = imp("ScrollText@lucide-react")
 const ChevronDown = imp("ChevronDown@lucide-react")
 const Shrimp = imp("Shrimp@lucide-react")
 const Zap = imp("Zap@lucide-react")
@@ -162,6 +164,7 @@ export function Sidebar() {
         <div className="space-y-0.5">
           <NavLink href={${acarajePath}("/schemas")} label="Models" icon={${Table2}} count={schemaData?.models?.length} pathname={pathname} />
           <NavLink href={${acarajePath}("/relations")} label="Relations" icon={${GitBranch}} count={relationsData?.relations?.length} pathname={pathname} />
+          <NavLink href={${acarajePath}("/routines")} label="Functions & Procedures" icon={${Braces}} pathname={pathname} />
           <NavLink href={${acarajePath}("/triggers")} label="Triggers" icon={${Zap}} pathname={pathname} />
           <NavLink href={${acarajePath}("/audit-triggers")} label="Audit Triggers" icon={${ShieldCheck}} pathname={pathname} />
         </div>
@@ -179,6 +182,7 @@ export function Sidebar() {
             <SubLink href={driveHref} label="Upload" icon={${Upload}} isActive={pathname === driveHref} />
             <SubLink href={driveViewHref} label="View" icon={${FolderOpen}} isActive={isWithin(pathname, driveViewHref)} />
           </NavGroup>
+          <NavLink href={${acarajePath}("/audit")} label="Audit Logs" icon={${ScrollText}} pathname={pathname} />
         </div>
       </nav>
 

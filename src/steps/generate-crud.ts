@@ -12,6 +12,10 @@ import writePrismaFilters from '../../templates/lib/crud/prisma-filters'
 import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
 import writeFilterSchema from '../../templates/lib/crud/filter-schema'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
+import writeDuplication from '../../templates/lib/crud/duplication'
+import writeDuplicateRecords from '../../templates/lib/crud/duplicate-records'
+import writePrismaDuplication from '../../templates/lib/crud/prisma-duplication'
+import writeKyselyDuplication from '../../templates/lib/crud/kysely-duplication'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
 import writeExportRequest from '../../templates/lib/export/request'
@@ -26,6 +30,7 @@ import writeExportBudget from '../../templates/lib/export/budget'
 import writeExportRead from '../../templates/lib/export/read'
 import writeExportRoute from '../../templates/api/export/[model]/route'
 import writeRecordIds, { recordIdKind } from '../../templates/lib/crud/record-ids'
+import writeKyselyWrites from '../../templates/lib/crud/kysely-writes'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -44,6 +49,11 @@ import writeImportClient from '../../templates/lib/import/client'
 import writeImportPreviewRoute from '../../templates/api/import/[model]/preview/route'
 import writeImportCommitRoute from '../../templates/api/import/[model]/commit/route'
 import writeImportInfoRoute from '../../templates/api/import/[model]/route'
+import writeAuditContract from '../../templates/lib/audit/contract'
+import { writeAuditActor, writeAuditContext } from '../../templates/lib/audit/context'
+import { writeAuditDatabase, writeAuditQueries } from '../../templates/lib/audit/queries'
+import { writeAuditEventRoute, writeAuditListRoute } from '../../templates/api/audit/routes'
+import writeAuditRouter from '../../templates/trpc/routers/audit'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
 import writeCrudRouter from '../../templates/trpc/routers/crud/index'
 import writePrismaCrudHandlers from '../../templates/trpc/routers/crud/prisma'
@@ -89,6 +99,9 @@ export function generateCRUD(
   // Derived from lib/parsed-schema.ts, which generate-seeder writes alongside on init and update.
   fs.writeFileSync(path.join(libCrudDir, "filter-schema.ts"), writeFilterSchema().toString())
   fs.writeFileSync(path.join(libCrudDir, "build-form-schema.ts"), writeBuildFormSchema().toString())
+  // Record duplication policy, shared by the duplicate handlers and the table's duplicate controls.
+  fs.writeFileSync(path.join(libCrudDir, "duplication.ts"), writeDuplication().toString())
+  fs.writeFileSync(path.join(libCrudDir, "duplicate-records.ts"), writeDuplicateRecords().toString())
   // Data export: which columns each model exports, derived from lib/parsed-schema.ts like the
   // filter schema, so `acaraje update schema` keeps them in step with the schema.
   const libExportDir = path.join(libDir, "export")
@@ -112,19 +125,24 @@ export function generateCRUD(
   // lib/model-store.ts wraps that same client for the Stats and Seeder code (written by
   // generate-rest-of-api and generate-seeder), which imports only "@/lib/model-store" and so
   // never needs to know which client the project uses.
+  // Converts ids to each model's id type: used by the Prisma REST routes, and by duplication
+  // (lib/crud/duplicate-records.ts), which both ORMs share.
+  fs.writeFileSync(path.join(libCrudDir, "record-ids.ts"), writeRecordIds().toString())
   if (orm === "prisma") {
     generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
+    fs.writeFileSync(path.join(libCrudDir, "prisma-duplication.ts"), writePrismaDuplication().toString())
     fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
-    // The REST routes convert ids to each model's id type through it.
-    fs.writeFileSync(path.join(libCrudDir, "record-ids.ts"), writeRecordIds().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
     // sql-parser.ts only ever sets datasource.provider to one of postgresql/mysql/sqlite
     // (it comes straight from the validated "prov" prompt), so this cast is safe.
     const dbProvider = schema.datasource!.provider as "postgresql" | "mysql" | "sqlite"
     generateDatabaseClient("pure-sql", dbProvider, baseDir)
+    // Creating and updating a record, answered with the record as stored on this database.
+    fs.writeFileSync(path.join(libCrudDir, "kysely-writes.ts"), writeKyselyWrites(dbProvider).toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
+    fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
@@ -139,6 +157,7 @@ export function generateCRUD(
   )
 
   generateImport(schema, orm, baseDir)
+  generateAudit(schema, orm, api, baseDir)
 
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)
@@ -199,6 +218,32 @@ function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir:
   fs.writeFileSync(path.join(routesDir, "commit", "route.ts"), writeImportCommitRoute().toString())
 }
 
+// Audit Logs' server code, under lib/audit/: the event contract the panel reads and writes, the
+// audit context its writes carry to the triggers (for the project's client and database), the
+// actor of the current request, and the viewer's read-only queries. They are served by
+// app/api/audit/** (REST) or server/trpc/routers/audit.ts (tRPC).
+function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-sql", api: ApiLayer, baseDir: string) {
+  const auditDir = path.join(baseDir, "lib", "audit")
+  fs.mkdirSync(auditDir, { recursive: true })
+  const dialect = (schema.datasource?.provider ?? "postgresql") as "postgresql" | "mysql" | "sqlite"
+  fs.writeFileSync(path.join(auditDir, "contract.ts"), writeAuditContract().toString())
+  fs.writeFileSync(path.join(auditDir, "context.ts"), writeAuditContext(orm, dialect).toString())
+  fs.writeFileSync(path.join(auditDir, "actor.ts"), writeAuditActor().toString())
+  fs.writeFileSync(path.join(auditDir, "queries.ts"), writeAuditQueries(dialect).toString())
+  fs.writeFileSync(path.join(auditDir, "database.ts"), writeAuditDatabase(orm).toString())
+
+  if (api === "trpc") {
+    const routersDir = path.join(baseDir, "server", "trpc", "routers")
+    fs.mkdirSync(routersDir, { recursive: true })
+    fs.writeFileSync(path.join(routersDir, "audit.ts"), writeAuditRouter().toString())
+    return
+  }
+  const routeDir = path.join(baseDir, "app", "api", "audit")
+  fs.mkdirSync(path.join(routeDir, "[id]"), { recursive: true })
+  fs.writeFileSync(path.join(routeDir, "route.ts"), writeAuditListRoute().toString())
+  fs.writeFileSync(path.join(routeDir, "[id]", "route.ts"), writeAuditEventRoute().toString())
+}
+
 // One crud router (server/trpc/routers/crud/index.ts) dispatching on input.model to per-model
 // handler files under ./models/ — the tRPC counterpart of app/api/crud/<Model>/**. Stale model
 // files are cleared first so `acaraje update schema` drops handlers for removed models.
@@ -257,6 +302,8 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
     ${P_id.writeUpdateFoo(prisma, idKind, currModel.name)}
 
     ${P_id.writeDeleteFoo(prisma, idKind)}
+
+    ${P_id.writeDuplicateFoo(currModel.name, modelVar)}
   `
 
   const optionsCode = code`
@@ -293,6 +340,8 @@ function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
     ${S_id.writeUpdateFoo(db, table)}
 
     ${S_id.writeDeleteFoo(db, table)}
+
+    ${S_id.writeDuplicateFoo(db, table, sqlDialect(schema))}
   `
 
   const optionsCode = code`

@@ -12,6 +12,8 @@ import writeDashboardPage from '../../templates/app/project_name/dashboard/page'
 import writeDashboardLoading from '../../templates/app/project_name/dashboard/loading'
 import writeRelationsPage from '../../templates/app/project_name/relations/page'
 import writeRelationsLoading from '../../templates/app/project_name/relations/loading'
+import writeRoutinesPage from '../../templates/app/project_name/routines/page'
+import writeRoutinesLoading from '../../templates/app/project_name/routines/loading'
 import writeSchemasPage from '../../templates/app/project_name/schemas/page'
 import writeSchemasLoading from '../../templates/app/project_name/schemas/loading'
 import writeTriggersPage from '../../templates/app/project_name/triggers/page'
@@ -22,6 +24,8 @@ import writeDriveUploadPage from '../../templates/app/project_name/drive/page'
 import writeDriveUploadLoading from '../../templates/app/project_name/drive/loading'
 import writeDriveViewPage from '../../templates/app/project_name/drive/view/page'
 import writeDriveViewLoading from '../../templates/app/project_name/drive/view/loading'
+import writeAuditPage from '../../templates/app/project_name/audit/page'
+import writeAuditLoading from '../../templates/app/project_name/audit/loading'
 import writeCrudOverviewPage from '../../templates/app/project_name/crud/page'
 import writeCrudOverviewLoading from '../../templates/app/project_name/crud/loading'
 import writeCrudListPage from '../../templates/app/project_name/crud/[model]/page'
@@ -52,6 +56,9 @@ const PROJECT_FILES: Record<string, () => { toString(): string }> = {
   'relations/page.tsx': writeRelationsPage,
   'relations/loading.tsx': writeRelationsLoading,
 
+  'routines/page.tsx': writeRoutinesPage,
+  'routines/loading.tsx': writeRoutinesLoading,
+
   'schemas/page.tsx': writeSchemasPage,
   'schemas/loading.tsx': writeSchemasLoading,
 
@@ -65,6 +72,9 @@ const PROJECT_FILES: Record<string, () => { toString(): string }> = {
   'drive/loading.tsx': writeDriveUploadLoading,
   'drive/view/page.tsx': writeDriveViewPage,
   'drive/view/loading.tsx': writeDriveViewLoading,
+
+  'audit/page.tsx': writeAuditPage,
+  'audit/loading.tsx': writeAuditLoading,
 
   'crud/page.tsx': writeCrudOverviewPage,
   'crud/loading.tsx': writeCrudOverviewLoading,

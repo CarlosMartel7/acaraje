@@ -11,32 +11,49 @@ const TabsTrigger = imp("TabsTrigger@@/components/ui/tabs")
 const RelationModelCard = imp("RelationModelCard@./relation-model-card")
 const RELATION_LABELS = imp("RELATION_LABELS@./relations-constants")
 const RELATION_TYPES = imp("RELATION_TYPES@./relations-constants")
+const KEY_FILTERS = imp("KEY_FILTERS@./relations-constants")
+const Card = imp("Card@@/components/ui/card")
+const Select = imp("Select@@/components/ui/select")
+const SelectContent = imp("SelectContent@@/components/ui/select")
+const SelectItem = imp("SelectItem@@/components/ui/select")
+const SelectTrigger = imp("SelectTrigger@@/components/ui/select")
+const SelectValue = imp("SelectValue@@/components/ui/select")
+const ProvenanceBadge = imp("ProvenanceBadge@@/components/routes/schemas/metadata")
+const VerificationNote = imp("VerificationNote@@/components/routes/schemas/metadata")
 const RelationsHeader = imp("RelationsHeader@@/components/routes/skeletons")
 const RelationsBodySkeleton = imp("RelationsBodySkeleton@@/components/routes/skeletons")
 const AcarajeCalls_relations = imp("AcarajeCalls_relations=./[[api-calls]]")
 
 export const writeRelationsContent = () => code`
 type RelationFilter = "all" | Relations.Relation["type"];
+type KeyFilter = (typeof ${KEY_FILTERS})[number]["value"];
 
-function groupByModel(rels: Relations.Relation[]) {
-  return rels.reduce<Record<string, Relations.Relation[]>>((acc, r) => {
+function groupByModel(rels: Relations.RelationMetadata[]) {
+  return rels.reduce<Record<string, Relations.RelationMetadata[]>>((acc, r) => {
     (acc[r.from] ??= []).push(r);
     return acc;
   }, {});
 }
 
 export function RelationsContent() {
-  const { allRelations, loading } = ${AcarajeCalls_relations}();
+  const { allRelations, databaseOnly, verification, loading } = ${AcarajeCalls_relations}();
   const [filter, setFilter] = ${useState}<RelationFilter>("all");
+  const [keyFilter, setKeyFilter] = ${useState}<KeyFilter>("all");
   const [search, setSearch] = ${useState}("");
   const [hoveredModel, setHoveredModel] = ${useState}<string | null>(null);
 
   const getFiltered = (f: RelationFilter) =>
     allRelations.filter((r) => {
       if (f !== "all" && r.type !== f) return false;
+      if (keyFilter !== "all" && r.foreignKey?.status !== keyFilter) return false;
       if (search) {
         const q = search.toLowerCase();
-        return r.from.toLowerCase().includes(q) || r.to.toLowerCase().includes(q) || r.fromField.toLowerCase().includes(q);
+        return (
+          r.from.toLowerCase().includes(q) ||
+          r.to.toLowerCase().includes(q) ||
+          r.fromField.toLowerCase().includes(q) ||
+          r.columnPairs.some((pair) => pair.from.toLowerCase().includes(q) || pair.to.toLowerCase().includes(q))
+        );
       }
       return true;
     });
@@ -68,11 +85,23 @@ export function RelationsContent() {
               <${Input}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter relations…"
+                placeholder="Filter models, fields and columns…"
                 aria-label="Filter relations"
                 className="h-[38px] pl-9 text-xs"
               />
             </div>
+            <${Select} value={keyFilter} onValueChange={(v) => setKeyFilter(v as KeyFilter)}>
+              <${SelectTrigger} className="h-[38px] w-[210px] text-xs" aria-label="Foreign key">
+                <${SelectValue} />
+              </${SelectTrigger}>
+              <${SelectContent}>
+                {${KEY_FILTERS}.map((option) => (
+                  <${SelectItem} key={option.value} value={option.value}>
+                    {option.label}
+                  </${SelectItem}>
+                ))}
+              </${SelectContent}>
+            </${Select}>
             <${TabsList} aria-label="Relation type">
               <${TabsTrigger} value="all">All {allRelations.length}</${TabsTrigger}>
               {${RELATION_TYPES}.map((type) => (
@@ -83,6 +112,7 @@ export function RelationsContent() {
               ))}
             </${TabsList}>
           </div>
+          {verification && <${VerificationNote} verification={verification} className="mt-2.5" />}
 
           {(["all", ...${RELATION_TYPES}] as const).map((tabValue) => {
             const grouped = groupByModel(getFiltered(tabValue));
@@ -110,6 +140,31 @@ export function RelationsContent() {
             );
           })}
         </${Tabs}>
+      )}
+
+      {!loading && databaseOnly.length > 0 && (
+        <${Card} className="p-[18px]">
+          <h2 className="text-sm font-semibold">Foreign keys only the database has</h2>
+          <p className="mb-2.5 mt-1 text-[11px] text-muted-foreground">The schema declares no relation for these, so the panel doesn't follow them.</p>
+          <ul>
+            {databaseOnly.map(({ table, model, foreignKey }, i) => {
+              const key = foreignKey.verified!;
+              return (
+                <li key={i} className="flex items-start gap-2.5 border-t border-border/80 py-2.5 font-mono text-xs">
+                  <span className="min-w-0 flex-1 break-words">
+                    <span className="font-semibold">{model ?? table}</span>
+                    <span className="text-muted-foreground">
+                      {" (" + key.columns.join(", ") + ") → " + key.references.table + (key.references.columns ? "(" + key.references.columns.join(", ") + ")" : "")}
+                      {key.onDelete ? " ON DELETE " + key.onDelete : ""}
+                      {key.onUpdate ? " ON UPDATE " + key.onUpdate : ""}
+                    </span>
+                  </span>
+                  <${ProvenanceBadge} status={foreignKey.status} />
+                </li>
+              );
+            })}
+          </ul>
+        </${Card}>
       )}
     </div>
   );

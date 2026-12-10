@@ -54,9 +54,11 @@ function generatePanel(dir: string, api: ApiLayer): void {
 
   step("generate-folders").createFolderStructure("Acaraje", schema, api, dir);
   step("generate-crud").generateCRUD(schema, "pure-sql", api, dir);
-  step("generate-storage").generateStorage("minio", api, dir);
+  step("generate-storage").generateStorage({ provider: "minio" }, api, dir);
   step("generate-seeder").generateSeeder(schema, api, dir);
   step("generate-rest-of-api").generateRestOfApi(api, dir);
+  // The catalog script and the lib/parsed-routines.ts the panel compiles against until the first catalog read.
+  step("generate-metadata").generateSchemaMetadata(schema, "pure-sql", dir);
   step("generate-auth").generateAuth(dir);
   step("generate-components").generateComponents("Acaraje", api, dir);
   step("generate-front-end").generateFrontEnd("Acaraje", dir);

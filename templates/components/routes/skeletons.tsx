@@ -104,8 +104,8 @@ export function DashboardSkeleton() {
   );
 }
 
-export function SchemasHeader() {
-  return <PageHeader title="Schema Explorer" description="Browse models, enums and their fields" />;
+export function SchemasHeader({ actions }: { actions?: React.ReactNode }) {
+  return <PageHeader title="Schema Explorer" description="Browse models, enums and their fields" actions={actions} />;
 }
 
 /** Skeleton for the tabs, filter and model list inside the left-hand card. */
@@ -154,8 +154,26 @@ export function SchemasSkeleton() {
   );
 }
 
+export function RoutinesHeader() {
+  return <PageHeader title="Functions & Procedures" description="Routines installed in the database, as the last catalog read found them" />;
+}
+
+export function RoutinesSkeleton() {
+  return (
+    <div className="space-y-5 p-6">
+      <RoutinesHeader />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(260px,340px)_1fr]">
+        <${Card} className="p-4">
+          <SchemasSidebarBodySkeleton />
+        </${Card}>
+        <SchemasViewerSkeleton />
+      </div>
+    </div>
+  );
+}
+
 export function RelationsHeader({ summary }: { summary?: string }) {
-  return <PageHeader title="Relations" description={summary ?? "Model relationships inferred from your Prisma schema"} />;
+  return <PageHeader title="Relations" description={summary ?? "Model relationships and the foreign keys behind them"} />;
 }
 
 export function RelationsBodySkeleton() {

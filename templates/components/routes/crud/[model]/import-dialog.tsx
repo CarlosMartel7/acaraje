@@ -10,7 +10,7 @@ const Copy = imp("Copy@lucide-react");
 const FileUp = imp("FileUp@lucide-react");
 const Loader2 = imp("Loader2@lucide-react");
 const X = imp("X@lucide-react");
-const toast = imp("toast@sonner");
+const notify = imp("notify@@/lib/notify");
 const Button = imp("Button@@/components/ui/button");
 const Card = imp("Card@@/components/ui/card");
 const Select = imp("Select@@/components/ui/select");
@@ -96,7 +96,7 @@ function SetupInstructions({ setup }: { setup: string }) {
       <${Button}
         variant="outline"
         size="sm"
-        onClick={() => navigator.clipboard.writeText(setup).then(() => ${toast}.success("Copied the model"))}
+        onClick={() => navigator.clipboard.writeText(setup).then(() => ${notify}.success("Copied the model"))}
       >
         <${Copy} className="w-3.5 h-3.5" />
         Copy model

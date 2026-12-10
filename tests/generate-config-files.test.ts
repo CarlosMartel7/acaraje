@@ -204,6 +204,9 @@ describe("docker-compose.yml is built from parts based on the chosen database an
     ["mysql", "gcs"],
     ["sqlite", "minio"],
     ["sqlite", "gcs"],
+    ["postgresql", "vercel-blob"],
+    ["mysql", "vercel-blob"],
+    ["sqlite", "vercel-blob"],
   ];
 
   for (const [dbProvider, storage] of combos) {
@@ -220,12 +223,14 @@ describe("docker-compose.yml is built from parts based on the chosen database an
         // Only the chosen storage backend's service is included, never both.
         expect(compose.includes("  minio:")).toBe(storage === "minio");
         expect(compose.includes("fake-gcs-server:")).toBe(storage === "gcs");
+        expect(compose.includes("  vercel-blob:")).toBe(storage === "vercel-blob");
 
         // The volumes block only lists volumes for services actually present.
         expect(compose.includes("postgres_data:")).toBe(dbProvider === "postgresql");
         expect(compose.includes("mysql_data:")).toBe(dbProvider === "mysql");
         expect(compose.includes("minio_data:")).toBe(storage === "minio");
         expect(compose.includes("gcs_data:")).toBe(storage === "gcs");
+        expect(compose.includes("vercel_blob_data:")).toBe(storage === "vercel-blob");
 
         expect(compose).not.toContain("mongo");
       } finally {
@@ -240,4 +245,56 @@ test("is idempotent — running twice doesn't throw and produces the same output
   expect(() => generateConfigFiles("Acaraje", "postgresql", "minio", true, "customadmin", "s3cr3t", "rest", dockerOutDir)).not.toThrow();
   const after = fs.readFileSync(filePath(dockerOutDir, "proxy.ts"), "utf-8");
   expect(after).toBe(before);
+});
+
+describe("Vercel Blob", () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-generate-config-files-blob-"));
+  generateConfigFiles("Acaraje", "postgresql", "vercel-blob", false, "admin", "password", "rest", outDir);
+  afterAll(() => fs.rmSync(outDir, { recursive: true, force: true }));
+
+  test("without Docker, the .env asks for the hosted store's token, server-side only, with no MinIO or GCS settings", () => {
+    const env = fs.readFileSync(filePath(outDir, ".env"), "utf-8");
+    expect(env).toMatch(/^BLOB_READ_WRITE_TOKEN=$/m);
+    expect(env).not.toContain("VERCEL_BLOB_API_URL");
+    expect(env).not.toMatch(/^NEXT_PUBLIC_/m);
+    expect(env).not.toContain("MINIO_");
+    expect(env).not.toContain("GCS_");
+  });
+
+  test("package.json depends on the Vercel Blob SDK", () => {
+    expect(JSON.parse(fs.readFileSync(filePath(outDir, "package.json"), "utf-8")).dependencies["@vercel/blob"]).toBeDefined();
+  });
+
+  test(".env.example documents the token", () => {
+    expect(fs.readFileSync(filePath(outDir, ".env.example"), "utf-8")).toContain("BLOB_READ_WRITE_TOKEN");
+  });
+});
+
+describe("Vercel Blob with Docker", () => {
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-generate-config-files-blob-docker-"));
+  generateConfigFiles("Acaraje", "sqlite", "vercel-blob", true, "admin", "password", "rest", outDir);
+  afterAll(() => fs.rmSync(outDir, { recursive: true, force: true }));
+  const compose = fs.readFileSync(filePath(outDir, "docker-compose.yml"), "utf-8");
+  const env = fs.readFileSync(filePath(outDir, ".env"), "utf-8");
+
+  test("runs the emulator image pinned by version and digest", () => {
+    expect(compose).toMatch(/image: ghcr\.io\/payloadcms\/vercel-blob-emulator:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}\n/);
+  });
+
+  test("keeps the emulator on the loopback interface and its files in a named volume", () => {
+    expect(compose).toContain('- "127.0.0.1:3100:3000"');
+    expect(compose).toContain("EMULATOR_BASE_URL: http://localhost:3100");
+    expect(compose).toContain("- vercel_blob_data:/data");
+    expect(compose).toMatch(/^volumes:\n  vercel_blob_data:\n$/m);
+  });
+
+  test("points the panel at the emulator with a placeholder token, server-side only", () => {
+    expect(env).toMatch(/^BLOB_READ_WRITE_TOKEN=vercel_blob_rw_emulator_local$/m);
+    expect(env).toMatch(/^VERCEL_BLOB_API_URL=http:\/\/localhost:3100\/api\/blob$/m);
+    expect(env).not.toMatch(/^NEXT_PUBLIC_/m);
+  });
+
+  test("says how to switch to a hosted store", () => {
+    expect(env).toContain("delete the\n# VERCEL_BLOB_API_URL line, set your store's read-write token here, and restart the panel.");
+  });
 });
