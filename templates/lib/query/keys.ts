@@ -9,6 +9,10 @@ export const queryKeys = {
     list: ["routines", "list"] as const,
     detail: (id: string) => ["routines", "detail", id] as const,
   },
+  views: {
+    list: ["views", "list"] as const,
+    rows: (id: string, params: Record<string, unknown>) => ["views", "rows", id, params] as const,
+  },
   stats: ["stats"] as const,
   crud: {
     list: (model: string, params: Record<string, unknown>) => ["crud", model, "list", params] as const,

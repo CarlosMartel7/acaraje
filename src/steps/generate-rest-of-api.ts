@@ -12,6 +12,12 @@ import writeRoutinesLib from '../../templates/lib/routines'
 import writeRoutinesRoute from '../../templates/api/routines/route'
 import writeRoutineDetailRoute from '../../templates/api/routines/[id]/route'
 import writeRoutinesRouter from '../../templates/trpc/routers/routines'
+import writeViewCatalog from '../../templates/lib/views/catalog'
+import writeViewFilters from '../../templates/lib/views/filters'
+import writeViewRead from '../../templates/lib/views/read'
+import writeViewsRoute from '../../templates/api/views/route'
+import writeViewRowsRoute from '../../templates/api/views/rows/route'
+import writeViewsRouter from '../../templates/trpc/routers/views'
 
 export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
   // Shared by the Relations route of both API layers.
@@ -19,6 +25,13 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
   fs.writeFileSync(path.join(baseDir, "lib", "schema-metadata.ts"), writeSchemaMetadataLib().toString())
   // The only importer of lib/parsed-routines.ts, for the Functions & Procedures endpoints of both layers.
   fs.writeFileSync(path.join(baseDir, "lib", "routines.ts"), writeRoutinesLib().toString())
+  // Database Views: lib/views/catalog.ts is the only importer of lib/parsed-views.ts; read.ts reads a
+  // page of rows through lib/views/database.ts (written by generate-crud, which knows the client).
+  const viewsDir = path.join(baseDir, "lib", "views")
+  fs.mkdirSync(viewsDir, { recursive: true })
+  fs.writeFileSync(path.join(viewsDir, "catalog.ts"), writeViewCatalog().toString())
+  fs.writeFileSync(path.join(viewsDir, "filters.ts"), writeViewFilters().toString())
+  fs.writeFileSync(path.join(viewsDir, "read.ts"), writeViewRead().toString())
 
   if (api === "trpc") {
     const routersDir = path.join(baseDir, "server", "trpc", "routers")
@@ -28,6 +41,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
       "schemas.ts": writeSchemasRouter,
       "relations.ts": writeRelationsRouter,
       "routines.ts": writeRoutinesRouter,
+      "views.ts": writeViewsRouter,
       "stats.ts": writeStatsRouter,
     }
     for (const [fileName, write] of Object.entries(routerFiles)) {
@@ -42,6 +56,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
     schemas: writeSchemasRoute,
     relations: writeRelationsRoute,
     routines: writeRoutinesRoute,
+    views: writeViewsRoute,
     stats: writeStatsRoute,
   }
 
@@ -53,4 +68,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
   const routineDir = path.join(apiDir, "routines", "[id]")
   fs.mkdirSync(routineDir, { recursive: true })
   fs.writeFileSync(path.join(routineDir, "route.ts"), writeRoutineDetailRoute().toString())
+  const viewRowsDir = path.join(apiDir, "views", "rows")
+  fs.mkdirSync(viewRowsDir, { recursive: true })
+  fs.writeFileSync(path.join(viewRowsDir, "route.ts"), writeViewRowsRoute().toString())
 }

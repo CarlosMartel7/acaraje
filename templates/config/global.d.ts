@@ -672,6 +672,88 @@ declare namespace Routines {
   }
 }
 
+/** Database Views: read-only pages over the views the last catalog read verified (lib/parsed-views.ts). */
+declare namespace Views {
+  /** How a column is filtered and sorted (lib/crud/resolve-filters.ts's FieldKind); null when it can't be. */
+  type ColumnKind = "string" | "number" | "boolean" | "datetime" | "enum";
+
+  interface Column {
+    name: string;
+    /** The type the catalog reported. */
+    type: string | null;
+    kind: ColumnKind | null;
+  }
+
+  /** What a page is sent about a view: never its definition or dependencies. */
+  interface Summary {
+    id: string;
+    schema: string | null;
+    name: string;
+    columns: Column[];
+  }
+
+  type ListData =
+    | {
+        status: "verified";
+        verifiedAt: string;
+        dialect: SchemaMetadata.Dialect;
+        /** null when the views couldn't be read (see unavailable). */
+        views: Summary[] | null;
+        unavailable: SchemaMetadata.Unavailable[];
+      }
+    | { status: "unavailable"; reason: string };
+
+  /** The order a page's rows were read in (views have no key: see lib/views/filters.ts). */
+  interface Ordering {
+    /** Every column the rows are ordered by, the requested sort first. */
+    columns: string[];
+    /** Whether every column could be sorted, so only rows equal in every column share a position. */
+    complete: boolean;
+  }
+
+  interface RowsRequest {
+    page?: number | string;
+    pageSize?: number | string;
+    search?: string;
+    /** A filter tree (Crud.FilterGroup) or a flat array of conditions. */
+    filters?: unknown;
+    sortField?: string;
+    sortOrder?: string;
+  }
+
+  /** What the page asks for; the hooks turn it into a RowsRequest. */
+  interface RowsParams {
+    page: number;
+    pageSize: number;
+    search: string;
+    filters: Crud.FilterGroup | null;
+    sortField: string;
+    sortOrder: Crud.SortOrder;
+  }
+
+  interface RowsData {
+    view: Summary;
+    /** Rows by column name; a view row has no id. */
+    records: Record<string, unknown>[];
+    total: number;
+    page: number;
+    pageSize: number;
+    pageCount: number;
+    ordering: Ordering;
+    verifiedAt: string;
+  }
+
+  /**
+   * Why a read failed. drift: the database no longer has the view or its verified columns, so the
+   * panel must synchronize; connection: the database didn't answer; query: anything else.
+   */
+  interface Failure {
+    kind: "drift" | "connection" | "query";
+    message: string;
+    synchronize: boolean;
+  }
+}
+
 /** Boards — manually-configured dashboard pages and chart widgets */
 declare namespace Boards {
   type ChartType = "pie" | "bar" | "line" | "stat" | "table";

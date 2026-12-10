@@ -14,7 +14,9 @@
  * definition, and the panel's detail endpoint serves the definition it may show and explains the
  * one it may not. Views follow the same rule: only ordinary views in the search path that the role
  * owns or may SELECT from are listed, each with its output columns and the relations it reads, and
- * a definition only for a view the role owns.
+ * a definition only for a view the role owns. A view's page reads its rows through that role, from
+ * a pure-SQL panel (Kysely over pg) and a Prisma one ($queryRawUnsafe over pg), and a panel started
+ * with next dev explains a dropped view or changed columns from the catalog.
  */
 import { execFileSync } from "child_process";
 import fs from "fs";
@@ -27,6 +29,10 @@ import { generateRestOfApi } from "../../src/steps/generate-rest-of-api";
 import { sqlParser } from "../../src/steps/sql-parser";
 import writeParsedRoutines from "../../templates/lib/parsed-routines";
 import writeParsedViews from "../../templates/lib/parsed-views";
+import { Kysely, PostgresDialect } from "kysely";
+import { Pool } from "pg";
+
+import { cleanupProjects, generatedProject } from "../helpers/generated-project";
 import { loadGeneratedModule } from "../helpers/generated-module";
 
 const ENABLED = process.env.npm_lifecycle_event === "test:postgres" || process.env.ACARAJE_POSTGRES_E2E === "1";
@@ -97,6 +103,7 @@ function binDir(): string {
   });
 
   afterAll(() => {
+    cleanupProjects();
     if (started) execFileSync(path.join(bin, "pg_ctl"), ["-D", data, "-m", "immediate", "-w", "stop"], { stdio: "pipe" });
     fs.rmSync(root, { recursive: true, force: true });
   });
@@ -190,5 +197,90 @@ function binDir(): string {
       definitionUnavailable: { section: "routine-definitions", kind: "inaccessible" },
     });
     expect(set.schemaMetadata.tables[0]).toMatchObject({ name: "orders", status: "match" });
+  });
+  test("reads a view's rows through the panel's role, in pure-SQL and Prisma panels, and explains a failed read", async () => {
+    psql(
+      "postgres",
+      `INSERT INTO public.orders VALUES (1, 30), (2, 10), (3, 20), (4, 10);
+       CREATE VIEW public."Order Labels" AS SELECT id, 'Order #' || id AS "Label", total FROM public.orders;
+       ALTER VIEW public."Order Labels" OWNER TO panel;`,
+    );
+    const pool = new Pool({ host: socket, port: Number(PORT), user: "panel", database: "postgres", max: 2 });
+    const env = process.env as Record<string, string | undefined>;
+    const previousEnv = env.NODE_ENV;
+    try {
+      const normalized = normalizeCatalog("postgresql", readCatalog());
+      if (!normalized.ok) throw new Error(normalized.error);
+      const tables = "CREATE TABLE orders (id integer PRIMARY KEY, total integer NOT NULL);";
+      const schemaDir = fs.mkdtempSync(path.join(root, "views-schema-"));
+      fs.writeFileSync(path.join(schemaDir, "schema.sql"), tables);
+      const schema = sqlParser(path.join(schemaDir, "schema.sql"), "PostgreSql");
+      const set = verifiedSet({ orm: "pure-sql", schema, fullSchema: schema }, normalized.catalog);
+      const id = "public/Order%20Labels";
+      expect(set.views).toMatchObject({ status: "verified", views: expect.arrayContaining([expect.objectContaining({ id, name: "Order Labels" })]) });
+
+      const prismaSchema = `datasource db {\n  provider = "postgresql"\n  url = env("DATABASE_URL")\n}\n\nmodel orders {\n  id    Int @id\n  total Int\n}\n`;
+      const panels = {
+        "pure-sql": generatedProject({ orm: "pure-sql", provider: "postgresql", schema: tables }),
+        prisma: generatedProject({ orm: "prisma", schema: prismaSchema }),
+      };
+      const db = new Kysely<any>({ dialect: new PostgresDialect({ pool }) });
+      const queries: string[] = [];
+      const prisma = {
+        $queryRawUnsafe: async (query: string, ...params: unknown[]) => {
+          queries.push(query);
+          return (await pool.query(query, params)).rows;
+        },
+      };
+      const reads: Record<string, (request: Views.RowsRequest) => Promise<any>> = {};
+      for (const [orm, dir] of Object.entries(panels)) {
+        generateRestOfApi("rest", dir);
+        fs.writeFileSync(path.join(dir, "lib", "parsed-views.ts"), writeParsedViews(set.views).toString());
+        const lib = loadGeneratedModule(dir, "lib/views/read.ts", { "@/lib/db": { db }, "@/lib/prisma": { prisma } });
+        reads[orm] = (request) => lib.readViewRows(id, request);
+      }
+
+      for (const orm of ["pure-sql", "prisma"]) {
+        const read = reads[orm];
+        const page = await read({ pageSize: 2, page: 2, sortField: "total", sortOrder: "asc" });
+        expect({ orm, page: page.data }).toMatchObject({
+          orm,
+          page: { total: 4, pageCount: 2, ordering: { columns: ["total", "id", "Label"], complete: true } },
+        });
+        // total 10, 10, 20, 30 with ties broken by id: page 2 holds ids 3 and 1.
+        expect(page.data.records).toEqual([
+          { id: 3, Label: "Order #3", total: 20 },
+          { id: 1, Label: "Order #1", total: 30 },
+        ]);
+        // PostgreSQL text search ignores case (ILIKE).
+        expect((await read({ search: "order #4" })).data.records).toEqual([{ id: 4, Label: "Order #4", total: 10 }]);
+        const filters = { type: "group", combinator: "and", children: [{ field: "total", operator: "lte", value: "10" }] };
+        expect((await read({ filters })).data.records.map((record: { id: number }) => record.id)).toEqual([2, 4]);
+      }
+      for (const query of queries) expect(query.trimStart()).toMatch(/^select\b/i);
+
+      env.NODE_ENV = "development";
+      psql("postgres", `CREATE OR REPLACE VIEW public."Order Labels" AS SELECT id, 'Order #' || id AS "Label", total, total * 2 AS doubled FROM public.orders;`);
+      for (const orm of ["pure-sql", "prisma"]) {
+        // A column added at the end is still read; the page shows the verified columns only.
+        expect(Object.keys((await reads[orm]({})).data.records[0])).toEqual(["id", "Label", "total"]);
+      }
+      psql("postgres", `DROP VIEW public."Order Labels"; CREATE VIEW public."Order Labels" AS SELECT id, total FROM public.orders; ALTER VIEW public."Order Labels" OWNER TO panel;`);
+      for (const orm of ["pure-sql", "prisma"]) {
+        expect((await reads[orm]({})).failure).toEqual({
+          kind: "drift",
+          message: "The columns of public.Order Labels changed since the panel last synchronized (now: id, total). Run `npx acaraje update-schema` to synchronize the panel's views.",
+          synchronize: true,
+        });
+      }
+      psql("postgres", `DROP VIEW public."Order Labels";`);
+      for (const orm of ["pure-sql", "prisma"]) {
+        expect((await reads[orm]({})).failure).toMatchObject({ kind: "drift", message: expect.stringContaining("is no longer in the database") });
+      }
+    } finally {
+      env.NODE_ENV = previousEnv;
+      await pool.end();
+      psql("postgres", `DROP VIEW IF EXISTS public."Order Labels"; DELETE FROM public.orders;`);
+    }
   });
 });

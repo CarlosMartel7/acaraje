@@ -295,13 +295,14 @@ describe("filter engine wiring (REST)", () => {
   const condition = (field: string, operator: string, value: string) => ({ field, operator, value });
   const relation = (name: string, mode: string, where?: unknown) => ({ type: "relation", relation: name, mode, ...(where ? { where } : {}) });
 
-  test("writes the shared rules and filter schema, plus only the adapter for the project's ORM", () => {
+  test("writes the shared rules and filter schema, the Kysely adapter, and the Prisma one only for Prisma", () => {
     for (const dir of [outDir, sqlOutDirPostgres]) {
       expect(fs.existsSync(libCrud(dir, "resolve-filters.ts"))).toBe(true);
       expect(fs.existsSync(libCrud(dir, "filter-schema.ts"))).toBe(true);
     }
     expect(fs.existsSync(libCrud(outDir, "prisma-filters.ts"))).toBe(true);
-    expect(fs.existsSync(libCrud(outDir, "kysely-filters.ts"))).toBe(false);
+    // Database Views pages build their queries with Kysely in every panel.
+    expect(fs.existsSync(libCrud(outDir, "kysely-filters.ts"))).toBe(true);
     expect(fs.existsSync(libCrud(sqlOutDirPostgres, "kysely-filters.ts"))).toBe(true);
     expect(fs.existsSync(libCrud(sqlOutDirPostgres, "prisma-filters.ts"))).toBe(false);
   });
