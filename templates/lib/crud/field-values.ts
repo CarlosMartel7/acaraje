@@ -89,6 +89,33 @@ export function acceptsMimeType(accepted: string[] | null, mimeType: string): bo
   return accepted.some((entry) => (entry.endsWith("/*") ? type.startsWith(entry.slice(0, -1)) : type === entry));
 }
 
+/** The field issues a refused record save carried: REST's ApiError.fieldIssues, or a tRPC error's
+ *  data.fieldIssues. Empty for any other error. */
+export function fieldIssuesOf(error: unknown): FieldIssue[] {
+  if (!error || typeof error !== "object") return [];
+  const own = (error as { fieldIssues?: unknown }).fieldIssues;
+  const data = (error as { data?: { fieldIssues?: unknown } | null }).data?.fieldIssues;
+  const issues = Array.isArray(own) ? own : Array.isArray(data) ? data : [];
+  return issues.filter((issue): issue is FieldIssue => !!issue && typeof issue.field === "string" && typeof issue.message === "string");
+}
+
+// Common file extensions and their types, for hints in the file picker before a save. Drive
+// listings carry no content type; the server checks the type a file was actually stored with.
+const EXTENSION_TYPES: Record<string, string> = {
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif",
+  bmp: "image/bmp", svg: "image/svg+xml", ico: "image/x-icon", pdf: "application/pdf", txt: "text/plain", csv: "text/csv",
+  json: "application/json", zip: "application/zip", doc: "application/msword", xls: "application/vnd.ms-excel",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  mp3: "audio/mpeg", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm",
+};
+
+/** The type a file name suggests, or null when its extension isn't a common one. */
+export function guessMimeType(name: string): string | null {
+  const extension = name.split(".").pop()?.toLowerCase();
+  return extension && extension !== name.toLowerCase() ? (EXTENSION_TYPES[extension] ?? null) : null;
+}
+
 /** A color in the "hex" format: #RRGGBB, stored in lowercase. Null when the value isn't one. */
 export function normalizeHexColor(value: string): string | null {
   const trimmed = value.trim();

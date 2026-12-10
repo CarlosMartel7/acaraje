@@ -7,6 +7,7 @@ const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
 const useCrudRecord = imp("useCrudRecord@@/query/hooks/use-crud")
 const useCrudUpdate = imp("useCrudUpdate@@/query/hooks/use-crud")
 const notify = imp("notify@@/lib/notify")
+const fieldIssuesOf = imp("fieldIssuesOf@@/lib/crud/field-values")
 
 export const writeCrudEditApiCalls = () => code`
 export default function AcarajeCalls_crud_edit() {
@@ -42,6 +43,8 @@ export default function AcarajeCalls_crud_edit() {
     modelDef,
     saving: updateMutation.isPending,
     error: updateMutation.error ? updateMutation.error.message : null,
+    // A save refused for mapped fields (file references, colors): shown at each field.
+    fieldIssues: ${fieldIssuesOf}(updateMutation.error),
     handleSubmit,
   };
 }

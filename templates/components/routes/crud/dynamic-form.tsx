@@ -19,6 +19,12 @@ const buildFormSchema = imp("buildFormSchema@@/lib/crud/build-form-schema")
 const coerceFormValues = imp("coerceFormValues@@/lib/crud/build-form-schema")
 const editableFields = imp("editableFields@@/lib/crud/build-form-schema")
 const formKey = imp("formKey@@/lib/crud/build-form-schema")
+const FormFieldMappings = imp("t:FormFieldMappings@@/lib/crud/build-form-schema")
+const modelFieldMappings = imp("modelFieldMappings@@/lib/crud/field-mappings")
+const readFileReferences = imp("readFileReferences@@/lib/crud/field-values")
+const FieldIssue = imp("t:FieldIssue@@/lib/crud/field-values")
+const FileField = imp("FileField@@/components/routes/crud/fields/file-field")
+const ColorField = imp("ColorField@@/components/routes/crud/fields/color-field")
 
 export const writeDynamicForm = () => code`
 /** Radix Select requires non-empty string values; map empty selection to this sentinel. */
@@ -45,6 +51,11 @@ interface DynamicFormProps {
   extra?: React.ReactNode;
   /** Re-evaluated on every change, from the values as they would be submitted. */
   validateValues?: (data: Record<string, any>) => FormIssue[];
+  /** Problems the server reported for mapped fields on the last save, shown at each field. */
+  fieldIssues?: ${FieldIssue}[];
+  /** Whether mapped fields (FIELDS.config.mappings) get their file or color control; true unless
+   *  the caller writes through a path that doesn't validate them. */
+  useFieldMappings?: boolean;
 }
 
 function Label({ children, required }: { children: React.ReactNode; required?: boolean }) {
@@ -72,10 +83,22 @@ function FieldError({ errors }: { errors: unknown[] }) {
   return <p className="text-xs text-rose-custom mt-1">{message}</p>;
 }
 
-function buildDefaultValues(fields: Schema.Field[], initialData?: Record<string, any>): Record<string, any> {
+function buildDefaultValues(fields: Schema.Field[], initialData: Record<string, any> | undefined, mappings: ${FormFieldMappings}): Record<string, any> {
   const values: Record<string, any> = {};
   for (const field of ${editableFields}(fields)) {
     const key = ${formKey}(field);
+    const mapping = field.isRelation ? undefined : mappings[field.name];
+    if (mapping) {
+      // A file field holds its references as a list (stored as a string, JSON text or an array);
+      // a color field its text.
+      if (mapping.kind === "file") {
+        const references = ${readFileReferences}(initialData?.[key]);
+        values[key] = mapping.multiple ? references : references.slice(0, 1);
+      } else {
+        values[key] = typeof initialData?.[key] === "string" ? initialData[key] : "";
+      }
+      continue;
+    }
     if (field.type === "Boolean") {
       values[key] = initialData?.[key] === true || initialData?.[key] === "true";
       continue;
@@ -204,21 +227,63 @@ export function DynamicForm({
   submitLabel,
   extra,
   validateValues,
+  fieldIssues = [],
+  useFieldMappings = true,
 }: DynamicFormProps) {
+  const mappings = ${useMemo}(() => (useFieldMappings ? ${modelFieldMappings}(modelName) : {}), [useFieldMappings, modelName]);
   const fieldList = ${useMemo}(() => ${editableFields}(fields), [fields]);
-  const schema = ${useMemo}(() => ${buildFormSchema}(fields, enums), [fields, enums]);
-  const defaultValues = ${useMemo}(() => buildDefaultValues(fields, initialData), [fields, initialData]);
+  const schema = ${useMemo}(() => ${buildFormSchema}(fields, enums, mappings), [fields, enums, mappings]);
+  const defaultValues = ${useMemo}(() => buildDefaultValues(fields, initialData, mappings), [fields, initialData, mappings]);
 
   const form = ${useForm}({
     defaultValues,
     validators: { onSubmit: schema },
     onSubmit: async ({ value }) => {
-      await onSubmit(${coerceFormValues}(fields, value));
+      await onSubmit(${coerceFormValues}(fields, value, mappings));
     },
   });
 
   const renderField = (field: Schema.Field) => {
     const key = ${formKey}(field);
+
+    const mapping = field.isRelation ? undefined : mappings[field.name];
+    if (mapping?.kind === "file") {
+      return (
+        <form.Field key={key} name={key}>
+          {(f: any) => (
+            <div>
+              <${FileField}
+                label={field.name}
+                required={field.isRequired && !(mapping.multiple && field.hasDefault)}
+                mapping={mapping}
+                value={Array.isArray(f.state.value) ? f.state.value : []}
+                onChange={(references) => f.handleChange(references)}
+                issues={fieldIssues.filter((issue) => issue.field === key)}
+              />
+              <FieldError errors={f.state.meta.errors} />
+            </div>
+          )}
+        </form.Field>
+      );
+    }
+    if (mapping?.kind === "color") {
+      return (
+        <form.Field key={key} name={key}>
+          {(f: any) => (
+            <div>
+              <${ColorField}
+                label={field.name}
+                required={field.isRequired}
+                value={f.state.value ?? ""}
+                onChange={(color) => f.handleChange(color)}
+                error={fieldIssues.find((issue) => issue.field === key)?.message ?? null}
+              />
+              <FieldError errors={f.state.meta.errors} />
+            </div>
+          )}
+        </form.Field>
+      );
+    }
 
     if (field.isRelation) {
       return <RelationField key={field.name} field={field} form={form} />;
@@ -398,7 +463,7 @@ export function DynamicForm({
     >
       <form.Subscribe selector={(state: any) => state.values}>
         {(values: Record<string, any>) => {
-          const issues = validateValues ? validateValues(${coerceFormValues}(fields, values)) : [];
+          const issues = validateValues ? validateValues(${coerceFormValues}(fields, values, mappings)) : [];
           const flagged = new Set(issues.flatMap((issue) => issue.columns));
           return (
             <>

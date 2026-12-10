@@ -261,6 +261,16 @@ as text. A field can be mapped only once, and the record's id, foreign keys, enu
 `createdAt`/`updatedAt` can't be mapped. Better Auth's models stay out of the panel, so they can't
 be mapped either.
 
+In the create and edit forms, a `file` field shows its selected files and a **Choose file** button.
+It opens a Drive picker: browse the folders and pick files. A `multiple` field can mix files
+from several folders, reorder them and remove some. The selection reaches the form only when you
+click **Apply**. **Cancel**, Escape or closing the picker keeps the field as it was. With
+`allowExternalUrls`, you can also paste an `http(s)` URL. If storage can't be read, the picker
+says so and the rest of the form keeps working. A `color` field shows an inline color panel
+(saturation area, hue slider, hex input and preset swatches), which needs no storage. A problem
+the server reports on save is shown at its field, or at the item in a list. Copies made with
+**Duplicate** keep the standard controls for these fields.
+
 When a record is created or saved, REST and tRPC alike, the server checks each mapped value it
 receives before writing anything. A file path that is new or changed must exist in storage, have
 an accepted type (the content type it was stored with) and fit `maxSizeBytes`. A `multiple` field
