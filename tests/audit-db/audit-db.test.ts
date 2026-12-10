@@ -19,6 +19,7 @@ import { REPRESENTATIVE_EVENTS } from "../helpers/audit-fixtures";
 import { CAPTURE_SCENARIOS } from "../helpers/audit-capture";
 import { CONTEXT_SCENARIOS, auditModules, cleanupAuditModules } from "../helpers/audit-context";
 import { QUERY_SCENARIOS, cleanupQueryModules, queryModules } from "../helpers/audit-queries";
+import { RECORD_HISTORY_SCENARIOS } from "../helpers/record-history-queries";
 import { DIALECTS, Dialect, TestDatabase, freshDatabase, openSqlite, stopDatabases, tableColumns, tempDir } from "./databases";
 
 const ENABLED = process.env.npm_lifecycle_event === "test:audit-db" || process.env.ACARAJE_AUDIT_DB === "1";
@@ -161,6 +162,20 @@ suite("audit queries on real databases", () => {
   afterAll(cleanupQueryModules);
   describe.each(DIALECTS)("%s", (dialect) => {
     test.each(QUERY_SCENARIOS)("%s", async (_, run) => {
+      const database = await freshDatabase(dialect);
+      try {
+        await run(database, queryModules(database));
+      } finally {
+        await database.close();
+      }
+    });
+  });
+});
+
+suite("record history on real databases", () => {
+  afterAll(cleanupQueryModules);
+  describe.each(DIALECTS)("%s", (dialect) => {
+    test.each(RECORD_HISTORY_SCENARIOS)("%s", async (_, run) => {
       const database = await freshDatabase(dialect);
       try {
         await run(database, queryModules(database));

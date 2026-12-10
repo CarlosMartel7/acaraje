@@ -149,4 +149,57 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a %s panel", (api) => {
     expect((await panel.auditRead("list", {})).status).toBe(401);
     expect((await panel.auditRead("event", { id: deleted.id })).status).toBe(401);
   });
+
+  test("a record's history holds only its own captured changes, newest first, and refreshes after a save", async () => {
+    const panel = openPanel(api);
+    const history = async (input: Record<string, unknown>) => panel.history({ model: "Category", ...input });
+    await panel.create({ name: "Lighting" });
+    await panel.create({ name: "Rugs" });
+    // A duplication of Lighting (Edit before duplication): an INSERT event with the Duplicate action.
+    await panel.duplicate(1, { name: "Lighting (copy)" });
+    await panel.db.updateTable("Category").set({ name: "Rugs and mats" }).where("id", "=", 2).execute();
+
+    const lighting = await history({ id: "1" });
+    expect(lighting.status).toBe(200);
+    expect(lighting.body).toMatchObject({ setup: { state: "ready", capturedTables: ["Category"] }, identity: { table: "Category", key: { id: "1" } }, unidentifiable: null, previousRecord: null });
+    expect(lighting.body.events.map((event: any) => [event.operation, event.action, event.actor, event.source])).toEqual([["INSERT", "Create", TEST_ACTOR, "panel"]]);
+    expect(lighting.body.events[0].changes).toEqual([{ after: { id: 1, name: "Lighting" } }]);
+
+    // A save is a new event, at the top on the next read (the History tab reads it again).
+    await panel.update(1, { name: "Lamps" });
+    const saved = await history({ id: "01" });
+    expect(saved.body.events.map((event: any) => event.operation)).toEqual(["UPDATE", "INSERT"]);
+    expect(saved.body.events[0]).toMatchObject({ fields: ["name"], changes: [{ before: { name: "Lighting" }, after: { name: "Lamps" } }] });
+
+    // The copy's history: its own values only, never Rugs' or Lighting's.
+    const copy = await history({ id: "3" });
+    expect(copy.body.events).toEqual([expect.objectContaining({ operation: "INSERT", action: "Duplicate", changes: [{ after: { id: 3, name: "Lighting (copy)" } }] })]);
+    // An external change keeps an unknown actor and source.
+    expect((await history({ id: "2" })).body.events[0]).toMatchObject({ operation: "UPDATE", actor: null, source: null });
+
+    // Paging through the endpoint, by the cursor it returns.
+    const first = await history({ id: "1", limit: "1" });
+    expect(first.body.events.map((event: any) => event.operation)).toEqual(["UPDATE"]);
+    const rest = await history({ id: "1", limit: "1", cursor: String(first.body.nextCursor) });
+    expect(rest.body).toMatchObject({ events: [{ operation: "INSERT" }], nextCursor: null });
+
+    // Each event links to its own detail in Audit Logs.
+    const linked = await panel.auditRead("event", { id: saved.body.events[0].id });
+    expect(linked.body.event).toMatchObject({ id: saved.body.events[0].id, operation: "UPDATE" });
+
+    // A deleted and reused key: the history starts after the deletion.
+    await panel.remove(3);
+    await panel.db.insertInto("Category").values({ id: 3, name: "Reused" }).execute();
+    const reused = await history({ id: "3" });
+    expect(reused.body.events.map((event: any) => event.operation)).toEqual(["INSERT"]);
+    expect(reused.body.events[0].changes).toEqual([{ after: { id: 3, name: "Reused" } }]);
+    expect(reused.body.previousRecord).toMatchObject({ eventId: expect.any(Number) });
+
+    // Only the panel's models, valid ids, and a signed-in session.
+    expect((await panel.history({ model: "AuditLogs", id: "1" })).status).toBe(404);
+    expect((await history({ id: "one" })).status).toBe(400);
+    expect((await history({})).status).toBe(400);
+    panel.session.signedIn = false;
+    expect((await history({ id: "1" })).status).toBe(401);
+  });
 });
