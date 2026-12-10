@@ -286,7 +286,8 @@ export const RECORD_HISTORY_PAGE = 20;
 export const recordHistoryInput = ${z}.object({
   model: ${z}.string().trim().min(1).max(255),
   id: ${z}.string().min(1).max(1000),
-  cursor: ${z}.coerce.number().int().positive().optional(),
+  // Null on the first page: tRPC's infinite queries send their initial cursor as null.
+  cursor: ${z}.coerce.number().int().positive().nullish(),
   limit: ${z}.coerce.number().int().min(1).max(50).default(RECORD_HISTORY_PAGE),
 });
 export type RecordHistoryInput = ${z}.infer<typeof recordHistoryInput>;
@@ -366,7 +367,7 @@ function projectRecordEvent(row: Record<string, unknown>, key: ${AuditRecordKey}
 export async function readRecordHistory(
   query: AuditQuery,
   identity: RecordHistoryIdentity,
-  page: { cursor?: number; limit: number },
+  page: { cursor?: number | null; limit: number },
 ): Promise<Omit<RecordHistoryResult, "unidentifiable">> {
   const setup = await readAuditSetup(query);
   const none = { setup, identity, events: [], nextCursor: null, previousRecord: null };

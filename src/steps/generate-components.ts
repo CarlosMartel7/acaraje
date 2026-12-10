@@ -31,6 +31,7 @@ import writeCrudNewApiCalls from '../../templates/components/routes/crud/[model]
 import writeCrudNewContent from '../../templates/components/routes/crud/[model]/new/index'
 import writeCrudEditApiCalls from '../../templates/components/routes/crud/[model]/edit/[[api-calls]]'
 import writeCrudEditContent from '../../templates/components/routes/crud/[model]/edit/index'
+import writeRecordHistory from '../../templates/components/routes/crud/[model]/edit/record-history'
 
 import writeDashboardApiCalls from '../../templates/components/routes/dashboard/[[api-calls]]'
 import writeDashboardContent from '../../templates/components/routes/dashboard/index'
@@ -112,6 +113,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/new/index.tsx': writeCrudNewContent,
   'routes/crud/[model]/edit/[[api-calls]].tsx': writeCrudEditApiCalls,
   'routes/crud/[model]/edit/index.tsx': writeCrudEditContent,
+  'routes/crud/[model]/edit/record-history.tsx': writeRecordHistory,
 
   'routes/audit/index.tsx': writeAuditLogsContent,
   'routes/audit/event-detail.tsx': writeAuditEventDetail,
