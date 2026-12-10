@@ -36,6 +36,8 @@ The generated app comes with:
   **Relations** (foreign keys with their columns and actions) and **Functions & Procedures**
   (PostgreSQL and MySQL routines, with their definitions where the database shows them), each
   compared with the database's own catalog (see [Schema metadata](#schema-metadata)).
+- **Database Views** — read-only pages over the views installed in your database, with the same
+  search, filters and sorting as model tables (see [Database Views](#database-views)).
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
 - A **drive** page to browse, upload, open, download and delete files in MinIO, Google Cloud
   Storage or Vercel Blob (see [Drive and file storage](#drive-and-file-storage)).
@@ -477,6 +479,36 @@ The catalog is read with fixed `SELECT`s on the database's catalog views, run by
 Routine definitions are saved in the panel's source and shown to every signed-in user, so give the
 panel's role access only to routines whose bodies they may read. Other databases are not
 inspected: their declarations stay unverified.
+
+### Database Views
+
+**Database Views** (in the sidebar, under the models) lists every view the last catalog read found,
+and opens each one as a read-only table: search, filters, sorting and pagination work as on a model's
+table, on the server, and only on the columns the catalog verified. There is no create, edit,
+duplicate, delete, seed or import for a view, and nothing on the page writes to the database.
+
+- **Which views:** the same rules as the [schema metadata](#schema-metadata) catalog read. On
+  PostgreSQL, ordinary views in the connection's search path that the panel's role owns or may
+  `SELECT` from (materialized views and views installed by extensions aren't listed); on MySQL, the
+  connection's database; on SQLite, the database file. A view declared in `schema.sql` never becomes
+  a model.
+- **Columns:** a column can be filtered and sorted when its type is text, a number, a boolean or a
+  date and time. Other types (arrays, `uuid` on PostgreSQL, times of day, and columns the database
+  gives no type, such as SQLite's `COUNT(*)`) are shown but can't be filtered or sorted. SQLite
+  dates can't be filtered in Prisma panels, which store them in a different format.
+- **Row order:** a view has no key, so rows are ordered by the column you sort by, then by every
+  other sortable column in the view's order, and the page says so. Pages are read with an offset:
+  rows that change while you page through may repeat or be skipped, and rows equal in every sortable
+  column may swap places.
+- **When the database changes:** the pages read `lib/parsed-views.ts`, which only `acaraje init` and
+  `acaraje update-schema` refresh. If reading a view fails while the panel runs with `next dev`, the
+  page checks the database catalog to say why: the view was dropped or its columns changed (run
+  `npx acaraje update-schema`), or the database can't be reached. A deployed panel never reads the
+  catalog: it says the view couldn't be read and logs the error on the server.
+
+A view's definition and the tables it reads are collected with the catalog, but the pages don't
+show them, and only the definitions the panel's role may see (on PostgreSQL, views it owns) are
+saved in the panel's source.
 
 ### Data Export
 
