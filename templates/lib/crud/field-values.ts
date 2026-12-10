@@ -117,6 +117,22 @@ export function guessMimeType(name: string): string | null {
 }
 
 /** A color in the "hex" format: #RRGGBB, stored in lowercase. Null when the value isn't one. */
+/** A file size for people: bytes below 1 KB, whole KB (rounded up) below 1 MB, then MB. */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return \`\${bytes} B\`;
+  if (bytes < 1024 * 1024) return \`\${Math.ceil(bytes / 1024)} KB\`;
+  return \`\${(bytes / (1024 * 1024)).toFixed(1).replace(/\\.0$/, "")} MB\`;
+}
+
+/** A size over a limit and the limit, as two sizes that read differently: exact bytes when rounding
+ *  would make them look equal ("1,600 bytes" against "1,500 bytes", not "2 KB" against "2 KB"). */
+export function sizeOverLimit(size: number, limit: number): [string, string] {
+  const [shown, max] = [formatFileSize(size), formatFileSize(limit)];
+  if (shown !== max) return [shown, max];
+  const exact = (bytes: number) => \`\${bytes.toLocaleString("en-US")} bytes\`;
+  return [exact(size), exact(limit)];
+}
+
 export function normalizeHexColor(value: string): string | null {
   const trimmed = value.trim();
   return /^#[0-9a-f]{6}$/i.test(trimmed) ? trimmed.toLowerCase() : null;

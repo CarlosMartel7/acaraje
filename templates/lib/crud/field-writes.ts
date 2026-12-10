@@ -10,6 +10,7 @@ const externalUrlProblem = imp("externalUrlProblem@@/lib/crud/field-values");
 const storagePathProblem = imp("storagePathProblem@@/lib/crud/field-values");
 const acceptsMimeType = imp("acceptsMimeType@@/lib/crud/field-values");
 const normalizeHexColor = imp("normalizeHexColor@@/lib/crud/field-values");
+const sizeOverLimit = imp("sizeOverLimit@@/lib/crud/field-values");
 
 // How the project's database client takes a multiple field's JSON array: Prisma maps a JS array to
 // its Json type, while Kysely passes values to the driver as they are (node-postgres would turn an
@@ -44,12 +45,6 @@ function schemaField(model: string, field: string): PrismaSchema.PrismaField | u
   return ${parsedSchema}.models.find((candidate) => candidate.name === model)?.fields.find((candidate) => candidate.name === field);
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return \`\${bytes} B\`;
-  if (bytes < 1024 * 1024) return \`\${Math.ceil(bytes / 1024)} KB\`;
-  return \`\${(bytes / (1024 * 1024)).toFixed(1).replace(/\\.0$/, "")} MB\`;
-}
-
 type ReferenceCheck = { field: string; index?: number; reference: string; mapping: ${FileFieldMapping} };
 
 /** Checks one new or changed reference: an allowed external URL, or a stored file within limits. */
@@ -76,7 +71,8 @@ async function checkReference({ reference, mapping }: ReferenceCheck): Promise<{
     return { message: \`"\${reference}" is \${info.contentType}; this field accepts \${mapping.acceptedMimeTypes!.join(", ")}\` };
   }
   if (mapping.maxSizeBytes !== null && info.size > mapping.maxSizeBytes) {
-    return { message: \`"\${reference}" is \${formatBytes(info.size)}, more than the \${formatBytes(mapping.maxSizeBytes)} this field accepts\` };
+    const [size, limit] = ${sizeOverLimit}(info.size, mapping.maxSizeBytes);
+    return { message: \`"\${reference}" is \${size}, more than the \${limit} this field accepts\` };
   }
   return null;
 }

@@ -17,6 +17,8 @@ const cn = imp("cn@@/lib/utils");
 const useDriveContents = imp("useDriveContents@@/query/hooks/use-drive");
 const FileFieldMapping = imp("t:FileFieldMapping@@/lib/crud/field-mappings");
 const acceptsMimeType = imp("acceptsMimeType@@/lib/crud/field-values");
+const formatFileSize = imp("formatFileSize@@/lib/crud/field-values");
+const sizeOverLimit = imp("sizeOverLimit@@/lib/crud/field-values");
 const guessMimeType = imp("guessMimeType@@/lib/crud/field-values");
 const referenceName = imp("referenceName@@/lib/crud/field-values");
 
@@ -38,16 +40,10 @@ export interface FilePickerDialogProps {
   renderFolderExtra?: (folder: string, addToDraft: (references: string[]) => void) => React.ReactNode;
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return \`\${bytes} B\`;
-  if (bytes < 1024 * 1024) return \`\${Math.ceil(bytes / 1024)} KB\`;
-  return \`\${(bytes / (1024 * 1024)).toFixed(1).replace(/\\.0$/, "")} MB\`;
-}
-
 /** Why a listed file can't be picked for this field, or null when it can. The type is only a hint
  *  from the file's extension; the server checks the stored type when the record is saved. */
 export function pickProblem(mapping: ${FileFieldMapping}, file: { name: string; size: number }): string | null {
-  if (mapping.maxSizeBytes !== null && file.size > mapping.maxSizeBytes) return \`Larger than \${formatBytes(mapping.maxSizeBytes)}\`;
+  if (mapping.maxSizeBytes !== null && file.size > mapping.maxSizeBytes) return \`Larger than \${${sizeOverLimit}(file.size, mapping.maxSizeBytes)[1]}\`;
   const guessed = ${guessMimeType}(file.name);
   if (guessed && !${acceptsMimeType}(mapping.acceptedMimeTypes, guessed)) return "Not an accepted type";
   return null;
@@ -173,7 +169,7 @@ export function FilePickerDialog({ label, mapping, value, onApply, onCancel, ren
                       >
                         <${FileIcon} className="w-4 h-4 shrink-0" />
                         <span className="truncate flex-1">{file.name}</span>
-                        <span className="text-xs text-muted-foreground font-mono shrink-0">{problem ?? formatBytes(file.size)}</span>
+                        <span className="text-xs text-muted-foreground font-mono shrink-0">{problem ?? ${formatFileSize}(file.size)}</span>
                       </button>
                     </li>
                   );
