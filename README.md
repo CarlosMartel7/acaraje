@@ -506,6 +506,15 @@ duplicate, delete, seed or import for a view, and nothing on the page writes to 
   `npx acaraje update-schema`), or the database can't be reached. A deployed panel never reads the
   catalog: it says the view couldn't be read and logs the error on the server.
 
+**Removing a page:** in a panel started with `next dev`, **Remove page** on a view's page takes it
+out of the panel: the sidebar, Database Views, its address and its API reads (and exports) no longer
+reach it, while the view stays in the database. Removed pages are listed under **Removed pages** on
+Database Views, with **Restore page**. The choices are saved in `acaraje.views.json` in your project
+root (`{ "removed": [view ids] }`). Commit it: a deployed panel uses the file it was built with and
+can't change it. `acaraje update-schema` never rewrites the file, so a removed page stays removed
+after synchronizing, also when its view is dropped and created again. If the file doesn't hold a
+list of ids, every view's page is hidden until it is fixed.
+
 A view's definition and the tables it reads are collected with the catalog, but the pages don't
 show them, and only the definitions the panel's role may see (on PostgreSQL, views it owns) are
 saved in the panel's source.
