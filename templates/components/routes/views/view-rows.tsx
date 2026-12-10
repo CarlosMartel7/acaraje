@@ -28,6 +28,9 @@ const CrudListSkeleton = imp("CrudListSkeleton@@/components/routes/skeletons")
 const CrudListBodySkeleton = imp("CrudListBodySkeleton@@/components/routes/skeletons")
 const FilterControls = imp("FilterControls@@/components/routes/crud/[model]/filter-bar")
 const ReadOnlyBadge = imp("ReadOnlyBadge@@/components/routes/views")
+const useViewExposureAction = imp("useViewExposureAction@@/components/routes/views")
+const ConfirmDialog = imp("ConfirmDialog@@/components/ui/confirm-dialog")
+const EyeOff = imp("EyeOff@lucide-react")
 const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters")
 const toFilterGroup = imp("toFilterGroup@@/lib/crud/resolve-filters")
 const viewFilterSchema = imp("viewFilterSchema@@/lib/views/filters")
@@ -42,6 +45,7 @@ const useViewRows = imp("useViewRows@@/query/hooks/use-views")
  * A view's read-only page: its rows with the search, filters and sorting model lists offer, read a
  * page at a time. A view row has no key, so rows don't link anywhere and nothing can be edited,
  * duplicated or deleted; the page says how its rows are ordered and what that means for paging.
+ * A local panel can remove the page from the panel (the database view stays) or restore it here.
  */
 export const writeViewRowsContent = () => code`
 const PAGE_SIZE = 20;
@@ -81,10 +85,10 @@ function OrderingNote({ ordering }: { ordering: Views.Ordering }) {
   );
 }
 
-function NotFound({ title, children }: { title: string; children: React.ReactNode }) {
+function NotFound({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="space-y-5 p-6">
-      <${PageHeader} title={title} />
+      <${PageHeader} title={title} actions={action} />
       <${Card} className="px-6 py-12 text-center text-sm text-muted-foreground">
         {children}{" "}
         <${Link} href={${acarajePath}("/views")} className="text-primary hover:underline">
@@ -142,9 +146,31 @@ export function ViewRowsContent() {
     sortOrder,
   });
 
+  const exposure = ${useViewExposureAction}();
+  const [confirmingRemoval, setConfirmingRemoval] = ${useState}(false);
+  const manageable = list.data?.status === "verified" && list.data.manageable;
+
   if (list.isLoading) return <${CrudListSkeleton} />;
   if (list.error) return <NotFound title="Database Views">{list.error.message}</NotFound>;
-  if (!view) return <NotFound title="View not found">The panel's last catalog read has no such view.</NotFound>;
+  if (!view) {
+    const removed = list.data?.status === "verified" ? ${viewFromParam}(String(params.id ?? ""), list.data.removed) : null;
+    if (removed?.view) {
+      const label = ${viewLabel}(removed.view);
+      return (
+        <NotFound
+          title={label}
+          action={
+            <${Button} variant="outline" size="sm" disabled={exposure.pending !== null} onClick={() => void exposure.run(removed.id, true, label)}>
+              Restore page
+            </${Button}>
+          }
+        >
+          This view's page was removed from the panel. The view is still in the database.
+        </NotFound>
+      );
+    }
+    return <NotFound title="View not found">The panel shows no page for this view.</NotFound>;
+  }
 
   const rules = ${viewFilterSchema}(view);
   const ordering = rows.data?.ordering ?? ${viewOrdering}(view, sortField ? { field: sortField, order: sortOrder } : null).ordering;
@@ -156,7 +182,30 @@ export function ViewRowsContent() {
       <${PageHeader}
         title={<span className="font-mono">{${viewLabel}(view)}</span>}
         description={view.columns.length + " " + (view.columns.length === 1 ? "column" : "columns") + " · Database view"}
-        actions={<${ReadOnlyBadge} />}
+        actions={
+          <>
+            <${ReadOnlyBadge} />
+            {manageable && (
+              <${Button} variant="outline" size="sm" onClick={() => setConfirmingRemoval(true)}>
+                <${EyeOff} className="h-3.5 w-3.5" />
+                Remove page
+              </${Button}>
+            )}
+          </>
+        }
+      />
+      <${ConfirmDialog}
+        open={confirmingRemoval}
+        title={"Remove the page of " + ${viewLabel}(view) + "?"}
+        description="The view disappears from the panel, its API and its exports, here and in the next deployment. The view stays in the database, and you can restore the page from Database Views."
+        confirmLabel="Remove page"
+        busy={exposure.pending !== null}
+        onConfirm={async () => {
+          const removed = await exposure.run(view.id, false, ${viewLabel}(view));
+          setConfirmingRemoval(false);
+          if (removed) router.push(${acarajePath}("/views"));
+        }}
+        onCancel={() => setConfirmingRemoval(false)}
       />
       <OrderingNote ordering={ordering} />
 

@@ -6,10 +6,19 @@ const Lock = imp("Lock@lucide-react")
 const Card = imp("Card@@/components/ui/card")
 const ViewsHeader = imp("ViewsHeader@@/components/routes/skeletons")
 const ViewsSkeleton = imp("ViewsSkeleton@@/components/routes/skeletons")
+const useState = imp("useState@react")
+const AlertCircle = imp("AlertCircle@lucide-react")
+const Button = imp("Button@@/components/ui/button")
+const notify = imp("notify@@/lib/notify")
 const useViews = imp("useViews@@/query/hooks/use-views")
+const useSetViewExposure = imp("useSetViewExposure@@/query/hooks/use-views")
+const viewLabel = imp("viewLabel@@/lib/views/paths")
 const viewHref = imp("viewHref@@/lib/views/paths")
 
-/** The Database Views page: every view the last catalog read verified, each opening its read-only page. */
+/**
+ * The Database Views page: every view the last catalog read verified whose page is shown, each
+ * opening its read-only page. A local panel (next dev) also lists the removed pages, to restore them.
+ */
 export const writeViewsContent = () => code`
 /** A page-wide state in place of the list. */
 function StateCard({ title, children }: { title: string; children?: React.ReactNode }) {
@@ -33,6 +42,63 @@ export function ReadOnlyBadge() {
   );
 }
 
+/** Removes a view's page from the panel or restores it, reporting the outcome in a toast. */
+export function useViewExposureAction() {
+  const setExposure = ${useSetViewExposure}();
+  const [pending, setPending] = ${useState}<string | null>(null);
+  const run = async (id: string, exposed: boolean, label: string) => {
+    setPending(id);
+    try {
+      await ${notify}.track(setExposure.mutateAsync({ id, exposed }), {
+        loading: exposed ? "Restoring the page of " + label + "…" : "Removing the page of " + label + "…",
+        success: exposed ? "Restored the page of " + label : "Removed the page of " + label + " from the panel",
+        error: (err) => ({
+          title: exposed ? "Couldn't restore the page" : "Couldn't remove the page",
+          description: err instanceof Error && err.message ? err.message : "Try again.",
+        }),
+      });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setPending(null);
+    }
+  };
+  return { run, pending };
+}
+
+/** A local panel's removed pages: restoring one changes acaraje.views.json, never the database. */
+function RemovedPages({ removed }: { removed: { id: string; view: Views.Summary | null }[] }) {
+  const { run, pending } = useViewExposureAction();
+  return (
+    <${Card} className="space-y-3 p-4">
+      <div>
+        <p className="text-sm font-semibold">Removed pages</p>
+        <p className="text-xs text-muted-foreground">
+          Hidden from the panel, its API and exports; the database views are kept. Saved in <code className="font-mono">acaraje.views.json</code>,
+          which a deployed panel reads as it was built.
+        </p>
+      </div>
+      <ul className="divide-y divide-border/50">
+        {removed.map((entry) => {
+          const label = entry.view ? ${viewLabel}(entry.view) : decodeURIComponent(entry.id.split("/").pop() ?? entry.id);
+          return (
+            <li key={entry.id} className="flex items-center justify-between gap-3 py-2">
+              <div className="min-w-0">
+                <p className="truncate font-mono text-xs">{label}</p>
+                {!entry.view && <p className="text-[11px] text-muted-foreground">Not installed in the database now</p>}
+              </div>
+              <${Button} variant="outline" size="sm" disabled={pending !== null} onClick={() => void run(entry.id, true, label)}>
+                {entry.view ? "Restore page" : "Forget"}
+              </${Button}>
+            </li>
+          );
+        })}
+      </ul>
+    </${Card}>
+  );
+}
+
 function ViewsBody() {
   const { data, isLoading, error } = ${useViews}();
   if (isLoading) return null;
@@ -44,15 +110,28 @@ function ViewsBody() {
     const reason = data.unavailable.find((entry) => entry.section === "views")?.reason;
     return <StateCard title="Views couldn't be read">{reason ?? "The last catalog read couldn't list the views."}</StateCard>;
   }
+  const problem = data.exposureProblem && (
+    <div className="flex items-start gap-3 rounded border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-red-400">
+      <${AlertCircle} className="mt-0.5 h-4 w-4 flex-shrink-0" />
+      <span>{data.exposureProblem}. Every view's page stays hidden until the file is fixed.</span>
+    </div>
+  );
+  const removed = data.manageable && data.removed.length > 0 && <RemovedPages removed={data.removed} />;
   if (data.views.length === 0) {
     return (
-      <StateCard title="No views installed">
-        Create a view in the database, then run <code className="font-mono">npx acaraje update-schema</code> to add its page here.
-      </StateCard>
+      <div className="space-y-3">
+        {problem}
+        <StateCard title={data.manageable && data.removed.length > 0 ? "Every view's page was removed" : "No view pages"}>
+          Create a view in the database, then run <code className="font-mono">npx acaraje update-schema</code> to add its page here. Pages removed
+          from the panel are restored from a panel started with <code className="font-mono">next dev</code>.
+        </StateCard>
+        {removed}
+      </div>
     );
   }
   return (
     <div className="space-y-3">
+      {problem}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {data.views.map((view) => (
           <${Link} key={view.id} href={${viewHref}(view.id)} className="group">
@@ -72,6 +151,7 @@ function ViewsBody() {
         ))}
       </div>
       <p className="text-[11px] text-muted-foreground">Verified against the database catalog at {new Date(data.verifiedAt).toLocaleString()}.</p>
+      {removed}
     </div>
   );
 }

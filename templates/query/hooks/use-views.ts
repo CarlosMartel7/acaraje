@@ -1,6 +1,9 @@
 import { code, imp } from "ts-poet";
 
 const useQuery = imp("useQuery@@tanstack/react-query")
+const useMutation = imp("useMutation@@tanstack/react-query")
+const useQueryClient = imp("useQueryClient@@tanstack/react-query")
+const apiMutate = imp("apiMutate@@/lib/query/api")
 const keepPreviousData = imp("keepPreviousData@@tanstack/react-query")
 const apiGet = imp("apiGet@@/lib/query/api")
 const queryKeys = imp("queryKeys@@/lib/query/keys")
@@ -36,6 +39,16 @@ export function useViewRows(id: string | null, params: Views.RowsParams) {
     placeholderData: ${keepPreviousData},
     // A failed read is explained once; retrying it would only repeat the catalog check.
     retry: false,
+  });
+}
+
+/** Removes a view's page from the panel or restores it (local panels only); the views are listed again. */
+export function useSetViewExposure() {
+  const queryClient = ${useQueryClient}();
+  return ${useMutation}({
+    mutationFn: (payload: { id: string; exposed: boolean }) =>
+      ${apiMutate}<{ removed: string[] }>("/api/views/exposure", { method: "POST", body: payload }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["views"] }),
   });
 }
 `.toString({ prefix: '"use client";' });

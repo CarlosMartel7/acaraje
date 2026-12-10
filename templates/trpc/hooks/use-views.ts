@@ -1,6 +1,8 @@
 import { code, imp } from "ts-poet";
 
 const useQuery = imp("useQuery@@tanstack/react-query")
+const useMutation = imp("useMutation@@tanstack/react-query")
+const useQueryClient = imp("useQueryClient@@tanstack/react-query")
 const keepPreviousData = imp("keepPreviousData@@tanstack/react-query")
 const useTRPC = imp("useTRPC@@/lib/trpc/client")
 
@@ -27,6 +29,16 @@ export function useViewRows(id: string | null, params: Views.RowsParams) {
     placeholderData: ${keepPreviousData},
     retry: false,
   });
+}
+
+export function useSetViewExposure() {
+  const trpc = ${useTRPC}();
+  const queryClient = ${useQueryClient}();
+  return ${useMutation}(
+    trpc.views.setExposure.mutationOptions({
+      onSettled: () => queryClient.invalidateQueries(trpc.views.pathFilter()),
+    }),
+  );
 }
 `.toString({ prefix: '"use client";' });
 

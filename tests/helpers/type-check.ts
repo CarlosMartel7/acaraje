@@ -167,6 +167,9 @@ export declare function internalError(err: unknown, fallback: string): never;
         "../lib/views/filters.ts",
         "../lib/views/read.ts",
         "../lib/views/database.ts",
+        "../lib/views/exposure.ts",
+        "../lib/views/manage.ts",
+        "../acaraje.views.json",
         "../app/api/views/**/*.ts",
         "../server/trpc/routers/views.ts",
         // The Models diagram's mapping from the Schemas and Relations responses and its layout, when

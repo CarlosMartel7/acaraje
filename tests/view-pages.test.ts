@@ -5,12 +5,19 @@
  * the page is told how. Prisma and pure-SQL panels run the same Kysely-built queries. After a failed
  * read, a local (next dev) panel checks the catalog to say whether the panel must synchronize; a
  * deployed one never does. Views never become models: no CRUD, seed or import entry reaches them.
+ *
+ * A view's page can be removed from the panel and restored, by a local panel only: the choice is
+ * kept in acaraje.views.json, hides the view from the list, its page and both APIs, never touches
+ * the database, and survives synchronization.
  */
 import fs from "fs";
 import path from "path";
 import { sql } from "kysely";
 
 import { normalizeCatalog } from "../src/metadata/catalog";
+import { publishMetadataSet } from "../src/metadata/metadata-files";
+import { verifiedSet } from "../src/metadata/snapshot";
+import { sqlParser } from "../src/steps/sql-parser";
 import { generateRestOfApi } from "../src/steps/generate-rest-of-api";
 import writeParsedViews from "../templates/lib/parsed-views";
 import { CATALOG_SCRIPT_RESULT_MARKER } from "../templates/scripts/acaraje-catalog";
@@ -98,12 +105,15 @@ function sqlitePrisma(ddl: string) {
   return { prisma, database, queries };
 }
 
-function withNodeEnv<T>(value: string, run: () => Promise<T>): Promise<T> {
+/** Runs `run` as a server started in `dir` (a panel's root, as next dev and next start are) with this NODE_ENV. */
+function withNodeEnv<T>(value: string, run: () => Promise<T>, dir?: string): Promise<T> {
   const env = process.env as Record<string, string | undefined>;
-  const previous = env.NODE_ENV;
+  const previous = { env: env.NODE_ENV, cwd: process.cwd() };
   env.NODE_ENV = value;
+  if (dir) process.chdir(dir);
   return run().finally(() => {
-    env.NODE_ENV = previous;
+    env.NODE_ENV = previous.env;
+    process.chdir(previous.cwd);
   });
 }
 
@@ -144,6 +154,10 @@ describe("reading views on a pure-SQL panel", () => {
         { id: ID.counts, schema: null, name: "TierCounts", columns: [{ name: "tier", type: "TEXT", kind: "string" }, { name: "members", type: null, kind: null }] },
       ],
       unavailable: [],
+      // Not a local panel (NODE_ENV is "test"): it can't manage pages and isn't told about removed ones.
+      manageable: false,
+      removed: [],
+      exposureProblem: null,
     });
     expect(JSON.stringify(list)).not.toContain("CREATE VIEW");
   });
@@ -238,8 +252,9 @@ describe("a failed read", () => {
     const { db } = createSqliteKysely(DDL);
     // One statement at a time: a prepared statement runs only the first.
     for (const statement of change.split(";").filter((part) => part.trim())) await sql.raw(statement).execute(db);
-    const lib = loadGeneratedModule(panel("pure-sql", snapshot), "lib/views/read.ts", { "@/lib/db": { db } });
-    return withNodeEnv<any>(env, () => lib.readViewRows(ID.directory, {}));
+    const dir = panel("pure-sql", snapshot);
+    const lib = loadGeneratedModule(dir, "lib/views/read.ts", { "@/lib/db": { db } });
+    return withNodeEnv<any>(env, () => lib.readViewRows(ID.directory, {}), dir);
   }
 
   test("tells a local panel to synchronize when the view was dropped", async () => {
@@ -269,7 +284,7 @@ describe("a failed read", () => {
     const failing = { $queryRawUnsafe: async () => Promise.reject(new Error("connect ECONNREFUSED postgresql://admin:secret@db:5432/app")) };
     const prismaDir = panel("prisma", snapshot);
     const lib = loadGeneratedModule(prismaDir, "lib/views/read.ts", { "@/lib/prisma": { prisma: failing } });
-    const result = await withNodeEnv<any>("development", () => lib.readViewRows(ID.directory, {}));
+    const result = await withNodeEnv<any>("development", () => lib.readViewRows(ID.directory, {}), prismaDir);
     expect(result.failure).toEqual({
       kind: "connection",
       message: expect.stringContaining("didn't answer a catalog check either"),
@@ -314,6 +329,7 @@ describe("the endpoints", () => {
 
     const rowsRoute = loadGeneratedModule(dir, "app/api/views/rows/route.ts", stubs);
     expect(Object.keys(rowsRoute)).toEqual(["GET"]);
+    expect(Object.keys(list)).toEqual(["GET"]);
     const get = (query: string) => rowsRoute.GET({ url: `http://panel/api/views/rows?${query}` });
     const ok = await get(`view=${encodeURIComponent(ID.directory)}&pageSize=2&sortField=email&sortOrder=asc`);
     expect(ok.status).toBe(200);
@@ -331,7 +347,8 @@ describe("the endpoints", () => {
       "@/server/trpc/init": trpcRouterStub(),
       "@trpc/server": { TRPCError: TRPCErrorStub },
     }).viewsRouter;
-    expect(Object.keys(router)).toEqual(["list", "rows"]);
+    // Rows have no mutation; setExposure only changes which pages the panel shows.
+    expect(Object.keys(router)).toEqual(["list", "rows", "setExposure"]);
     expect(await router.list.call()).toMatchObject({ status: "verified" });
     expect((await router.rows.call({ id: ID.counts })).records).toHaveLength(3);
     await expect(router.rows.call({ id: "/Nope" })).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -343,4 +360,125 @@ test("a view declared in the schema file never becomes a model with CRUD, seed o
   const dir = generatedProject({ orm: "pure-sql", schema: `${TABLES}\nCREATE VIEW "GoldCustomers" AS SELECT * FROM "Customer" WHERE "tier" = 'gold';\n` });
   expect(fs.readdirSync(path.join(dir, "app", "api", "crud"))).toEqual(["Customer"]);
   expect(fs.readFileSync(path.join(dir, "lib", "parsed-schema.ts"), "utf-8")).not.toMatch(/"name": "GoldCustomers"/);
+});
+
+describe("removing and restoring a view's page", () => {
+  let snapshot: SchemaMetadata.ViewSnapshot;
+  beforeAll(async () => {
+    snapshot = await snapshotOf(DDL);
+  });
+
+  const exposureFile = (dir: string) => path.join(dir, "acaraje.views.json");
+  const saved = (dir: string) => JSON.parse(fs.readFileSync(exposureFile(dir), "utf-8"));
+
+  /** The panel's view modules, loaded fresh, as a server started in `env` sees them. */
+  function server(dir: string, api: "rest" | "trpc" = "rest") {
+    const { db } = createSqliteKysely(DDL);
+    const stubs = { "@/lib/db": { db }, "next/server": nextServerStub, "@/server/trpc/init": trpcRouterStub(), "@trpc/server": { TRPCError: TRPCErrorStub } };
+    return {
+      catalog: loadGeneratedModule(dir, "lib/views/catalog.ts", stubs),
+      read: loadGeneratedModule(dir, "lib/views/read.ts", stubs),
+      rest: api === "rest" ? loadGeneratedModule(dir, "app/api/views/exposure/route.ts", stubs) : null,
+      router: api === "trpc" ? loadGeneratedModule(dir, "server/trpc/routers/views.ts", stubs).viewsRouter : null,
+    };
+  }
+
+  const post = (route: any, body: unknown) => route.POST({ json: async () => body });
+
+  test("a new panel shows every view's page, from a file the CLI never overwrites", () => {
+    const dir = panel("pure-sql", snapshot);
+    expect(saved(dir)).toEqual({ removed: [] });
+    fs.writeFileSync(exposureFile(dir), JSON.stringify({ removed: [ID.counts] }));
+    generateRestOfApi("rest", dir);
+    expect(saved(dir)).toEqual({ removed: [ID.counts] });
+  });
+
+  test("a local panel removes a page from the list, its page and its API, and restores it", async () => {
+    const dir = panel("pure-sql", snapshot);
+    await withNodeEnv("development", async () => {
+      const before = server(dir);
+      expect((await post(before.rest, { id: ID.counts, exposed: false })).body).toEqual({ removed: [ID.counts] });
+      expect(saved(dir)).toEqual({ removed: [ID.counts] });
+
+      // Read on each request: the same server sees the change at once.
+      expect(before.catalog.viewList()).toMatchObject({
+        views: [{ id: ID.directory }],
+        manageable: true,
+        removed: [{ id: ID.counts, view: { name: "TierCounts" } }],
+        exposureProblem: null,
+      });
+      expect(before.catalog.findView(ID.counts)).toBeNull();
+      expect(await before.read.readViewRows(ID.counts, {})).toEqual({ ok: false, status: 404, error: "View not found" });
+      expect((await before.read.readViewRows(ID.directory, {})).ok).toBe(true);
+
+      expect((await post(before.rest, { id: ID.counts, exposed: true })).body).toEqual({ removed: [] });
+      expect(before.catalog.viewList().views.map((view: Views.Summary) => view.id)).toEqual([ID.directory, ID.counts]);
+      expect((await before.read.readViewRows(ID.counts, {})).ok).toBe(true);
+    }, dir);
+  });
+
+  test("validates what it is asked to change", async () => {
+    const dir = panel("pure-sql", snapshot);
+    await withNodeEnv("development", async () => {
+      const { rest } = server(dir);
+      expect((await post(rest, { id: "/Nope", exposed: false })).status).toBe(404);
+      expect((await post(rest, { id: ID.counts })).status).toBe(400);
+      expect((await rest.POST({ json: async () => Promise.reject(new SyntaxError("bad")) })).status).toBe(400);
+      // An id no installed view has can still be restored, to clear the choice.
+      fs.writeFileSync(exposureFile(dir), JSON.stringify({ removed: ["/Dropped"] }));
+      expect(server(dir).catalog.viewList().removed).toEqual([{ id: "/Dropped", view: null }]);
+      expect((await post(rest, { id: "/Dropped", exposed: true })).body).toEqual({ removed: [] });
+    }, dir);
+    expect(saved(dir)).toEqual({ removed: [] });
+  });
+
+  test("a deployed panel honors the choices it was built with, and can't change them", async () => {
+    const dir = panel("pure-sql", snapshot, "trpc");
+    fs.writeFileSync(exposureFile(dir), JSON.stringify({ removed: [ID.counts] }));
+    await withNodeEnv("production", async () => {
+      const deployed = server(dir, "trpc");
+      // Edits after the build don't reach it: the file is part of the bundle.
+      fs.writeFileSync(exposureFile(dir), JSON.stringify({ removed: [] }));
+      expect(deployed.catalog.viewList()).toMatchObject({ views: [{ id: ID.directory }], manageable: false, removed: [] });
+      await expect(deployed.router.rows.call({ id: ID.counts })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(deployed.router.setExposure.call({ id: ID.directory, exposed: false })).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+      const rest = server(panel("pure-sql", snapshot)).rest;
+      expect((await post(rest, { id: ID.directory, exposed: false })).status).toBe(403);
+    });
+    expect(saved(dir)).toEqual({ removed: [] });
+  });
+
+  test("a malformed choices file hides every page rather than showing removed ones", async () => {
+    const dir = panel("pure-sql", snapshot);
+    fs.writeFileSync(exposureFile(dir), JSON.stringify({ removed: "TierCounts" }));
+    await withNodeEnv("development", async () => {
+      const local = server(dir);
+      expect(local.catalog.viewList()).toMatchObject({ views: [], exposureProblem: expect.stringContaining("must hold") });
+      expect(await local.read.readViewRows(ID.directory, {})).toMatchObject({ status: 404 });
+      expect((await post(local.rest, { id: ID.directory, exposed: false })).status).toBe(500);
+    }, dir);
+    // Not JSON at all: the panel doesn't compile (the file is a static import), so nothing is served.
+    fs.writeFileSync(exposureFile(dir), "{ not json");
+    expect(() => server(dir)).toThrow(SyntaxError);
+  });
+
+  test("the choice survives synchronization, even while the view is dropped", async () => {
+    const dir = panel("pure-sql", snapshot);
+    fs.writeFileSync(exposureFile(dir), JSON.stringify({ removed: [ID.counts] }));
+    const schemaFile = path.join(dir, "database", "schema.sql");
+    const schema = sqlParser(schemaFile, "Sqlite");
+    for (const ddl of [`${TABLES}${VIEWS.split("\n").filter((line) => !line.includes("TierCounts")).join("\n")}`, DDL]) {
+      const output = await sqliteCatalogOutput(ddl);
+      const line = output.split("\n").find((candidate) => candidate.startsWith(CATALOG_SCRIPT_RESULT_MARKER))!;
+      const normalized = normalizeCatalog("sqlite", JSON.parse(line.slice(CATALOG_SCRIPT_RESULT_MARKER.length)).results);
+      if (!normalized.ok) throw new Error(normalized.error);
+      expect(publishMetadataSet(schema, verifiedSet({ orm: "pure-sql", schema, fullSchema: schema }, normalized.catalog), dir)).toMatchObject({ ok: true });
+      expect(saved(dir)).toEqual({ removed: [ID.counts] });
+    }
+    // Recreated under the same name, the view is still removed from the panel.
+    await withNodeEnv("development", async () => {
+      expect(server(dir).catalog.viewList()).toMatchObject({ views: [{ id: ID.directory }], removed: [{ id: ID.counts, view: { name: "TierCounts" } }] });
+    }, dir);
+  });
 });

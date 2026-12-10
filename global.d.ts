@@ -683,9 +683,15 @@ declare namespace Views {
         status: "verified";
         verifiedAt: string;
         dialect: SchemaMetadata.Dialect;
-        /** null when the views couldn't be read (see unavailable). */
+        /** The views whose pages are shown; null when the views couldn't be read (see unavailable). */
         views: Summary[] | null;
         unavailable: SchemaMetadata.Unavailable[];
+        /** Whether this panel may remove and restore pages (started with next dev). */
+        manageable: boolean;
+        /** The removed pages, to restore them: only sent to a local panel. view is null when no installed view has the id. */
+        removed: { id: string; view: Summary | null }[];
+        /** Why acaraje.views.json can't be used (every page is then hidden), or null. */
+        exposureProblem: string | null;
       }
     | { status: "unavailable"; reason: string };
 

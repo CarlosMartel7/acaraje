@@ -11,6 +11,7 @@ const runViewQuery = imp("runViewQuery@@/lib/views/database");
 const findView = imp("findView@@/lib/views/catalog");
 const viewFilterSchema = imp("viewFilterSchema@@/lib/views/filters");
 const viewOrdering = imp("viewOrdering@@/lib/views/filters");
+const localPanel = imp("localPanel@@/lib/views/exposure");
 
 /**
  * lib/views/read.ts: one page of a view's rows, for the REST route and the tRPC router alike.
@@ -28,11 +29,6 @@ export const MAX_PAGE_SIZE = 100;
 export type ViewRowsResult =
   | { ok: true; data: Views.RowsData }
   | { ok: false; status: 400 | 404 | 500; error: string; failure?: Views.Failure };
-
-/** The catalog is checked after a failed read only by a server started with next dev. */
-export function viewDiagnosticsAllowed(): boolean {
-  return process.env.NODE_ENV === "development";
-}
 
 const SYNCHRONIZE = "Run \`npx acaraje update-schema\` to synchronize the panel's views.";
 
@@ -164,7 +160,7 @@ function columnsQuery(view: SchemaMetadata.View): ${RawBuilder}<{ column_name: u
 
 /** Why a read failed, as the developer (or, deployed, the administrator) is told. Never writes. */
 export async function describeFailure(view: SchemaMetadata.View, error: unknown): Promise<Views.Failure> {
-  if (!viewDiagnosticsAllowed()) {
+  if (!${localPanel}()) {
     console.error("Reading the view " + label(view) + " failed:", error);
     return { kind: "query", message: "The view " + label(view) + " couldn't be read.", synchronize: false };
   }

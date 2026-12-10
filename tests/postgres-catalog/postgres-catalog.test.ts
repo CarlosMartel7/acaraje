@@ -208,6 +208,7 @@ function binDir(): string {
     const pool = new Pool({ host: socket, port: Number(PORT), user: "panel", database: "postgres", max: 2 });
     const env = process.env as Record<string, string | undefined>;
     const previousEnv = env.NODE_ENV;
+    const previousCwd = process.cwd();
     try {
       const normalized = normalizeCatalog("postgresql", readCatalog());
       if (!normalized.ok) throw new Error(normalized.error);
@@ -259,14 +260,17 @@ function binDir(): string {
       }
       for (const query of queries) expect(query.trimStart()).toMatch(/^select\b/i);
 
+      // As next dev runs it: from the panel's root, where acaraje.views.json is read on each request.
       env.NODE_ENV = "development";
       psql("postgres", `CREATE OR REPLACE VIEW public."Order Labels" AS SELECT id, 'Order #' || id AS "Label", total, total * 2 AS doubled FROM public.orders;`);
       for (const orm of ["pure-sql", "prisma"]) {
         // A column added at the end is still read; the page shows the verified columns only.
+        process.chdir(panels[orm as keyof typeof panels]);
         expect(Object.keys((await reads[orm]({})).data.records[0])).toEqual(["id", "Label", "total"]);
       }
       psql("postgres", `DROP VIEW public."Order Labels"; CREATE VIEW public."Order Labels" AS SELECT id, total FROM public.orders; ALTER VIEW public."Order Labels" OWNER TO panel;`);
       for (const orm of ["pure-sql", "prisma"]) {
+        process.chdir(panels[orm as keyof typeof panels]);
         expect((await reads[orm]({})).failure).toEqual({
           kind: "drift",
           message: "The columns of public.Order Labels changed since the panel last synchronized (now: id, total). Run `npx acaraje update-schema` to synchronize the panel's views.",
@@ -275,10 +279,12 @@ function binDir(): string {
       }
       psql("postgres", `DROP VIEW public."Order Labels";`);
       for (const orm of ["pure-sql", "prisma"]) {
+        process.chdir(panels[orm as keyof typeof panels]);
         expect((await reads[orm]({})).failure).toMatchObject({ kind: "drift", message: expect.stringContaining("is no longer in the database") });
       }
     } finally {
       env.NODE_ENV = previousEnv;
+      process.chdir(previousCwd);
       await pool.end();
       psql("postgres", `DROP VIEW IF EXISTS public."Order Labels"; DELETE FROM public.orders;`);
     }

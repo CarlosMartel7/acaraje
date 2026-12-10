@@ -15,6 +15,9 @@ import writeRoutinesRouter from '../../templates/trpc/routers/routines'
 import writeViewCatalog from '../../templates/lib/views/catalog'
 import writeViewFilters from '../../templates/lib/views/filters'
 import writeViewRead from '../../templates/lib/views/read'
+import writeViewExposure, { DEFAULT_VIEW_EXPOSURE, VIEW_EXPOSURE_FILE } from '../../templates/lib/views/exposure'
+import writeViewManage from '../../templates/lib/views/manage'
+import writeViewExposureRoute from '../../templates/api/views/exposure/route'
 import writeViewsRoute from '../../templates/api/views/route'
 import writeViewRowsRoute from '../../templates/api/views/rows/route'
 import writeViewsRouter from '../../templates/trpc/routers/views'
@@ -32,6 +35,11 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
   fs.writeFileSync(path.join(viewsDir, "catalog.ts"), writeViewCatalog().toString())
   fs.writeFileSync(path.join(viewsDir, "filters.ts"), writeViewFilters().toString())
   fs.writeFileSync(path.join(viewsDir, "read.ts"), writeViewRead().toString())
+  fs.writeFileSync(path.join(viewsDir, "exposure.ts"), writeViewExposure().toString())
+  fs.writeFileSync(path.join(viewsDir, "manage.ts"), writeViewManage().toString())
+  // The project's removed-page choices: created once, then only the local panel changes it.
+  const exposureFile = path.join(baseDir, VIEW_EXPOSURE_FILE)
+  if (!fs.existsSync(exposureFile)) fs.writeFileSync(exposureFile, DEFAULT_VIEW_EXPOSURE)
 
   if (api === "trpc") {
     const routersDir = path.join(baseDir, "server", "trpc", "routers")
@@ -71,4 +79,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
   const viewRowsDir = path.join(apiDir, "views", "rows")
   fs.mkdirSync(viewRowsDir, { recursive: true })
   fs.writeFileSync(path.join(viewRowsDir, "route.ts"), writeViewRowsRoute().toString())
+  const viewExposureDir = path.join(apiDir, "views", "exposure")
+  fs.mkdirSync(viewExposureDir, { recursive: true })
+  fs.writeFileSync(path.join(viewExposureDir, "route.ts"), writeViewExposureRoute().toString())
 }
