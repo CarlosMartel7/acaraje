@@ -315,7 +315,7 @@ describe("MySQL + Kysely + tRPC", () => {
 
     const products = tableOf(dir, "products");
     expect(products.checks).toEqual([expect.objectContaining({ status: "unverified", declared: expect.objectContaining({ name: "price_positive" }) })]);
-    expect(readMetadataSet(dir).schemaMetadata!.unavailable).toEqual([
+    expect(readMetadataSet(dir).schemaMetadata!.unavailable.filter((entry) => !entry.section.startsWith("view"))).toEqual([
       expect.objectContaining({ section: "checks", kind: "unsupported" }),
       expect.objectContaining({ section: "routine-definitions", kind: "inaccessible" }),
     ]);

@@ -12,7 +12,9 @@
  * connection's search path that the role owns or may execute are collected, a definition is
  * collected only for a routine the role owns, the saved lib/parsed-routines.ts holds no other
  * definition, and the panel's detail endpoint serves the definition it may show and explains the
- * one it may not.
+ * one it may not. Views follow the same rule: only ordinary views in the search path that the role
+ * owns or may SELECT from are listed, each with its output columns and the relations it reads, and
+ * a definition only for a view the role owns.
  */
 import { execFileSync } from "child_process";
 import fs from "fs";
@@ -24,6 +26,7 @@ import { verifiedSet } from "../../src/metadata/snapshot";
 import { generateRestOfApi } from "../../src/steps/generate-rest-of-api";
 import { sqlParser } from "../../src/steps/sql-parser";
 import writeParsedRoutines from "../../templates/lib/parsed-routines";
+import writeParsedViews from "../../templates/lib/parsed-views";
 import { loadGeneratedModule } from "../helpers/generated-module";
 
 const ENABLED = process.env.npm_lifecycle_event === "test:postgres" || process.env.ACARAJE_POSTGRES_E2E === "1";
@@ -75,7 +78,21 @@ function binDir(): string {
        CREATE FUNCTION other.elsewhere() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;
        -- Owned by the panel's role: listed with its definition.
        CREATE FUNCTION public.panel_own(amount integer) RETURNS integer LANGUAGE sql AS $$ SELECT amount + 1 $$;
-       ALTER FUNCTION public.panel_own(integer) OWNER TO panel;`,
+       ALTER FUNCTION public.panel_own(integer) OWNER TO panel;
+       -- Owned by the superuser, readable by the panel: listed, definition withheld.
+       CREATE VIEW public.big_orders AS SELECT id, total FROM public.orders WHERE total > 999001;
+       GRANT SELECT ON public.big_orders TO panel;
+       -- Owned by the panel's role: listed with its definition and what it reads.
+       CREATE VIEW public.order_totals AS SELECT o.id, o.total * 2 AS doubled, b.id AS big_id
+         FROM public.orders o LEFT JOIN public.big_orders b ON b.id = o.id;
+       ALTER VIEW public.order_totals OWNER TO panel;
+       -- Not readable by the panel: not listed.
+       CREATE VIEW public.hidden_orders AS SELECT id FROM public.orders WHERE total = 424242;
+       -- Outside the search path, and a materialized view: not listed.
+       CREATE VIEW other.elsewhere_view AS SELECT 1 AS one;
+       GRANT SELECT ON other.elsewhere_view TO panel;
+       CREATE MATERIALIZED VIEW public.order_snapshot AS SELECT id FROM public.orders;
+       GRANT SELECT ON public.order_snapshot TO panel;`,
     );
   });
 
@@ -113,7 +130,39 @@ function binDir(): string {
       ["panel_own(amount integer)", true],
       ["shared_total(amount integer)", false],
     ]);
-    expect(catalog.unavailable).toEqual([expect.objectContaining({ section: "routine-definitions", kind: "inaccessible" })]);
+    expect(catalog.unavailable).toEqual([
+      expect.objectContaining({ section: "view-keys", kind: "unsupported" }),
+      expect.objectContaining({ section: "routine-definitions", kind: "inaccessible" }),
+      expect.objectContaining({ section: "view-definitions", kind: "inaccessible" }),
+    ]);
+    expect(catalog.views).toEqual([
+      {
+        id: "public/big_orders",
+        schema: "public",
+        name: "big_orders",
+        columns: [
+          { name: "id", type: "integer", nullable: null },
+          { name: "total", type: "integer", nullable: null },
+        ],
+        definition: null,
+        dependsOn: [{ schema: "public", name: "orders", kind: "table" }],
+      },
+      {
+        id: "public/order_totals",
+        schema: "public",
+        name: "order_totals",
+        columns: [
+          { name: "id", type: "integer", nullable: null },
+          { name: "doubled", type: "integer", nullable: null },
+          { name: "big_id", type: "integer", nullable: null },
+        ],
+        definition: expect.stringContaining("o.total * 2"),
+        dependsOn: [
+          { schema: "public", name: "big_orders", kind: "view" },
+          { schema: "public", name: "orders", kind: "table" },
+        ],
+      },
+    ]);
 
     // The snapshot the panel saves, and its authorized detail endpoint.
     const schemaDir = fs.mkdtempSync(path.join(root, "schema-"));
@@ -123,6 +172,11 @@ function binDir(): string {
     const panel = fs.mkdtempSync(path.join(root, "panel-"));
     generateRestOfApi("rest", panel);
     fs.writeFileSync(path.join(panel, "lib", "parsed-routines.ts"), writeParsedRoutines(set.routines).toString());
+    const savedViews = writeParsedViews(set.views).toString();
+    expect(savedViews).toContain("o.total * 2");
+    for (const withheld of ["999001", "424242", "elsewhere_view", "order_snapshot"]) {
+      expect({ withheld, saved: savedViews.includes(withheld) }).toEqual({ withheld, saved: false });
+    }
 
     const saved = fs.readFileSync(path.join(panel, "lib", "parsed-routines.ts"), "utf-8");
     expect(saved).toContain("amount + 1");

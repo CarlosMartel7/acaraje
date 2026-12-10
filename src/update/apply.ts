@@ -94,7 +94,7 @@ export function stageGeneratedState(config: UpdateConfig, plan: UpdatePlan, stag
   };
 }
 
-// Writes a metadata set's two files into the staging folder, replacing what the generators staged.
+// Writes a metadata set's files into the staging folder, replacing what the generators staged.
 export function stageMetadata(staging: Staging, schema: PrismaSchema.ParsedSchema, set: MetadataSet): void {
   for (const [file, content] of metadataFiles(schema, set)) {
     fs.mkdirSync(path.dirname(path.join(staging.dir, file)), { recursive: true });
@@ -138,7 +138,7 @@ export function verifyStaging(staging: Staging, plan: UpdatePlan): string[] {
     problems.push("the staged lib/parsed-schema.ts does not match the current schema");
   }
   const metadata = readMetadataSet(staging.dir);
-  if (!metadata.schemaMetadata || !metadata.routines) problems.push("the staged schema metadata is incomplete");
+  if (!metadata.schemaMetadata || !metadata.routines || !metadata.views) problems.push("the staged schema metadata is incomplete");
   return problems;
 }
 

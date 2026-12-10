@@ -2,8 +2,9 @@
  * Reading the installed schema: scripts/acaraje-catalog.ts runs each dialect's fixed catalog
  * SELECTs through the panel's own client (with fallbacks for older servers) and keeps credentials
  * out of its errors; normalizeCatalog turns the raw rows into tables with ordered composite keys,
- * referential actions, CHECKs and indexes, plus routines identified by schema and signature, and
- * records what the dialect can't report or the user can't read.
+ * referential actions, CHECKs and indexes, plus routines identified by schema and signature and
+ * ordinary views with their output columns, definitions and dependencies, and records what the
+ * dialect can't report or the user can't read.
  */
 import fs from "fs";
 import os from "os";
@@ -86,6 +87,8 @@ CREATE TABLE "Order" (
 );
 CREATE INDEX "Customer_lower_email" ON "Customer" (lower("email"), "id" DESC);
 CREATE UNIQUE INDEX "Order_open" ON "Order" ("tenantId", "status") WHERE "status" <> 'closed';
+CREATE VIEW "OpenOrder" AS SELECT o."id", c."email", o."status" || '!' AS "flag" FROM "Order" o
+  JOIN "Customer" c ON c."tenantId" = o."tenantId" AND c."id" = o."customerId" WHERE o."status" <> 'closed';
 `;
 
 describe("scripts/acaraje-catalog.ts on SQLite", () => {
@@ -151,10 +154,49 @@ describe("scripts/acaraje-catalog.ts on SQLite", () => {
     expect(table("Order").indexes[0]).toMatchObject({ unique: true, predicate: `"status" <> 'closed'` });
   });
 
-  test("reports routines as unsupported", () => {
+  test("reports routines, view dependencies and view keys as unsupported", () => {
     expect(catalog.routines).toBeNull();
-    expect(catalog.unavailable).toEqual([{ section: "routines", kind: "unsupported", reason: "SQLite has no stored functions or procedures." }]);
+    expect(catalog.unavailable).toEqual([
+      { section: "routines", kind: "unsupported", reason: "SQLite has no stored functions or procedures." },
+      { section: "view-dependencies", kind: "unsupported", reason: "SQLite doesn't record which tables or views a view reads." },
+      { section: "view-keys", kind: "unsupported", reason: "Views have no primary or unique key in the database catalog, so their rows have no identity." },
+    ]);
   });
+
+  test("lists ordinary views, apart from tables, with their output columns and installed definition", () => {
+    expect(catalog.views).toEqual([
+      {
+        id: "/OpenOrder",
+        schema: null,
+        name: "OpenOrder",
+        columns: [
+          { name: "id", type: "INTEGER", nullable: null },
+          { name: "email", type: "TEXT", nullable: null },
+          // An expression has no declared type.
+          { name: "flag", type: null, nullable: null },
+        ],
+        definition: expect.stringMatching(/^CREATE VIEW "OpenOrder" AS SELECT o\."id"/),
+        dependsOn: null,
+      },
+    ]);
+  });
+});
+
+test("a SQLite view whose table was dropped leaves the views unreadable and the tables verified", async () => {
+  const dir = tmp();
+  writeCatalogScriptFile("sqlite", "pure-sql", dir);
+  const { db } = createSqliteKysely(`
+CREATE TABLE "Kept" ("id" INTEGER PRIMARY KEY);
+CREATE TABLE "Gone" ("id" INTEGER PRIMARY KEY);
+CREATE VIEW "KeptIds" AS SELECT "id" FROM "Kept";
+CREATE VIEW "GoneIds" AS SELECT "id" FROM "Gone";
+DROP TABLE "Gone";`);
+  const result = await runGeneratedScript(dir, { "@/lib/db": { db } });
+  const normalized = normalizeCatalog("sqlite", result.results);
+  if (!normalized.ok) throw new Error(normalized.error);
+  expect(normalized.catalog.tables.map((t) => t.name)).toEqual(["Kept"]);
+  expect(normalized.catalog.views).toBeNull();
+  expect(normalized.catalog.unavailable).toContainEqual({ section: "views", kind: "inaccessible", reason: expect.stringContaining("no such table") });
 });
 
 test("the generated script runs only SELECTs, through the Prisma client in Prisma panels", async () => {
@@ -243,6 +285,26 @@ describe("PostgreSQL catalog rows", () => {
         { schema_name: "public", routine_name: "total_sum", kind: "a", identity_arguments: "numeric", returns: "numeric", language: "internal", argument_names: "[]", argument_modes: "[]", argument_types: '["numeric"]', definition: null },
       ],
     },
+    views: {
+      rows: [
+        { schema_name: "public", view_name: "open_orders", definition: " SELECT o.id,\n    o.total\n   FROM orders o\n  WHERE o.total > 0::numeric;" },
+        { schema_name: "reports", view_name: "big orders", definition: null },
+      ],
+    },
+    viewColumns: {
+      rows: [
+        { schema_name: "public", view_name: "open_orders", column_name: "total", position: 2, data_type: "numeric(10,2)" },
+        { schema_name: "public", view_name: "open_orders", column_name: "id", position: 1, data_type: "integer" },
+        { schema_name: "reports", view_name: "big orders", column_name: "id", position: 1, data_type: "integer" },
+      ],
+    },
+    viewDependencies: {
+      rows: [
+        { schema_name: "public", view_name: "open_orders", ref_schema: "public", ref_name: "orders", ref_kind: "r" },
+        { schema_name: "reports", view_name: "big orders", ref_schema: "public", ref_name: "open_orders", ref_kind: "v" },
+        { schema_name: "reports", view_name: "big orders", ref_schema: "reports", ref_name: "monthly", ref_kind: "m" },
+      ],
+    },
   };
   const normalized = normalizeCatalog("postgresql", results);
   if (!normalized.ok) throw new Error(normalized.error);
@@ -313,8 +375,56 @@ describe("PostgreSQL catalog rows", () => {
     expect(partial.ok).toBe(true);
     if (!partial.ok) return;
     expect(partial.catalog.routines).toBeNull();
-    expect(partial.catalog.unavailable).toEqual([{ section: "routines", kind: "inaccessible", reason: "permission denied for table pg_proc" }]);
+    expect(partial.catalog.unavailable).toEqual([
+      { section: "view-keys", kind: "unsupported", reason: expect.any(String) },
+      { section: "routines", kind: "inaccessible", reason: "permission denied for table pg_proc" },
+      { section: "view-definitions", kind: "inaccessible", reason: expect.stringContaining("only to its owner") },
+    ]);
     expect(partial.catalog.tables.length).toBe(2);
+  });
+
+  test("lists views by schema and name with ordered columns, dependencies and the definitions the role may read", () => {
+    expect(catalog.views).toEqual([
+      {
+        id: "public/open_orders",
+        schema: "public",
+        name: "open_orders",
+        columns: [
+          { name: "id", type: "integer", nullable: null },
+          { name: "total", type: "numeric(10,2)", nullable: null },
+        ],
+        definition: " SELECT o.id,\n    o.total\n   FROM orders o\n  WHERE o.total > 0::numeric;",
+        dependsOn: [{ schema: "public", name: "orders", kind: "table" }],
+      },
+      {
+        id: "reports/big%20orders",
+        schema: "reports",
+        name: "big orders",
+        columns: [{ name: "id", type: "integer", nullable: null }],
+        definition: null,
+        dependsOn: [
+          { schema: "public", name: "open_orders", kind: "view" },
+          { schema: "reports", name: "monthly", kind: "materialized-view" },
+        ],
+      },
+    ]);
+    expect(catalog.unavailable).toEqual([
+      { section: "view-keys", kind: "unsupported", reason: expect.any(String) },
+      { section: "view-definitions", kind: "inaccessible", reason: expect.stringContaining("only to its owner") },
+    ]);
+  });
+
+  test("unreadable views leave the tables verified, and unreadable dependencies leave the views listed", () => {
+    const noViews = normalizeCatalog("postgresql", { ...results, viewColumns: { error: "permission denied for table pg_attribute" } });
+    if (!noViews.ok) throw new Error(noViews.error);
+    expect(noViews.catalog.views).toBeNull();
+    expect(noViews.catalog.tables.length).toBe(2);
+    expect(noViews.catalog.unavailable).toContainEqual({ section: "views", kind: "inaccessible", reason: "permission denied for table pg_attribute" });
+
+    const noDependencies = normalizeCatalog("postgresql", { ...results, viewDependencies: { error: "permission denied for table pg_depend" } });
+    if (!noDependencies.ok) throw new Error(noDependencies.error);
+    expect(noDependencies.catalog.views!.map((view) => view.dependsOn)).toEqual([null, null]);
+    expect(noDependencies.catalog.unavailable).toContainEqual({ section: "view-dependencies", kind: "inaccessible", reason: "permission denied for table pg_depend" });
   });
 
   test("a failed table query makes the catalog unverifiable", () => {
@@ -368,6 +478,19 @@ describe("MySQL catalog rows", () => {
         { schema_name: "shop", specific_name: "close_orders", kind: "PROCEDURE", position: 1, mode: "IN", parameter_name: "before", data_type: "date" },
       ],
     },
+    views: {
+      rows: [
+        { schema_name: "shop", view_name: "order_totals", definition: "select `shop`.`orders`.`id` AS `id`,`shop`.`orders`.`total` AS `total` from `shop`.`orders`" },
+        { schema_name: "shop", view_name: "secret_totals", definition: "" },
+      ],
+    },
+    viewColumns: {
+      rows: [
+        { schema_name: "shop", view_name: "order_totals", column_name: "id", position: 1, data_type: "int unsigned", is_nullable: "NO" },
+        { schema_name: "shop", view_name: "order_totals", column_name: "total", position: 2, data_type: "decimal(10,2)", is_nullable: "YES" },
+      ],
+    },
+    viewDependencies: { error: "Unknown table 'VIEW_TABLE_USAGE' in information_schema" },
   };
   const normalized = normalizeCatalog("mysql", results);
   if (!normalized.ok) throw new Error(normalized.error);
@@ -415,8 +538,11 @@ describe("MySQL catalog rows", () => {
 
   test("marks CHECKs unsupported on servers without them and hidden routine definitions as inaccessible", () => {
     expect(catalog.unavailable.map((u) => [u.section, u.kind])).toEqual([
+      ["view-keys", "unsupported"],
       ["checks", "unsupported"],
       ["routine-definitions", "inaccessible"],
+      ["view-dependencies", "unsupported"],
+      ["view-definitions", "inaccessible"],
     ]);
     expect(catalog.routines!.map((r) => [r.kind, r.signature, r.returns, r.definition])).toEqual([
       ["function", "order_total(int)", "decimal(10,2)", "RETURN (SELECT ...)"],
@@ -426,6 +552,25 @@ describe("MySQL catalog rows", () => {
       { name: "before", type: "date", mode: "IN" },
       { name: "closed", type: "int", mode: "OUT" },
     ]);
+  });
+
+  test("reads view columns with the nullability MySQL derives, and hides definitions it withholds", () => {
+    expect(catalog.views).toEqual([
+      {
+        id: "shop/order_totals",
+        schema: "shop",
+        name: "order_totals",
+        columns: [
+          { name: "id", type: "int unsigned", nullable: false },
+          { name: "total", type: "decimal(10,2)", nullable: true },
+        ],
+        definition: "select `shop`.`orders`.`id` AS `id`,`shop`.`orders`.`total` AS `total` from `shop`.`orders`",
+        dependsOn: null,
+      },
+      // MySQL lists an invalid view (one reading a dropped table, say) in VIEWS but gives it no columns.
+      { id: "shop/secret_totals", schema: "shop", name: "secret_totals", columns: [], definition: null, dependsOn: null },
+    ]);
+    expect(catalog.unavailable.find((u) => u.section === "view-dependencies")!.reason).toContain("MySQL before 8.0.13");
   });
 });
 
@@ -442,7 +587,22 @@ describe("inspectCatalog", () => {
       baseDir: dir,
       run: scriptOutput({ ok: true, dialect: "sqlite", results: { objects: { rows: [] }, columns: { rows: [] }, foreignKeys: { rows: [] }, indexes: { rows: [] } } }),
     });
-    expect(result).toEqual({ ok: true, catalog: { dialect: "sqlite", tables: [], routines: null, unavailable: [expect.objectContaining({ section: "routines" })] } });
+    expect(result).toEqual({
+      ok: true,
+      catalog: {
+        dialect: "sqlite",
+        tables: [],
+        routines: null,
+        // An older script runs no view query, so the views are unreadable rather than absent.
+        views: null,
+        unavailable: [
+          expect.objectContaining({ section: "routines" }),
+          expect.objectContaining({ section: "view-dependencies" }),
+          expect.objectContaining({ section: "view-keys" }),
+          expect.objectContaining({ section: "views", kind: "inaccessible" }),
+        ],
+      },
+    });
   });
 
   test("refuses a catalog of another dialect", () => {

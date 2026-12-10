@@ -19,6 +19,11 @@ export type CatalogQuery = {
 
 const PG_USER_SCHEMAS = `n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE 'pg\\_temp%'`;
 
+// The ordinary views (relkind 'v'; materialized views are 'm') a view query lists, as `c` in `n`.
+const PG_PROJECT_VIEWS = `c.relkind = 'v' AND n.nspname = ANY (pg_catalog.current_schemas(false))
+  AND (pg_catalog.pg_has_role(c.relowner, 'USAGE') OR pg_catalog.has_table_privilege(c.oid, 'SELECT'))
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend e WHERE e.classid = 'pg_catalog.pg_class'::regclass AND e.objid = c.oid AND e.deptype = 'e')`;
+
 export const CATALOG_QUERIES: Record<SchemaMetadata.Dialect, Record<string, CatalogQuery>> = {
   postgresql: {
     // The panel connection's effective search path (Prisma's ?schema=, a role or database
@@ -105,6 +110,49 @@ WHERE n.nspname = ANY (pg_catalog.current_schemas(false))
 ORDER BY n.nspname, p.proname, identity_arguments`,
       ],
     },
+    // Ordinary views in the panel connection's search path that the role owns (or belongs to the
+    // owning role of) or may SELECT from, with the definition only when it owns the view, like
+    // routines. Views an extension installed aren't the project's.
+    views: {
+      required: false,
+      sql: [
+        `SELECT n.nspname AS schema_name, c.relname AS view_name,
+       CASE WHEN pg_catalog.pg_has_role(c.relowner, 'USAGE') THEN pg_catalog.pg_get_viewdef(c.oid, true) END AS definition
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE ${PG_PROJECT_VIEWS}
+ORDER BY n.nspname, c.relname`,
+      ],
+    },
+    viewColumns: {
+      required: false,
+      sql: [
+        `SELECT n.nspname AS schema_name, c.relname AS view_name, a.attname AS column_name, a.attnum AS position,
+       pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type
+FROM pg_catalog.pg_attribute a
+JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE a.attnum > 0 AND NOT a.attisdropped AND ${PG_PROJECT_VIEWS}
+ORDER BY n.nspname, c.relname, a.attnum`,
+      ],
+    },
+    // The relations each view's rewrite rule reads (one row per relation, not per column).
+    viewDependencies: {
+      required: false,
+      sql: [
+        `SELECT DISTINCT n.nspname AS schema_name, c.relname AS view_name, rn.nspname AS ref_schema, r.relname AS ref_name,
+       r.relkind::text AS ref_kind
+FROM pg_catalog.pg_rewrite rw
+JOIN pg_catalog.pg_class c ON c.oid = rw.ev_class
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_rewrite'::regclass AND d.objid = rw.oid
+  AND d.refclassid = 'pg_catalog.pg_class'::regclass
+JOIN pg_catalog.pg_class r ON r.oid = d.refobjid
+JOIN pg_catalog.pg_namespace rn ON rn.oid = r.relnamespace
+WHERE r.oid <> c.oid AND ${PG_PROJECT_VIEWS}
+ORDER BY n.nspname, c.relname, rn.nspname, r.relname`,
+      ],
+    },
   },
 
   mysql: {
@@ -186,6 +234,39 @@ WHERE SPECIFIC_SCHEMA = DATABASE() AND ORDINAL_POSITION > 0
 ORDER BY SPECIFIC_NAME, ORDINAL_POSITION`,
       ],
     },
+    // VIEW_DEFINITION is empty unless the user defined the view or holds SHOW VIEW on it.
+    views: {
+      required: false,
+      sql: [
+        `SELECT TABLE_SCHEMA AS schema_name, TABLE_NAME AS view_name, VIEW_DEFINITION AS definition
+FROM information_schema.VIEWS
+WHERE TABLE_SCHEMA = DATABASE()
+ORDER BY TABLE_NAME`,
+      ],
+    },
+    viewColumns: {
+      required: false,
+      sql: [
+        `SELECT c.TABLE_SCHEMA AS schema_name, c.TABLE_NAME AS view_name, c.COLUMN_NAME AS column_name,
+       c.ORDINAL_POSITION AS position, c.COLUMN_TYPE AS data_type, c.IS_NULLABLE AS is_nullable
+FROM information_schema.COLUMNS c
+JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
+WHERE c.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'VIEW'
+ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION`,
+      ],
+    },
+    // VIEW_TABLE_USAGE exists from MySQL 8.0.13; older servers (and MariaDB) can't say what a view reads.
+    viewDependencies: {
+      required: false,
+      sql: [
+        `SELECT u.VIEW_SCHEMA AS schema_name, u.VIEW_NAME AS view_name, u.TABLE_SCHEMA AS ref_schema, u.TABLE_NAME AS ref_name,
+       t.TABLE_TYPE AS ref_kind
+FROM information_schema.VIEW_TABLE_USAGE u
+LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = u.TABLE_SCHEMA AND t.TABLE_NAME = u.TABLE_NAME
+WHERE u.VIEW_SCHEMA = DATABASE()
+ORDER BY u.VIEW_NAME, u.TABLE_SCHEMA, u.TABLE_NAME`,
+      ],
+    },
   },
 
   sqlite: {
@@ -234,13 +315,43 @@ WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND ii.key =
 ORDER BY m.name, il.name, ii.seqno`,
       ],
     },
+    // SQLite keeps each view's CREATE VIEW text. table_info works on views too, but fails for all of
+    // them when one view reads a table that no longer exists: the views are then reported unreadable.
+    views: {
+      required: false,
+      sql: [
+        `SELECT name AS view_name, sql AS definition FROM sqlite_master
+WHERE type = 'view' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+ORDER BY name`,
+      ],
+    },
+    viewColumns: {
+      required: false,
+      sql: [
+        `SELECT m.name AS view_name, p.cid AS position, p.name AS column_name, p.type AS data_type
+FROM sqlite_master m JOIN pragma_table_info(m.name) p
+WHERE m.type = 'view' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+ORDER BY m.name, p.cid`,
+      ],
+    },
   },
 };
 
+// No catalog declares a key for an ordinary view, so a view row has no identity the panel could use.
+const VIEW_KEYS: SchemaMetadata.Unavailable = {
+  section: "view-keys",
+  kind: "unsupported",
+  reason: "Views have no primary or unique key in the database catalog, so their rows have no identity.",
+};
+
 const UNSUPPORTED: Record<SchemaMetadata.Dialect, SchemaMetadata.Unavailable[]> = {
-  postgresql: [],
-  mysql: [],
-  sqlite: [{ section: "routines", kind: "unsupported", reason: "SQLite has no stored functions or procedures." }],
+  postgresql: [VIEW_KEYS],
+  mysql: [VIEW_KEYS],
+  sqlite: [
+    { section: "routines", kind: "unsupported", reason: "SQLite has no stored functions or procedures." },
+    { section: "view-dependencies", kind: "unsupported", reason: "SQLite doesn't record which tables or views a view reads." },
+    VIEW_KEYS,
+  ],
 };
 
 /** What each query returned: its rows, or why it failed. */
@@ -299,6 +410,11 @@ export function routineId(schema: string | null, signature: string): string {
   return [schema ?? "", signature].map(encodeURIComponent).join("/");
 }
 
+/** A view's id: its schema and name, each URI-encoded, so it is safe in a route segment. */
+export function viewId(schema: string | null, name: string): string {
+  return [schema ?? "", name].map(encodeURIComponent).join("/");
+}
+
 const tableKey = (schema: string | null, name: string) => `${schema ?? ""}\u0000${name}`;
 
 // Tables in first-seen order, created on demand.
@@ -340,6 +456,90 @@ const ACTION_NAMES: Record<string, SchemaMetadata.ReferentialAction> = {
 
 function action(value: unknown): SchemaMetadata.ReferentialAction | null {
   return ACTION_NAMES[(text(value) ?? "").toUpperCase()] ?? null;
+}
+
+// --- Views (every dialect) ------------------------------------------------------------------------
+
+const DEPENDENCY_KINDS: Record<string, SchemaMetadata.ViewDependency["kind"]> = {
+  // pg_class.relkind
+  r: "table",
+  p: "table",
+  v: "view",
+  m: "materialized-view",
+  f: "foreign-table",
+  // information_schema.TABLES.TABLE_TYPE
+  "BASE TABLE": "table",
+  VIEW: "view",
+};
+
+const HIDDEN_VIEW_DEFINITIONS: Record<SchemaMetadata.Dialect, string> = {
+  postgresql: "PostgreSQL shows a view's definition here only to its owner (or a member of the owning role), so the panel's database role can't read the others.",
+  mysql: "MySQL shows a view's definition only to its definer or a user with the SHOW VIEW privilege on it.",
+  sqlite: "SQLite didn't return the definition of some views.",
+};
+
+/**
+ * The ordinary views one catalog read listed, or null when they couldn't be read: their output
+ * columns are what a panel page queries, so a view without them isn't listed at all. Dependencies
+ * and definitions are optional details, recorded as unavailable when missing.
+ */
+function catalogViews(dialect: SchemaMetadata.Dialect, results: QueryResults, unavailable: SchemaMetadata.Unavailable[]): SchemaMetadata.View[] | null {
+  const error = failed(results, "views") ?? failed(results, "viewColumns");
+  if (error) {
+    unavailable.push({ section: "views", kind: "inaccessible", reason: error });
+    return null;
+  }
+
+  const keyOf = (row: Row) => tableKey(text(row.schema_name), text(row.view_name)!);
+  const columns = new Map(groupRows(rowsOf(results, "viewColumns"), keyOf).map((group) => [keyOf(group[0]), group]));
+
+  let dependencies: Map<string, Row[]> | null = null;
+  if (dialect !== "sqlite") {
+    const dependencyError = failed(results, "viewDependencies");
+    if (dependencyError === null) {
+      dependencies = new Map(groupRows(rowsOf(results, "viewDependencies"), keyOf).map((group) => [keyOf(group[0]), group]));
+    } else if (dialect === "mysql") {
+      unavailable.push({
+        section: "view-dependencies",
+        kind: "unsupported",
+        reason: `What each view reads couldn't be listed (${dependencyError}); MySQL before 8.0.13 has no VIEW_TABLE_USAGE.`,
+      });
+    } else {
+      unavailable.push({ section: "view-dependencies", kind: "inaccessible", reason: dependencyError });
+    }
+  }
+
+  const views = rowsOf(results, "views").map((row): SchemaMetadata.View => {
+    const schema = text(row.schema_name);
+    const name = text(row.view_name)!;
+    const key = keyOf(row);
+    return {
+      id: viewId(schema, name),
+      schema,
+      name,
+      columns: (columns.get(key) ?? [])
+        .sort((a, b) => num(a.position) - num(b.position))
+        .map((column) => ({
+          name: text(column.column_name)!,
+          type: nonEmpty(column.data_type),
+          // Only MySQL derives a view column's nullability; PostgreSQL and SQLite report every one as nullable.
+          nullable: dialect === "mysql" ? bool(column.is_nullable) : null,
+        })),
+      definition: nonEmpty(row.definition),
+      dependsOn: dependencies
+        ? (dependencies.get(key) ?? []).map((dependency) => ({
+            schema: text(dependency.ref_schema),
+            name: text(dependency.ref_name)!,
+            kind: DEPENDENCY_KINDS[text(dependency.ref_kind) ?? ""] ?? "other",
+          }))
+        : null,
+    };
+  });
+
+  if (views.some((view) => view.definition === null)) {
+    unavailable.push({ section: "view-definitions", kind: "inaccessible", reason: HIDDEN_VIEW_DEFINITIONS[dialect] });
+  }
+  return views;
 }
 
 // --- PostgreSQL -----------------------------------------------------------------------------------
@@ -481,7 +681,8 @@ function postgresCatalog(results: QueryResults): SchemaMetadata.Catalog {
 
   const [searchPathRow] = rowsOf(results, "searchPath");
   const searchPath = searchPathRow ? jsonArray<string>(searchPathRow.schemas) : [];
-  return { dialect: "postgresql", tables: tables.list(), routines, unavailable, searchPath };
+  const views = catalogViews("postgresql", results, unavailable);
+  return { dialect: "postgresql", tables: tables.list(), routines, views, unavailable, searchPath };
 }
 
 // --- MySQL ----------------------------------------------------------------------------------------
@@ -618,7 +819,8 @@ function mysqlCatalog(results: QueryResults): SchemaMetadata.Catalog {
     }
   }
 
-  return { dialect: "mysql", tables: tables.list(), routines, unavailable };
+  const views = catalogViews("mysql", results, unavailable);
+  return { dialect: "mysql", tables: tables.list(), routines, views, unavailable };
 }
 
 // --- SQLite ---------------------------------------------------------------------------------------
@@ -708,7 +910,9 @@ function sqliteCatalog(results: QueryResults): SchemaMetadata.Catalog {
     });
   }
 
-  return { dialect: "sqlite", tables: tables.list(), routines: null, unavailable: [] };
+  const unavailable: SchemaMetadata.Unavailable[] = [];
+  const views = catalogViews("sqlite", results, unavailable);
+  return { dialect: "sqlite", tables: tables.list(), routines: null, views, unavailable };
 }
 
 export type NormalizeResult = { ok: true; catalog: SchemaMetadata.Catalog } | { ok: false; error: string };

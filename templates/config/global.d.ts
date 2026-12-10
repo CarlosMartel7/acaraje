@@ -351,7 +351,15 @@ declare namespace SchemaMetadata {
   type Dialect = "postgresql" | "mysql" | "sqlite";
 
   /** Catalog details that may be missing: the dialect can't report them, or the database user can't read them. */
-  type CatalogSection = "checks" | "generated" | "routines" | "routine-definitions";
+  type CatalogSection =
+    | "checks"
+    | "generated"
+    | "routines"
+    | "routine-definitions"
+    | "views"
+    | "view-definitions"
+    | "view-dependencies"
+    | "view-keys";
 
   interface Unavailable {
     section: CatalogSection;
@@ -381,12 +389,48 @@ declare namespace SchemaMetadata {
     definition: string | null;
   }
 
+  /** One output column of a view, in output order. */
+  interface ViewColumn {
+    name: string;
+    /** The type the catalog reports; null when it reports none (SQLite expressions often have none). */
+    type: string | null;
+    /** null when the dialect doesn't derive it for views (PostgreSQL, SQLite). */
+    nullable: boolean | null;
+  }
+
+  /** A relation a view's definition reads. */
+  interface ViewDependency {
+    schema: string | null;
+    name: string;
+    kind: "table" | "view" | "materialized-view" | "foreign-table" | "other";
+  }
+
+  /**
+   * An installed ordinary view (materialized views aren't listed), identified by schema and name.
+   * Catalogs declare no key for a view, so its rows have no identity (see the "view-keys" entry).
+   */
+  interface View {
+    id: string;
+    schema: string | null;
+    name: string;
+    columns: ViewColumn[];
+    /**
+     * The stored definition as the catalog keeps it: the SELECT (PostgreSQL, MySQL) or the whole
+     * CREATE VIEW statement (SQLite). null when the catalog doesn't expose it to this user.
+     */
+    definition: string | null;
+    /** The relations it reads; null when the catalog can't say (see unavailable). */
+    dependsOn: ViewDependency[] | null;
+  }
+
   /** The installed schema as one catalog read saw it. */
   interface Catalog {
     dialect: Dialect;
     tables: Table[];
     /** null when routines couldn't be read (see unavailable). */
     routines: Routine[] | null;
+    /** null when views couldn't be read (see unavailable). */
+    views: View[] | null;
     unavailable: Unavailable[];
     /**
      * PostgreSQL only: the panel connection's effective search path, in order. An unqualified table
@@ -441,6 +485,11 @@ declare namespace SchemaMetadata {
   /** lib/parsed-routines.ts (server-only), published together with the Snapshot. */
   type RoutineSnapshot =
     | { status: "verified"; verifiedAt: string; dialect: Dialect; routines: Routine[] | null; unavailable: Unavailable[] }
+    | { status: "unavailable"; reason: string };
+
+  /** lib/parsed-views.ts (server-only), published together with the Snapshot. */
+  type ViewSnapshot =
+    | { status: "verified"; verifiedAt: string; dialect: Dialect; views: View[] | null; unavailable: Unavailable[] }
     | { status: "unavailable"; reason: string };
 }
 
