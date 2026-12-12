@@ -1,7 +1,7 @@
 import * as p from "@clack/prompts";
 
 import { UpdateConfig, loadUpdateConfig } from "../update/config";
-import { Runners, applyProposal, checkSavedProposal, confirmProposal, isTransactional, recordPrismaMigration } from "../triggers/apply";
+import { Runners, applyProposal, checkPrismaTriggerDatasource, checkSavedProposal, confirmProposal, isTransactional, recordPrismaMigration } from "../triggers/apply";
 import { PreparedMigration, describeProposal, findPreparedMigration, readProposal, writeMigration } from "../triggers/proposal-file";
 import { syncTriggers } from "../triggers/sync";
 import { panelDialect } from "../update/plan";
@@ -92,6 +92,10 @@ export async function runTriggers(
     prompts.note(summary(proposal, prepared), "Trigger change");
   }
 
+  if (config.orm === "prisma") {
+    const datasource = checkPrismaTriggerDatasource(config);
+    if (!datasource.ok) return { ok: false, message: datasource.error };
+  }
   const target = `${check.target.dialect} · ${check.target.database}`;
   if (!(await prompts.ask(`Apply this change to ${target} now?`))) {
     return { ok: true, message: `Not applied: the database wasn't changed. Apply it later with \`npx acaraje triggers apply ${id}\`.` };

@@ -45,6 +45,25 @@ export const isTransactional = (dialect: Triggers.Dialect) => dialect !== "mysql
 
 export type ApplyResult = { ok: true } | { ok: false; error: string };
 
+/** The normal Prisma client and Prisma's schema engine must use the same datasource. */
+export function checkPrismaTriggerDatasource(config: UpdateConfig): ApplyResult {
+  let source: string;
+  try {
+    source = fs.readFileSync(config.schemaFile, "utf-8");
+  } catch {
+    return { ok: false, error: "Cannot read the Prisma datasource for this migration." };
+  }
+  const datasources = [...source.matchAll(/^\s*datasource\s+\w+\s*\{([^}]+)\}/gm)];
+  const datasource = datasources.length === 1 ? datasources[0][1] : "";
+  const settings = datasource.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("//"));
+  const standard = settings.length === 2 &&
+    settings.some((line) => /^provider\s*=\s*"(postgresql|sqlite|mysql)"\s*(?:\/\/.*)?$/.test(line)) &&
+    settings.some((line) => /^url\s*=\s*env\(\s*"DATABASE_URL"\s*\)\s*(?:\/\/.*)?$/.test(line));
+  return standard
+    ? { ok: true }
+    : { ok: false, error: "The Prisma datasource must use DATABASE_URL without a separate directUrl or additional datasource settings for guided apply. You can prepare the SQL and apply it through your project's migration workflow." };
+}
+
 type ScriptApply = { ok: true; executed: number } | { ok: false; error: string; executed?: number };
 
 /**
@@ -76,6 +95,8 @@ export function applyProposal(config: UpdateConfig, proposal: Triggers.Proposal,
     return result.ok ? { ok: true } : { ok: false, error: redactCredentials(result.error, baseDir) };
   }
 
+  const datasource = checkPrismaTriggerDatasource(config);
+  if (!datasource.ok) return datasource;
   const scriptDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-triggers-"));
   try {
     const script = path.join(scriptDir, `${proposal.id}.sql`);

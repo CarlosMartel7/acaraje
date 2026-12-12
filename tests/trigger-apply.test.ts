@@ -71,6 +71,10 @@ function project({ orm = "pure-sql", prismaMigrations = false }: { orm?: "prisma
   fs.writeFileSync(path.join(dir, "node_modules", "tsx", "dist", "cli.mjs"), "");
   if (orm === "prisma") installFakePrismaCli(dir);
   const schemaFile = path.join(dir, orm === "prisma" ? "prisma/schema.prisma" : "database/schema.sql");
+  if (orm === "prisma") {
+    fs.mkdirSync(path.dirname(schemaFile), { recursive: true });
+    fs.writeFileSync(schemaFile, 'datasource db {\n  provider = "sqlite"\n  url = env("DATABASE_URL")\n}\n');
+  }
   if (prismaMigrations) fs.mkdirSync(path.join(dir, "prisma", "migrations"), { recursive: true });
 
   const db = new DatabaseSync(path.join(dir, "dev.db"));
@@ -354,6 +358,20 @@ describe("Prisma panels", () => {
     expect((await go(p, "prepare", id)).ok).toBe(true);
     expect(fs.readdirSync(path.join(p.dir, "prisma", "trigger-migrations"))).toEqual([`20261211123456_acaraje_triggers_${id}.sql`]);
     expect(p.calls).not.toContain("prisma migrate resolve");
+  });
+
+  test("a separate Prisma migration target is refused without touching the database", async () => {
+    const p = project({ orm: "prisma" });
+    const id = await save(p, enableCapture);
+    const source = fs.readFileSync(p.config.schemaFile, "utf-8");
+    fs.writeFileSync(p.config.schemaFile, source.replace("}", '  directUrl = env("DIRECT_URL")\n}'));
+    expect((await go(p, "prepare", id, prompts(), { prepareOnly: true })).ok).toBe(true);
+    const ui = prompts(true);
+    const result = await go(p, "apply", id, ui);
+    expect(result).toMatchObject({ ok: false, message: expect.stringContaining("directUrl") });
+    expect(ui.asked).toEqual([]);
+    expect(p.calls).not.toContain("prisma db execute");
+    expect(triggerNames(p)).toEqual([]);
   });
 
   test("the SQL handed to prisma db execute is wrapped in a transaction, except on MySQL", () => {

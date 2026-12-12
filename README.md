@@ -1122,6 +1122,8 @@ never changes the database itself.
 
 The guided editor refuses a MySQL edit that could reorder triggers for the same action or a capture change that names audit triggers in multiple PostgreSQL schemas. Use an explicit migration for those cases, then run `npx acaraje triggers sync`.
 
+Guided apply on a Prisma panel requires its standard datasource with `url = env("DATABASE_URL")`. If your schema has a separate migration URL, use `prepare --prepare-only` and review the SQL in your own migration workflow.
+
 ### Reading the catalog
 
 The catalog is read by `scripts/acaraje-triggers.ts`. The CLI runs it with your project's tsx,

@@ -34,7 +34,7 @@ test("captured tables are those with marked audit triggers, whatever the trigger
     const modules = queryModules(db);
     await modules.syncTriggers();
     const { setup } = await modules.queries.listAuditEvents(modules.run, modules.queries.auditListInput.parse({}));
-    expect(setup).toEqual({ state: "ready", capture: { status: "verified", inspectedAt: "2026-12-11T10:00:00.000Z", tables: ["Product"] } });
+    expect(setup).toEqual({ state: "ready", capturedTables: ["Product"], capture: { status: "verified", inspectedAt: "2026-12-11T10:00:00.000Z", tables: ["Product"] } });
   } finally {
     await db.close();
   }
@@ -46,7 +46,7 @@ test("before the catalog has been read, which tables are captured is unknown, no
     await db.exec(auditLogSql("sqlite"));
     const modules = queryModules(db);
     const { setup } = await modules.queries.listAuditEvents(modules.run, modules.queries.auditListInput.parse({}));
-    expect(setup).toEqual({ state: "ready", capture: { status: "unavailable", reason: "The trigger catalog hasn't been read yet." } });
+    expect(setup).toEqual({ state: "ready", capturedTables: [], capture: { status: "unavailable", reason: "The trigger catalog hasn't been read yet." } });
   } finally {
     await db.close();
   }
