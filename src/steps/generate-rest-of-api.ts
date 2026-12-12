@@ -17,6 +17,15 @@ import writeRoutinesLib from '../../templates/lib/routines'
 import writeRoutinesRoute from '../../templates/api/routines/route'
 import writeRoutineDetailRoute from '../../templates/api/routines/[id]/route'
 import writeRoutinesRouter from '../../templates/trpc/routers/routines'
+import writeViewCatalog from '../../templates/lib/views/catalog'
+import writeViewFilters from '../../templates/lib/views/filters'
+import writeViewRead from '../../templates/lib/views/read'
+import writeViewExposure, { DEFAULT_VIEW_EXPOSURE, VIEW_EXPOSURE_FILE } from '../../templates/lib/views/exposure'
+import writeViewManage from '../../templates/lib/views/manage'
+import writeViewExposureRoute from '../../templates/api/views/exposure/route'
+import writeViewsRoute from '../../templates/api/views/route'
+import writeViewRowsRoute from '../../templates/api/views/rows/route'
+import writeViewsRouter from '../../templates/trpc/routers/views'
 
 export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
   // Shared by the Relations route of both API layers.
@@ -24,6 +33,18 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
   fs.writeFileSync(path.join(baseDir, "lib", "schema-metadata.ts"), writeSchemaMetadataLib().toString())
   // The only importer of lib/parsed-routines.ts, for the Functions & Procedures endpoints of both layers.
   fs.writeFileSync(path.join(baseDir, "lib", "routines.ts"), writeRoutinesLib().toString())
+  // Database Views: lib/views/catalog.ts is the only importer of lib/parsed-views.ts; read.ts reads a
+  // page of rows through lib/views/database.ts (written by generate-crud, which knows the client).
+  const viewsDir = path.join(baseDir, "lib", "views")
+  fs.mkdirSync(viewsDir, { recursive: true })
+  fs.writeFileSync(path.join(viewsDir, "catalog.ts"), writeViewCatalog().toString())
+  fs.writeFileSync(path.join(viewsDir, "filters.ts"), writeViewFilters().toString())
+  fs.writeFileSync(path.join(viewsDir, "read.ts"), writeViewRead().toString())
+  fs.writeFileSync(path.join(viewsDir, "exposure.ts"), writeViewExposure().toString())
+  fs.writeFileSync(path.join(viewsDir, "manage.ts"), writeViewManage().toString())
+  // The project's removed-page choices: created once, then only the local panel changes it.
+  const exposureFile = path.join(baseDir, VIEW_EXPOSURE_FILE)
+  if (!fs.existsSync(exposureFile)) fs.writeFileSync(exposureFile, DEFAULT_VIEW_EXPOSURE)
 
   if (api === "trpc") {
     const routersDir = path.join(baseDir, "server", "trpc", "routers")
@@ -33,6 +54,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
       "schemas.ts": writeSchemasRouter,
       "relations.ts": writeRelationsRouter,
       "routines.ts": writeRoutinesRouter,
+      "views.ts": writeViewsRouter,
       "stats.ts": writeStatsRouter,
       "triggers.ts": writeTriggersRouter,
     }
@@ -48,6 +70,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
     schemas: writeSchemasRoute,
     relations: writeRelationsRoute,
     routines: writeRoutinesRoute,
+    views: writeViewsRoute,
     stats: writeStatsRoute,
     triggers: writeTriggersRoute,
     "triggers/detail": writeTriggerDetailRoute,
@@ -63,4 +86,10 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
   const routineDir = path.join(apiDir, "routines", "[id]")
   fs.mkdirSync(routineDir, { recursive: true })
   fs.writeFileSync(path.join(routineDir, "route.ts"), writeRoutineDetailRoute().toString())
+  const viewRowsDir = path.join(apiDir, "views", "rows")
+  fs.mkdirSync(viewRowsDir, { recursive: true })
+  fs.writeFileSync(path.join(viewRowsDir, "route.ts"), writeViewRowsRoute().toString())
+  const viewExposureDir = path.join(apiDir, "views", "exposure")
+  fs.mkdirSync(viewExposureDir, { recursive: true })
+  fs.writeFileSync(path.join(viewExposureDir, "route.ts"), writeViewExposureRoute().toString())
 }

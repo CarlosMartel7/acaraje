@@ -11,6 +11,8 @@ const parseRecordId = imp("parseRecordId@@/lib/crud/record-ids");
 const Prisma = imp("Prisma@@prisma/client");
 const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
+const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
+const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
 
 // The delegate expression ("prisma.product") as reached through a transaction client ("tx.product").
 const inTransaction = (prisma: string) => prisma.replace(/^prisma\./, "tx.");
@@ -58,10 +60,16 @@ export async function PUT(
 
   try {
     const body = await req.json();
-    const sanitized = ${sanitizeInput}(body) as ${Prisma}.${modelName}UncheckedUpdateInput;
+    // Mapped fields (file references, colors) are validated; references the record already holds are kept.
+    const sanitized = {
+      ...${sanitizeInput}(body),
+      ...(await ${prepareMappedFields}(${JSON.stringify(modelName)}, body, { action: "update", readCurrent: () => ${prisma}.findUnique({ where: { id } }) })),
+    } as ${Prisma}.${modelName}UncheckedUpdateInput;
     const record = await ${withAuditContext}(prisma, await ${panelAuditContext}("Update"), (tx) => ${inTransaction(prisma)}.update({ where: { id }, data: sanitized }));
     return ${NextResponse}.json(record);
   } catch (err: any) {
+    // A mapped field's value was refused: nothing was written, and each problem names its field.
+    if (err instanceof ${FieldValidationError}) return ${NextResponse}.json({ error: err.message, fieldIssues: err.fieldIssues }, { status: err.status });
     // Nothing was changed; the message tells the user to retry in smaller batches.
     if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json({ error: err.message }, { status: 500 });

@@ -23,6 +23,12 @@ export function loadGeneratedModule(appDir: string, file: string, givenStubs: Re
   const load = (filePath: string): any => {
     const cached = cache.get(filePath);
     if (cached) return cached.exports;
+    // A JSON import (resolveJsonModule) is its parsed data.
+    if (filePath.endsWith(".json")) {
+      const json = { exports: JSON.parse(fs.readFileSync(filePath, "utf-8")) };
+      cache.set(filePath, json);
+      return json.exports;
+    }
 
     const { code } = transformSync(fs.readFileSync(filePath, "utf-8"), {
       filename: filePath,

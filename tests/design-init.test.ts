@@ -101,6 +101,7 @@ describe("initDesignFile", () => {
         DATABASE: { config: { orm: "prisma", schemaPath: "/prisma" } },
         STORAGE: { enable: true, config: { provider: "minio" } },
         AUTH: { config: { mode: "env" } },
+        FIELDS: { config: { mappings: [] } },
       },
     });
   });
@@ -119,6 +120,7 @@ describe("initDesignFile", () => {
       DATABASE: { config: { orm: "pure-sql", provider: "sqlite", schemaPath: "/db" } },
       STORAGE: { enable: true, config: { provider: "gcs" } },
       AUTH: { config: { mode: "env" } },
+      FIELDS: { config: { mappings: [] } },
     });
   });
 

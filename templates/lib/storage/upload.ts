@@ -19,6 +19,34 @@ export interface DriveUpload {
   displayName?: string;
   /** The version of the existing file the admin reviewed and chose to replace. */
   replaceVersion?: string;
+  /** Limits of the record field the file is uploaded for (see fieldUploadRestrictions). */
+  restrictions?: UploadRestrictions;
+}
+
+/** A mapped file field's limits, applied to an upload made from its picker. */
+export interface UploadRestrictions {
+  field: string;
+  acceptedMimeTypes: string[] | null;
+  maxSizeBytes: number | null;
+}
+
+/**
+ * The limits of the mapped file field an upload names ("Model.field", sent by the record forms'
+ * picker), or undefined when it names none (a Drive upload). A name that isn't a mapped file field
+ * is refused. The field mappings are loaded only when a field is named.
+ */
+export async function fieldUploadRestrictions(field: unknown): Promise<UploadRestrictions | undefined> {
+  if (field === null || field === undefined || field === "") return undefined;
+  const [model, name] = typeof field === "string" ? field.split(".", 2) : [];
+  const { fieldMapping } = await import("@/lib/crud/field-mappings");
+  const mapping = model && name ? fieldMapping(model, name) : null;
+  if (!mapping || mapping.kind !== "file") throw new StorageRequestError(\`"\${String(field)}" is not a file field\`);
+  return { field: String(field), acceptedMimeTypes: mapping.acceptedMimeTypes, maxSizeBytes: mapping.maxSizeBytes };
+}
+
+function acceptsType(accepted: string[], type: string): boolean {
+  const base = type.toLowerCase().split(";")[0].trim();
+  return accepted.some((entry) => (entry.endsWith("/*") ? base.startsWith(entry.slice(0, -1)) : base === entry));
 }
 
 export type DriveUploadResult = Storage.UploadResult;
@@ -84,14 +112,33 @@ function formatBytes(bytes: number): string {
   return \`\${(bytes / (1024 * 1024)).toFixed(1).replace(/\\.0$/, "")} MB\`;
 }
 
+/** A size and the limit it exceeds, written so they read differently: exact bytes when rounding
+ *  would make them look equal. lib/crud/field-values.ts has the same rule for saves. */
+function sizeOverLimit(size: number, limit: number): [string, string] {
+  if (formatBytes(size) !== formatBytes(limit)) return [formatBytes(size), formatBytes(limit)];
+  return [\`\${size.toLocaleString("en-US")} bytes\`, \`\${limit.toLocaleString("en-US")} bytes\`];
+}
+
 /**
  * Stores an uploaded file at \`<folder>/<name>\`. Without \`replaceVersion\` the path must be free;
  * with it, the file there must still be at that version. Otherwise nothing is written and the
  * result is a conflict carrying the file that is there now, for the admin to review again.
  */
-export async function uploadDriveFile({ file, folderId, displayName, replaceVersion }: DriveUpload): Promise<DriveUploadResult> {
+export async function uploadDriveFile({ file, folderId, displayName, replaceVersion, restrictions }: DriveUpload): Promise<DriveUploadResult> {
   if (!folderId.trim()) throw new StorageRequestError("No folderId provided");
   const name = displayName?.trim() || file.name;
+
+  // A record field's own limits, checked before anything is stored (the save checks them again).
+  if (restrictions) {
+    const type = file.type || "application/octet-stream";
+    if (restrictions.acceptedMimeTypes && !acceptsType(restrictions.acceptedMimeTypes, type)) {
+      throw new StorageRequestError(\`"\${name}" is \${type}; \${restrictions.field} accepts \${restrictions.acceptedMimeTypes.join(", ")}\`);
+    }
+    if (restrictions.maxSizeBytes !== null && file.size > restrictions.maxSizeBytes) {
+      const [size, limit] = sizeOverLimit(file.size, restrictions.maxSizeBytes);
+      throw new FileTooLargeError(\`"\${name}" is \${size}, more than the \${limit} \${restrictions.field} accepts\`);
+    }
+  }
 
   const limit = getUploadLimitBytes();
   if (limit !== null && file.size > limit) {

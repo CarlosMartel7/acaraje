@@ -2,7 +2,8 @@ import fs from "fs";
 import path from "path";
 import { prismaParser } from "../steps/prisma-parser";
 import { sqlParser } from "../steps/sql-parser";
-import { panelSchema } from "../auth/panel-schema";
+import { authModelNames, panelSchema } from "../auth/panel-schema";
+import { validateFieldMappings } from "../fields/validate";
 import { ResolvedBetterAuth, validateBetterAuth } from "../auth/validate";
 import { AUTH_FINGERPRINT_FILE, AUTH_FINGERPRINT_PREFIX, authFingerprint, readAuthFingerprint } from "../auth/fingerprint";
 import { isBetterAuth } from "../shared/design-config";
@@ -66,6 +67,18 @@ function staleSignInMessage(config: UpdateConfig, resolved: ResolvedBetterAuth, 
   );
 }
 
+// FIELDS.config.mappings must still fit the schema: a mapped field that was removed, renamed or
+// retyped would leave the forms and write validation pointing at a value the column can't hold.
+function fieldMappingIssues(config: UpdateConfig, schema: PrismaSchema.ParsedSchema): string[] {
+  const database = config.design.DATABASE.config;
+  const result = validateFieldMappings(config.design.FIELDS.config.mappings, schema, {
+    orm: config.orm,
+    provider: database.orm === "pure-sql" ? database.provider : schema.datasource?.provider,
+    excludedModels: isBetterAuth(config.design) ? authModelNames(config.design.AUTH.config) : [],
+  });
+  return result.ok ? [] : result.issues;
+}
+
 // The current schema as the generic panel sees it: in a Better Auth panel, without the mapped
 // authentication models (see src/auth/panel-schema.ts), exactly as init generated it.
 
@@ -96,6 +109,17 @@ export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.
   // Every mapped model resolved above, so this only fails on a bug.
   if (!panel.ok) return { ok: false, message: panel.issues.join("\n") };
   const currentSchema = panel.schema;
+  const fieldIssues = fieldMappingIssues(config, parsed);
+  if (fieldIssues.length) {
+    return {
+      ok: false,
+      message:
+        "The schema no longer fits the field mappings in acaraje-design.json:\n" +
+        fieldIssues.map((issue) => `  - ${issue}`).join("\n") +
+        "\nUpdate or remove those entries under FIELDS.config.mappings (or revert the schema change), then run the " +
+        "update again. Nothing was changed and no migration ran.",
+    };
+  }
   const changeSet = diffSchemas(generated.schema, currentSchema);
   const routes = planRoutes({
     changeSet,

@@ -3,12 +3,20 @@ import { DeclaredTable, reconcileTables } from "./reconcile";
 import { catalogDialect } from "./dialect";
 
 // The panel's metadata set: lib/parsed-schema.ts's schemaMetadata (declarations reconciled with the
-// catalog) and lib/parsed-routines.ts (the routines the catalog listed). Both always come from the
-// same refresh: built together here and published together by the caller.
+// catalog), lib/parsed-routines.ts (the routines the catalog listed) and lib/parsed-views.ts (the
+// views it listed). All three always come from the same refresh: built together here and published
+// together by the caller.
 
 export const NOT_INSPECTED_REASON = "The database catalog hasn't been read yet.";
 
-export type MetadataSet = { schemaMetadata: SchemaMetadata.Snapshot; routines: SchemaMetadata.RoutineSnapshot };
+export type MetadataSet = {
+  schemaMetadata: SchemaMetadata.Snapshot;
+  routines: SchemaMetadata.RoutineSnapshot;
+  views: SchemaMetadata.ViewSnapshot;
+};
+
+const ROUTINE_SECTIONS: SchemaMetadata.CatalogSection[] = ["routines", "routine-definitions"];
+const VIEW_SECTIONS: SchemaMetadata.CatalogSection[] = ["views", "view-definitions", "view-dependencies", "view-keys"];
 
 export type MetadataContext = {
   orm: "prisma" | "pure-sql";
@@ -34,7 +42,7 @@ export function declaredTables(schema: PrismaSchema.ParsedSchema): DeclaredTable
   return schema.models.filter((model) => model.table).map((model) => ({ model: model.name, table: model.table! }));
 }
 
-/** The set before (or without) a successful catalog read: declarations only, routines unavailable. */
+/** The set before (or without) a successful catalog read: declarations only, routines and views unavailable. */
 export function unverifiedSet(context: Pick<MetadataContext, "orm" | "schema">, reason: string = NOT_INSPECTED_REASON): MetadataSet {
   const tables = reconcileTables(declaredTables(context.schema), null, {
     sqlDeclarations: context.orm === "pure-sql",
@@ -43,6 +51,7 @@ export function unverifiedSet(context: Pick<MetadataContext, "orm" | "schema">, 
   return {
     schemaMetadata: { verification: { status: "unverified", reason }, tables, unavailable: [] },
     routines: { status: "unavailable", reason },
+    views: { status: "unavailable", reason },
   };
 }
 
@@ -68,6 +77,7 @@ const content = (set: MetadataSet) =>
     set.schemaMetadata.tables,
     set.schemaMetadata.unavailable,
     set.routines.status === "verified" ? [set.routines.routines, set.routines.unavailable] : null,
+    set.views.status === "verified" ? [set.views.views, set.views.unavailable] : null,
   ]);
 
 /**
@@ -92,7 +102,14 @@ export function verifiedSet(
       verifiedAt,
       dialect: catalog.dialect,
       routines: catalog.routines,
-      unavailable: catalog.unavailable.filter((entry) => entry.section === "routines" || entry.section === "routine-definitions"),
+      unavailable: catalog.unavailable.filter((entry) => ROUTINE_SECTIONS.includes(entry.section)),
+    },
+    views: {
+      status: "verified",
+      verifiedAt,
+      dialect: catalog.dialect,
+      views: catalog.views,
+      unavailable: catalog.unavailable.filter((entry) => VIEW_SECTIONS.includes(entry.section)),
     },
   });
 
@@ -103,6 +120,8 @@ export function verifiedSet(
     previousVerification.dialect === catalog.dialect &&
     previous?.routines?.status === "verified" &&
     previous.routines.verifiedAt === previousVerification.verifiedAt &&
+    previous.views?.status === "verified" &&
+    previous.views.verifiedAt === previousVerification.verifiedAt &&
     content(previous as MetadataSet) === content(fresh)
   ) {
     return draft(previousVerification.verifiedAt);

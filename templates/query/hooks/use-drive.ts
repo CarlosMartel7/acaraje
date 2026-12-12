@@ -82,7 +82,13 @@ export function useDeleteDriveSelection(prefix: string) {
  *  Posted as-is rather than through apiMutate, which JSON-encodes its body. A file already at the
  *  path (409) resolves as a conflict for the admin to review, not as an error. */
 export function useDriveUpload() {
+  const queryClient = ${useQueryClient}();
   return ${useMutation}({
+    // The folder's listing shows what was uploaded (the record forms' picker browses it).
+    onSettled: (_data, _error, formData) => {
+      const folderId = formData.get("folderId");
+      if (typeof folderId === "string") void queryClient.invalidateQueries({ queryKey: ${queryKeys}.drive.contents(folderId) });
+    },
     mutationFn: async (formData: FormData): Promise<Storage.UploadResult> => {
       const res = await fetch("/api/drive/upload", { method: "POST", body: formData, credentials: "include" });
       const data = await res.json().catch(() => ({}));

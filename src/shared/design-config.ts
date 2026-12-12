@@ -13,7 +13,7 @@ export { STORAGE_PROVIDERS } from "./storage";
 // Shape rules (v1):
 // - Top-level keys are UPPERCASE sections. Unknown sections and unknown keys are rejected, so a
 //   typo fails loudly instead of being silently ignored.
-// - Core sections (PANEL, DATABASE, AUTH) always apply, so they only carry `config`.
+// - Core sections (PANEL, DATABASE, AUTH, FIELDS) always apply, so they only carry `config`.
 // - Feature sections carry `enable` and, where the feature owns a database table, `table` at the
 //   top level; every other option lives under `config`.
 // - Secrets (admin credentials, storage keys, database URLs) never go in this file — they stay in
@@ -255,11 +255,94 @@ const authSection = z.strictObject({
 
 export type BetterAuthConfig = z.output<typeof betterAuthConfig>;
 
+// Fields that opt into a dedicated form control, each named explicitly by model and field. Nothing
+// is inferred from names or types: an unmapped field keeps its standard control.
+//
+// - `file`: a Drive-backed file picker. A single file is stored in a text field as its storage path
+//   (or, where `allowExternalUrls` is set, an http(s) URL as entered); `multiple` stores an ordered
+//   JSON array of those strings. `media` decides how a selected file is shown: an image preview or
+//   a filename with a download link.
+// - `color`: a color picker writing the configured format to a text field. It needs no storage.
+//
+// Whether each mapping fits the schema (the field exists and can hold the value) is checked against
+// the schema by src/fields/validate.ts, at init and at every update-schema.
+export const FILE_MEDIA = ["image", "document"] as const;
+export const COLOR_FORMATS = ["hex"] as const;
+
+// A MIME type such as "application/pdf", or a whole family such as "image/*".
+const mimeType = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9!#$&^_.+-]*\/(\*|[a-z0-9][a-z0-9!#$&^_.+-]*)$/, 'must be a MIME type such as "application/pdf" or "image/*"');
+
+const positiveInteger = (what: string) => z.number().int(`${what} must be a whole number`).positive(`${what} must be greater than 0`);
+
+const fileMapping = z
+  .strictObject({
+    model: schemaName("Model name"),
+    field: schemaName("Field name"),
+    kind: z.literal("file"),
+    media: z.enum(FILE_MEDIA),
+    multiple: z.boolean().default(false),
+    acceptedMimeTypes: uniqueList(mimeType, "Accepted MIME types").min(1, "List at least one MIME type, or leave the key out").optional(),
+    maxSizeBytes: positiveInteger("maxSizeBytes").optional(),
+    maxItems: positiveInteger("maxItems").optional(),
+    allowExternalUrls: z.boolean().default(false),
+  })
+  .superRefine((mapping, ctx) => {
+    if (mapping.maxItems !== undefined && !mapping.multiple) {
+      ctx.addIssue({ code: "custom", path: ["maxItems"], message: "only applies when multiple is true" });
+    }
+    // An image field previews what it holds, so every type it accepts must be an image type.
+    if (mapping.media === "image") {
+      for (const [index, type] of (mapping.acceptedMimeTypes ?? []).entries()) {
+        if (!type.startsWith("image/")) {
+          ctx.addIssue({ code: "custom", path: ["acceptedMimeTypes", index], message: `"${type}" is not an image type; an image field accepts only image/* types` });
+        }
+      }
+    }
+  });
+
+const colorMapping = z.strictObject({
+  model: schemaName("Model name"),
+  field: schemaName("Field name"),
+  kind: z.literal("color"),
+  format: z.enum(COLOR_FORMATS).default("hex"),
+});
+
+const fieldMapping = z.discriminatedUnion("kind", [fileMapping, colorMapping]);
+
+const fieldsSection = z.strictObject({
+  config: z
+    .strictObject({
+      mappings: z
+        .array(fieldMapping)
+        .default([])
+        .superRefine((mappings, ctx) => {
+          const seen = new Set<string>();
+          mappings.forEach((mapping, index) => {
+            const key = `${mapping.model}.${mapping.field}`;
+            if (seen.has(key)) {
+              ctx.addIssue({ code: "custom", path: [index], message: `${key} is mapped more than once` });
+            }
+            seen.add(key);
+          });
+        }),
+    })
+    .prefault({}),
+});
+
+export type FileFieldMapping = z.output<typeof fileMapping>;
+export type ColorFieldMapping = z.output<typeof colorMapping>;
+export type FieldMapping = z.output<typeof fieldMapping>;
+
 export const designConfigSchema = z.strictObject({
   PANEL: panelSection.prefault({}),
   DATABASE: databaseSection,
   STORAGE: storageSection.prefault({}),
   AUTH: authSection.prefault({}),
+  FIELDS: fieldsSection.prefault({}),
 });
 
 export function isBetterAuth(config: DesignConfig): config is DesignConfig & { AUTH: { config: BetterAuthConfig } } {

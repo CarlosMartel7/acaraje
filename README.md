@@ -39,6 +39,8 @@ The generated app comes with:
 - A **trigger manager**: the database's installed triggers, and the audit capture of each table,
   with changes reviewed in the panel and applied by the CLI once you confirm (see
   [Trigger Manager](#trigger-manager)).
+- **Database Views** — read-only pages over the views installed in your database, with the same
+  search, filters and sorting as model tables (see [Database Views](#database-views)).
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
 - A **drive** page to browse, upload, open, download and delete files in MinIO, Google Cloud
   Storage or Vercel Blob (see [Drive and file storage](#drive-and-file-storage)).
@@ -141,7 +143,7 @@ at runtime. Keep it in your project root, next to `package.json`.
 The file is made of UPPERCASE sections, and it is strict: an unknown section or key is an error,
 so a typo can't be silently ignored.
 
-- **Core sections** (`PANEL`, `DATABASE`, `AUTH`) always apply, so they only have a `config` object.
+- **Core sections** (`PANEL`, `DATABASE`, `AUTH`, `FIELDS`) always apply, so they only have a `config` object.
 - **Feature sections** (`STORAGE`, and later ones such as auditing) have `enable` and, when the
   feature owns a database table, `table` at the top level. Every other option goes under `config`.
 - **No secrets.** Admin credentials, storage keys and database URLs stay in the generated `.env`.
@@ -167,6 +169,7 @@ so a typo can't be silently ignored.
 | `AUTH` *(better-auth)* | `config.models.<model>.fields.<field>` | The field (Prisma) or column (SQL) holding each Better Auth field. `user.fields.displayUsername` may be `null` | Better Auth's own field names |
 | `AUTH` *(better-auth)* | `config.hashing.algorithm` | Password hashing. Only `scrypt`, Better Auth's default, is supported | `scrypt` |
 | `AUTH` *(better-auth, required)* | `config.access` | `{ "field": "<user field>", "allowedValues": ["…"] }`: only users whose field holds exactly one of these values can use the panel | — |
+| `FIELDS` | `config.mappings` | Fields that get a file picker or a color picker in the record forms, each named by `model` and `field`. See [Mapped form fields](#mapped-form-fields) | `[]` |
 
 #### Example `acaraje-design.json`
 
@@ -221,6 +224,94 @@ For pure SQL, `provider` is required, and the schema folder can be changed:
   },
   "STORAGE": { "enable": true, "config": { "provider": "gcs" } }
 }
+```
+
+#### Mapped form fields
+
+By default every field gets the standard control for its type. `FIELDS.config.mappings` opts
+individual fields into a dedicated control. Nothing is inferred from a field's name or type: only
+the fields you list change.
+
+```json
+{
+  "FIELDS": {
+    "config": {
+      "mappings": [
+        { "model": "Product", "field": "coverPath", "kind": "file", "media": "image", "allowExternalUrls": true },
+        { "model": "Product", "field": "galleryPaths", "kind": "file", "media": "image", "multiple": true, "maxItems": 6 },
+        { "model": "Product", "field": "specSheetPath", "kind": "file", "media": "document", "acceptedMimeTypes": ["application/pdf"] },
+        { "model": "Product", "field": "accentColor", "kind": "color", "format": "hex" }
+      ]
+    }
+  }
+}
+```
+
+| Key | Applies to | Values | Default |
+| --- | --- | --- | --- |
+| `model`, `field` *(required)* | every mapping | The model and field (Prisma) or table and column (SQL), spelled as in your schema | — |
+| `kind` *(required)* | every mapping | `file` (a Drive file picker) or `color` (a color picker) | — |
+| `media` *(required)* | `file` | `image` (selected files are previewed) or `document` (shown by filename, with a download link) | — |
+| `multiple` | `file` | `true` keeps an ordered list of files | `false` |
+| `acceptedMimeTypes` | `file` | MIME types or families (`application/pdf`, `image/*`). An `image` field accepts only `image/*` types | any type |
+| `maxSizeBytes` | `file` | Largest file accepted, in bytes | the panel's upload limit |
+| `maxItems` | `file`, `multiple: true` | Most files the field holds | no limit |
+| `allowExternalUrls` | `file` | Also accept an `http(s)` URL, stored as entered | `false` |
+| `format` | `color` | `hex` (`#RRGGBB`) | `hex` |
+
+A single file is stored as its storage path in a text field (`String` in Prisma, `TEXT`/`VARCHAR`
+in SQL), read exactly as written, so a name such as `[draft]cover.png` is fine. A `multiple` field stores an ordered JSON array of paths, so it needs a `Json` field in
+Prisma, or a `JSON`/`JSONB` column in SQL (a SQLite table may also use `TEXT`). A color is stored
+as text. A field can be mapped only once, and the record's id, foreign keys, enums, list fields and
+`createdAt`/`updatedAt` can't be mapped. Better Auth's models stay out of the panel, so they can't
+be mapped either.
+
+In the create and edit forms, a `file` field shows its selected files and a **Choose file** button.
+It opens a Drive picker: browse the folders and pick files. A `multiple` field can mix files
+from several folders, reorder them and remove some. The selection reaches the form only when you
+click **Apply**. **Cancel**, Escape or closing the picker keeps the field as it was. With
+`allowExternalUrls`, you can also paste an `http(s)` URL. Inside a folder, **Upload** stores new files there,
+checked against the field's accepted types and size limit. Each file shows its progress, and one
+notification sums up the batch. Uploaded files join the selection. They stay in Drive even if the
+record is never saved. A name that's already taken is never overwritten: use the existing file,
+or upload under another name. Retry re-sends only the failed files. Each selected file shows a preview. A stored image appears as a
+thumbnail, and a document shows its name, type, size and a download link. Both are served
+through the signed-in panel (`/api/drive/file`), whatever the provider or access mode. A stored
+file that's gone, or storage that can't be reached, is flagged at the file, and its reference is
+kept until you remove or replace it. An external URL's image is loaded by your browser only: the
+panel's server never fetches it. Removing, replacing or clearing a reference never deletes a
+stored file. In the record list, mapped fields show the file name (and how many more) or a color
+swatch. If storage can't be read, the picker
+says so and the rest of the form keeps working. A `color` field shows an inline color panel
+(saturation area, hue slider, hex input and preset swatches), which needs no storage. A problem
+the server reports on save is shown at its field, or at the item in a list. Copies made with
+**Duplicate** keep the standard controls for these fields.
+
+When a record is created or saved, REST and tRPC alike, the server checks each mapped value it
+receives before writing anything. A file path that is new or changed must exist in storage, have
+an accepted type (the content type it was stored with) and fit `maxSizeBytes`. A `multiple` field
+also respects `maxItems` and can't list a file twice. An external URL is stored as entered and
+never fetched. A URL with a user name or password, or a temporary signed link (S3/MinIO or GCS
+signatures), is refused. A path the record already holds is kept as it is, even if its file was
+deleted or storage is down, so editing other fields never fails because of it. Clearing a field
+stores `null` (an empty list for `multiple`) when the schema allows it. A required field can't be
+cleared. A color is stored as lowercase `#rrggbb`. A refused save answers `422` (`503` when
+storage couldn't be reached to check a file), with one entry per problem in `fieldIssues` (REST)
+or the error's `data.fieldIssues` (tRPC). Saving a record never writes, replaces or deletes a
+stored file.
+
+Data Import runs the same checks on every imported row, in the preview and again when the import is
+confirmed. A row with an invalid color, or a file that is missing or outside the field's limits, is
+rejected with the reason, and accepted rows are stored with normalized values (colors as lowercase
+`#rrggbb`). A `multiple` field takes a JSON list of paths, such as `["a.png","b.png"]` in a CSV
+cell, also when a SQLite table keeps it in `TEXT`. A file named on many rows is looked up once.
+
+`acaraje init` and `acaraje update-schema` check every mapping against the schema before they change
+anything. A mapping that doesn't fit (a field that was removed, renamed or given another type) stops
+the command with the model, the field and the reason, for example:
+
+```text
+FIELDS.config.mappings: Product.galleryPaths: an ordered list of files needs a Json field, but "galleryPaths" is String
 ```
 
 #### Creating the file for an existing project
@@ -480,6 +571,48 @@ The catalog is read with fixed `SELECT`s on the database's catalog views, run by
 Routine definitions are saved in the panel's source and shown to every signed-in user, so give the
 panel's role access only to routines whose bodies they may read. Other databases are not
 inspected: their declarations stay unverified.
+
+### Database Views
+
+**Database Views** (in the sidebar, under the models) lists every view the last catalog read found,
+and opens each one as a read-only table: search, filters, sorting and pagination work as on a model's
+table, on the server, and only on the columns the catalog verified. There is no create, edit,
+duplicate, delete, seed or import for a view, and nothing on the page writes to the database.
+
+- **Which views:** the same rules as the [schema metadata](#schema-metadata) catalog read. On
+  PostgreSQL, ordinary views in the connection's search path that the panel's role owns or may
+  `SELECT` from (materialized views and views installed by extensions aren't listed); on MySQL, the
+  connection's database; on SQLite, the database file. A view declared in `schema.sql` never becomes
+  a model.
+- **Columns:** a column can be filtered and sorted when its type is text, a number, a boolean or a
+  date and time. Other types (arrays, `uuid` on PostgreSQL, times of day, and columns the database
+  gives no type, such as SQLite's `COUNT(*)`) are shown but can't be filtered or sorted. SQLite
+  dates can't be filtered in Prisma panels, which store them in a different format.
+- **Row order:** a view has no key, so rows are ordered by the column you sort by, then by every
+  other sortable column in the view's order, and the page says so. Pages are read with an offset:
+  rows that change while you page through may repeat or be skipped, and rows equal in every sortable
+  column may swap places.
+- **When the database changes:** the pages read `lib/parsed-views.ts`, which only `acaraje init` and
+  `acaraje update-schema` refresh. If reading a view fails while the panel runs with `next dev`, the
+  page checks the database catalog to say why: the view was dropped or its columns changed (run
+  `npx acaraje update-schema`), or the database can't be reached. A deployed panel doesn't run those
+  checks: it says the view couldn't be read and logs the error on the server. Every read, deployed or
+  not, also confirms that the name still belongs to a view: if a table (or anything else) was created
+  under it, the page refuses to read it and asks you to run `npx acaraje update-schema`, because a
+  table may hold rows the view never showed.
+
+**Removing a page:** in a panel started with `next dev`, **Remove page** on a view's page takes it
+out of the panel: the sidebar, Database Views, its address and its API reads (and exports) no longer
+reach it, while the view stays in the database. Removed pages are listed under **Removed pages** on
+Database Views, with **Restore page**. The choices are saved in `acaraje.views.json` in your project
+root (`{ "removed": [view ids] }`). Commit it: a deployed panel uses the file it was built with and
+can't change it. `acaraje update-schema` never rewrites the file, so a removed page stays removed
+after synchronizing, also when its view is dropped and created again. If the file doesn't hold a
+list of ids, every view's page is hidden until it is fixed.
+
+A view's definition and the tables it reads are collected with the catalog, but the pages don't
+show them, and only the definitions the panel's role may see (on PostgreSQL, views it owns) are
+saved in the panel's source.
 
 ### Data Export
 
@@ -919,6 +1052,20 @@ made it, what was captured and, for events that store records, each record's val
 time (a captured `null` is shown apart from a field that wasn't captured). Unknown actors and
 sources are shown as unknown. The page only reads: retention and cleanup stay with you.
 
+A record's page also has a **History** tab beside its details: a timeline of that record's
+captured events, newest first, loaded when the tab opens and again when it is reopened, after a
+save, or with **Refresh**; **Load more** reads earlier events. Each item is titled from the
+record's own change ("Price updated", "Record created"), with the time in your time zone, who
+made it and where it came from (or that they are unknown), and each field's value before and
+after, labeled in words. A captured `null` reads differently from a value that wasn't captured,
+long values and long lists of fields expand on request, and values are formatted the way the
+table shows them. A record that took part in a Summary event shows that, with the fields the
+whole batch changed listed separately. Every item links to its full event in Audit Logs, and the
+tab links to all of the record's events there, which is also where the events of a deleted
+record remain. The tab says so when capture isn't set up, the `AuditLogs` table isn't
+compatible, the table isn't captured, the history can't be read, or the model's records can't be
+identified in events.
+
 The panel reads the log through read-only endpoints behind the panel session: `GET /api/audit`
 and `GET /api/audit/<id>` in a REST panel, `audit.list` and `audit.event` in a tRPC one. The list
 is newest first (the event id breaks ties) and paged with the `cursor` it returns. It can be
@@ -938,6 +1085,33 @@ with the tables that had capture triggers when the trigger catalog was last read
 nothing is recorded), or `{ status: "unavailable", reason }` before it has been read. The list reads only event metadata and changed field names. A record lookup has no
 index of its own: it reads the payloads of the events the other filters leave, so on a large log
 combine it with a table or a period.
+
+A record's own history comes from `GET /api/audit/history?model=<Model>&id=<id>` (REST) or
+`audit.history` (tRPC), behind the same session. It names the record the way its page does, and
+the panel turns that into the table and primary key the triggers store (an integer id in its
+canonical form, so `042` is record `42`). It returns only the events of that table whose stored
+records have exactly that key, newest first and paged with `cursor` (20 events by default, at
+most 50), and each event is cut down to that record on the server: a Detailed bulk event returns
+only this record's values, never another record's, and a Summary event with keys only says that
+the record took part, with the fields its whole batch changed listed apart. Summary events
+without keys never appear. Credential values and field names are withheld, and field names are
+the ones recorded with the event, even for fields no longer in the schema. Only the panel's
+models are answered: another name is not found.
+
+The history shows what the captured events can tell apart. A key can belong to more than one
+record over time: a record can be deleted and its key used again, or its key changed and the old
+one given to a new record, which leaves no deletion behind. So the history starts at the
+record's own beginning, the newest of these for its key: its creation (an `INSERT`), the update
+that moved it into the key, or a `DELETE` after which the key was used again (the history then
+starts after it). When older events with the key exist, they belong to an earlier record: the
+answer leaves them out and names where this record's history begins (`previousRecord`, with its
+`boundary`: `creation`, `key-change` or `deletion`), and they stay in the global log. A key that
+no captured event created, moved into or deleted shows every event with it. An update that
+changed the record's key (when the key column is captured) is marked with the old key
+(`keyChangedFrom`); older events are stored under that key and aren't followed. A model whose
+records audit events can't identify (no primary key, a composite one, or a key column the
+triggers never store) answers why (`unidentifiable`) instead of events. On MySQL this needs
+8.0.17 or later (`JSON_OVERLAPS`).
 
 ## Trigger Manager
 

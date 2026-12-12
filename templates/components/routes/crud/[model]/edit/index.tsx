@@ -7,11 +7,16 @@ const AlertCircle = imp("AlertCircle@lucide-react")
 const Card = imp("Card@@/components/ui/card")
 const DynamicForm = imp("DynamicForm@@/components/routes/crud/dynamic-form")
 const CrudFormBodySkeleton = imp("CrudFormBodySkeleton@@/components/routes/skeletons")
+const Tabs = imp("Tabs@@/components/ui/tabs")
+const TabsList = imp("TabsList@@/components/ui/tabs")
+const TabsTrigger = imp("TabsTrigger@@/components/ui/tabs")
+const TabsContent = imp("TabsContent@@/components/ui/tabs")
+const RecordHistory = imp("RecordHistory@./record-history")
 const AcarajeCalls_crud_edit = imp("AcarajeCalls_crud_edit=./[[api-calls]]")
 
 export const writeCrudEditContent = () => code`
 export function CrudEditContent() {
-  const { model, id, router, schemaData, record, modelDef, saving, error, handleSubmit } =
+  const { model, id, router, schemaData, record, modelDef, saving, error, fieldIssues, handleSubmit } =
     ${AcarajeCalls_crud_edit}();
 
   return (
@@ -44,17 +49,31 @@ export function CrudEditContent() {
       ) : record?.error ? (
         <div className="text-center py-12 text-muted-foreground">Record not found</div>
       ) : modelDef ? (
-        <${Card} className="p-6">
-          <${DynamicForm}
-            modelName={model}
-            fields={modelDef.fields}
-            enums={schemaData?.enums ?? []}
-            initialData={record}
-            onSubmit={handleSubmit}
-            onCancel={() => router.push(${acarajePath}(\`/crud/\${model}\`))}
-            isLoading={saving}
-          />
-        </${Card}>
+        // Details stays mounted while History is open, so unsaved edits survive switching tabs;
+        // History mounts only while open, so it loads on demand and again on every reopen.
+        <${Tabs} defaultValue="details">
+          <${TabsList} aria-label="Record views">
+            <${TabsTrigger} value="details">Details</${TabsTrigger}>
+            <${TabsTrigger} value="history">History</${TabsTrigger}>
+          </${TabsList}>
+          <${TabsContent} value="details" forceMount className="data-[state=inactive]:hidden">
+            <${Card} className="p-6">
+              <${DynamicForm}
+                modelName={modelDef.name}
+                fields={modelDef.fields}
+                enums={schemaData?.enums ?? []}
+                initialData={record}
+                fieldIssues={fieldIssues}
+                onSubmit={handleSubmit}
+                onCancel={() => router.push(${acarajePath}(\`/crud/\${model}\`))}
+                isLoading={saving}
+              />
+            </${Card}>
+          </${TabsContent}>
+          <${TabsContent} value="history">
+            <${RecordHistory} model={model} id={id} fieldTypes={Object.fromEntries(modelDef.fields.map((field) => [field.name, field.type]))} />
+          </${TabsContent}>
+        </${Tabs}>
       ) : null}
     </div>
   );

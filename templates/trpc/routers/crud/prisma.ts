@@ -16,6 +16,8 @@ const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 const parseRecordId = imp("parseRecordId@@/lib/crud/record-ids");
 const parseRecordIds = imp("parseRecordIds@@/lib/crud/record-ids");
+const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
+const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -59,6 +61,13 @@ function recordIds(raw: string[]) {
   const ids = ${parseRecordIds}(raw, ID_KIND);
   if (ids === null) throw new ${TRPCError}({ code: "BAD_REQUEST", message: "Invalid id" });
   return ids;
+}
+
+// A mapped field's value was refused: nothing was written. The issues travel to the form in the
+// error's data (server/trpc/init.ts), so each is shown at its field.
+function rethrowFieldError(err: unknown): void {
+  if (!(err instanceof ${FieldValidationError})) return;
+  throw new ${TRPCError}({ code: err.status === 503 ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_CONTENT", message: err.message, cause: err });
 }
 
 export const handlers: ${CrudHandlers} = {
@@ -105,8 +114,10 @@ export const handlers: ${CrudHandlers} = {
 
   async create(data) {
     try {
-      return await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Create"), (tx) => tx.${modelVar}.create({ data: ${sanitizeInput}(data) as any }));
+      const values = { ...${sanitizeInput}(data), ...(await ${prepareMappedFields}(MODEL, data, { action: "create" })) };
+      return await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Create"), (tx) => tx.${modelVar}.create({ data: values as any }));
     } catch (err) {
+      rethrowFieldError(err);
       ${internalError}(err, "Failed to create record");
     }
   },
@@ -114,10 +125,15 @@ export const handlers: ${CrudHandlers} = {
   async update(rawId, data) {
     const id = recordId(rawId);
     try {
+      const values = {
+        ...${sanitizeInput}(data),
+        ...(await ${prepareMappedFields}(MODEL, data, { action: "update", readCurrent: () => ${delegate}.findUnique({ where: { id } as any }) })),
+      };
       return await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Update"), (tx) =>
-        tx.${modelVar}.update({ where: { id } as any, data: ${sanitizeInput}(data) as any }),
+        tx.${modelVar}.update({ where: { id } as any, data: values as any }),
       );
     } catch (err) {
+      rethrowFieldError(err);
       ${internalError}(err, "Failed to update record");
     }
   },

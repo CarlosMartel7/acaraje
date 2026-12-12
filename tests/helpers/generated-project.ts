@@ -10,6 +10,7 @@ import { generateTriggers } from "../../src/steps/generate-triggers";
 import { prismaParser } from "../../src/steps/prisma-parser";
 import { SQL_DB_TYPES, sqlParser } from "../../src/steps/sql-parser";
 import { ApiLayer } from "../../src/shared/api-layer";
+import { validateDesignConfig } from "../../src/shared/design-config";
 
 export const SAMPLE_DBS = path.join(__dirname, "..", "sampleDBs");
 
@@ -23,6 +24,8 @@ export type ProjectOptions = {
   withoutDesign?: boolean;
   // A pure-SQL project's database; SQLite unless given.
   provider?: "sqlite" | "postgresql" | "mysql";
+  // FIELDS.config.mappings, as a developer writes them in acaraje-design.json.
+  fieldMappings?: unknown[];
 };
 
 const tmpDirs: string[] = [];
@@ -58,7 +61,7 @@ export function generatedProject(options: ProjectOptions): string {
   writeSchema(dir, orm, options.schema ?? sampleSchema(orm));
   const schema = parse(dir, orm, options.provider);
   createFolderStructure("Acaraje", schema, api, dir);
-  generateCRUD(schema, orm, api, dir);
+  generateCRUD(schema, orm, api, dir, resolvedFieldMappings(orm, options));
   generateSeeder(schema, api, dir);
   generateAuth(dir);
   // Like init: the generated Audit Logs code reads the trigger catalog through lib/triggers/read.ts.
@@ -75,9 +78,19 @@ export function generatedProject(options: ProjectOptions): string {
       PANEL: { config: { name: "Acaraje", api, docker: false, routes: { protected: protectedRoutes } } },
       DATABASE: { config: database },
       STORAGE: { enable: true, config: { provider: "minio" } },
+      ...(options.fieldMappings ? { FIELDS: { config: { mappings: options.fieldMappings } } } : {}),
     });
   }
   return dir;
+}
+
+// The mappings with their defaults filled in, as init hands them to the generator.
+function resolvedFieldMappings(orm: "prisma" | "pure-sql", options: ProjectOptions) {
+  if (!options.fieldMappings) return [];
+  const database = orm === "prisma" ? { orm } : { orm, provider: options.provider ?? "sqlite" };
+  const result = validateDesignConfig({ DATABASE: { config: database }, FIELDS: { config: { mappings: options.fieldMappings } } });
+  if (!result.ok) throw new Error(result.issues.join("\n"));
+  return result.config.FIELDS.config.mappings;
 }
 
 // A stand-in for node_modules/prisma: just enough for update-schema to find its CLI entry point.

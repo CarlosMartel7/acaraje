@@ -9,6 +9,10 @@ export const queryKeys = {
     list: ["routines", "list"] as const,
     detail: (id: string) => ["routines", "detail", id] as const,
   },
+  views: {
+    list: ["views", "list"] as const,
+    rows: (id: string, params: Record<string, unknown>) => ["views", "rows", id, params] as const,
+  },
   stats: ["stats"] as const,
   triggers: {
     list: (scope: string) => ["triggers", "list", scope] as const,
@@ -33,6 +37,7 @@ export const queryKeys = {
   audit: {
     list: (params: Record<string, unknown>) => ["audit", "list", params] as const,
     event: (id: number | null, offset: number) => ["audit", "event", id, offset] as const,
+    history: (model: string, id: string) => ["audit", "history", model, id] as const,
   },
 };
 `;

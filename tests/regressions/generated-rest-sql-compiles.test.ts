@@ -5,7 +5,7 @@
  * generated app failed to build.
  *
  * Compiles the generated CRUD routes with the project's own `tsc` against the real Kysely types.
- * Only Next.js and the database client are stubbed, by their real public shapes.
+ * Only Next.js, the database client and storage are stubbed, by their real public shapes.
  */
 import { execFileSync } from "child_process";
 import fs from "fs";
@@ -44,6 +44,8 @@ export declare class NextResponse extends Response {
   // lib/db.ts exports this type; stubbing it keeps the pg driver out of the check.
   fs.writeFileSync(path.join(dir, "stubs", "db.d.ts"), `export declare const db: import("kysely").Kysely<any>;\n`);
   // lib/audit/actor.ts reads the session, which generateAuth (not run here) writes.
+  // lib/crud/field-writes.ts checks file references through lib/storage, which isn't generated here.
+  fs.writeFileSync(path.join(dir, "stubs", "lib-storage.d.ts"), `export declare function getObjectStorage(): Storage.ObjectStorage;\n`);
   fs.writeFileSync(path.join(dir, "stubs", "auth-session.d.ts"), `export declare function getSession(): Promise<{ username: string } | null>;\n`);
 
   fs.writeFileSync(
@@ -61,6 +63,7 @@ export declare class NextResponse extends Response {
         paths: {
           "@/lib/db": ["./stubs/db.d.ts"],
           "@/lib/auth/session": ["./stubs/auth-session.d.ts"],
+          "@/lib/storage": ["./stubs/lib-storage.d.ts"],
           "@/*": ["./*"],
           "next/server": ["./stubs/next-server.d.ts"],
           kysely: [path.join(ROOT, "node_modules", "kysely")],

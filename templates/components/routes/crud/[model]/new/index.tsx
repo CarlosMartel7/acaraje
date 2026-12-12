@@ -11,7 +11,7 @@ const AcarajeCalls_crud_new = imp("AcarajeCalls_crud_new=./[[api-calls]]")
 
 export const writeCrudNewContent = () => code`
 export function CrudNewContent() {
-  const { model, router, schemaData, modelDef, loading, error, handleSubmit } = ${AcarajeCalls_crud_new}();
+  const { model, router, schemaData, modelDef, loading, error, fieldIssues, handleSubmit } = ${AcarajeCalls_crud_new}();
 
   return (
     <div className="p-8 space-y-6 animate-in max-w-4xl">
@@ -41,9 +41,10 @@ export function CrudNewContent() {
       {modelDef ? (
         <${Card} className="p-6">
           <${DynamicForm}
-            modelName={model}
+            modelName={modelDef.name}
             fields={modelDef.fields}
             enums={schemaData?.enums ?? []}
+            fieldIssues={fieldIssues}
             onSubmit={handleSubmit}
             onCancel={() => router.push(${acarajePath}(\`/crud/\${model}\`))}
             isLoading={loading}

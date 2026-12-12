@@ -132,12 +132,20 @@ function CaptureStatus({ capture }: { capture: ${AuditCaptureStatus} }) {
   );
 }
 
-export function AuditLogsContent() {
-  const [form, setForm] = ${useState}<FilterForm>(EMPTY_FORM);
-  const [filters, setFilters] = ${useState}<${AuditFilters}>({});
+/** Where a link into the log starts: the filters to apply and the event to open. */
+export interface AuditLogsStart {
+  initialTable?: string;
+  initialRecord?: string;
+  initialEvent?: number | null;
+}
+
+export function AuditLogsContent({ initialTable = "", initialRecord = "", initialEvent = null }: AuditLogsStart = {}) {
+  const initialForm: FilterForm = { ...EMPTY_FORM, table: initialTable, record: initialRecord };
+  const [form, setForm] = ${useState}<FilterForm>(initialForm);
+  const [filters, setFilters] = ${useState}<${AuditFilters}>(() => toFilters(initialForm));
   // The cursors of the pages before the current one; the last entry is the current page's.
   const [cursors, setCursors] = ${useState}<(number | null)[]>([null]);
-  const [openId, setOpenId] = ${useState}<number | null>(null);
+  const [openId, setOpenId] = ${useState}<number | null>(initialEvent);
   const cursor = cursors[cursors.length - 1];
   const { data, isLoading, isFetching, error } = ${useAuditEvents}(filters, cursor);
   const filtered = Object.values(filters).some(Boolean);

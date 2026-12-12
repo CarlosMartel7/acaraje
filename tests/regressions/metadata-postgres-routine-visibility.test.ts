@@ -46,7 +46,8 @@ test("a withheld definition is reported as inaccessible", () => {
     ["mine", true],
     ["shared", false],
   ]);
-  expect(result.catalog.unavailable).toEqual([
+  // Views have their own unavailable entries; this regression is about routines.
+  expect(result.catalog.unavailable.filter((entry) => entry.section.startsWith("routine"))).toEqual([
     {
       section: "routine-definitions",
       kind: "inaccessible",

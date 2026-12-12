@@ -6,7 +6,7 @@ import writeTrpcInit from "../../templates/trpc/server/init";
 import { ApiLayer } from "../../src/shared/api-layer";
 import { loadGeneratedModule, nextServerStub, TEST_ACTOR, TRPCErrorStub } from "./generated-module";
 
-// A generated panel's write and audit APIs, called the way its UI calls them, for the Audit Logs
+// A generated panel's write, audit and record history APIs, called the way its UI calls them, for the Audit Logs
 // end-to-end tests (tests/audit-panel-e2e.test.ts on SQLite, tests/audit-db on every database).
 // The panel's own route handlers or tRPC routers run, with its own server/trpc/init.ts and
 // lib/audit/actor.ts; only the database client, Next.js and the session are provided.
@@ -135,6 +135,12 @@ export function auditPanel({ dir, api, model, client, readRow }: AuditPanelOptio
       const { id, ...query } = input;
       const url = "http://panel.test/api/audit" + (procedure === "event" ? "/" + id : "") + "?" + new URLSearchParams(query as Record<string, string>);
       return procedure === "list" ? route("app/api/audit/route.ts").GET({ url }) : route("app/api/audit/[id]/route.ts").GET({ url }, params(id));
+    },
+    /** A record's history (Record History's endpoint), as the History tab asks for it. */
+    history: async (input: Record<string, unknown>): Promise<Answer> => {
+      if (audit) return viaTrpc(() => audit.history.call(input));
+      const url = "http://panel.test/api/audit/history?" + new URLSearchParams(input as Record<string, string>);
+      return route("app/api/audit/history/route.ts").GET({ url });
     },
   };
 }
