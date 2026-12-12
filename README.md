@@ -664,6 +664,32 @@ regenerate components. So in an older panel:
 - the **Export** button and dialog aren't added. Only panels created with `acaraje init` have them,
   though the route works for any panel.
 
+### Saved Table Presets
+
+Presets are named table settings shared by everyone who can sign in to the panel. Each one belongs
+to one model's table or one Database View.
+
+**Where presets are kept:** in one JSON file per panel installation, in the panel's own storage, at
+`acaraje/presets/<installation id>.json`. The installation id is in `acaraje.installation.json` in
+your project root, which `acaraje init` creates once and never rewrites. Commit it: a deployed panel
+uses the id it was built with, so it shares presets with your local panel when both use the same
+store, while another project using the same bucket keeps its own file. A fresh installation has no
+file until the first preset is saved.
+
+- **Private storage only.** On a public Vercel Blob store anyone with a file's URL could read
+  presets, so presets are unavailable there. MinIO and GCS stores are always private.
+- **Drive can't touch the file.** Drive refuses to upload over it, delete it, or delete a folder
+  holding it (`acaraje/` or `acaraje/presets/`). Other files in those folders can still be deleted,
+  and other installations' preset files aren't protected by this panel.
+- **A file the panel can't read is kept.** If the file isn't valid JSON, breaks the format, or has
+  another format version, the panel leaves it as it is and says why, and no preset can be saved,
+  renamed or deleted until you correct or remove it in storage. Tables and Export keep working.
+- **Changes don't merge.** Each change reads the file again, applies itself and writes the whole
+  file back. Two changes saved at the same moment can still overwrite each other: the last write
+  wins.
+
+The panel calls `/api/presets` (REST) or the `presets` tRPC router, both behind the sign-in.
+
 ### Drive and file storage
 
 The Drive page browses the store chosen at `init` (`STORAGE.config.provider`): folders, uploads,

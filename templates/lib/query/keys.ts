@@ -29,6 +29,10 @@ export const queryKeys = {
     counts: ["seed", "counts"] as const,
     config: ["seed", "config"] as const,
   },
+  presets: {
+    all: ["presets"] as const,
+    list: (source: string) => ["presets", "list", source] as const,
+  },
   audit: {
     list: (params: Record<string, unknown>) => ["audit", "list", params] as const,
     event: (id: number | null, offset: number) => ["audit", "event", id, offset] as const,

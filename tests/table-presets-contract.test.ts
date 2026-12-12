@@ -19,7 +19,7 @@ afterAll(cleanupProjects);
 function presetModules() {
   const dir = generatedProject({ orm: "prisma" });
   generateRestOfApi("rest", dir);
-  generatePresets(dir);
+  generatePresets("rest", dir);
   const schema = prismaParser(path.join(dir, "prisma", "schema.prisma"));
   const stubs = { "@/lib/parsed-schema": { parsedSchema: schema } };
   const contract = loadGeneratedModule(dir, "lib/presets/contract.ts", stubs);

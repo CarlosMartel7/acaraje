@@ -420,7 +420,7 @@ function generatePanel({ name, schema, orm, api, storage, fieldMappings, betterA
   generateStorage(storage, api)
   generateSeeder(schema, api)
   generateRestOfApi(api)
-  generatePresets()
+  generatePresets(api)
   generateAuth(process.cwd(), betterAuth)
   generateComponents(name, api, process.cwd(), betterAuth && betterAuthLoginField(betterAuth.resolved.config.signIn.identifiers))
   generateFrontEnd(name)

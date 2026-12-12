@@ -9,9 +9,9 @@ type StoredObject = { body: Buffer; contentType: string; generation: number; upd
 /**
  * One in-memory bucket served through each provider SDK's own call shapes (the "minio" Client,
  * "@google-cloud/storage" Storage, "@vercel/blob"), so the generated lib/storage code of every
- * provider runs unchanged against it. Covers metadata reads, downloads and conditional writes:
- * what record saves, file delivery and uploads use. `down` makes every SDK call fail as an
- * unreachable store would.
+ * provider runs unchanged against it. Covers metadata reads, downloads, plain and conditional
+ * writes and single deletions: what record saves, file delivery, uploads and presets use. `down`
+ * makes every SDK call fail as an unreachable store would.
  */
 export interface ProviderStore {
   /** Module stubs for loadGeneratedModule. */
@@ -53,6 +53,15 @@ function minioSdk(objects: Map<string, StoredObject>, reachable: () => void, wri
       return true;
     }
     async makeBucket() {}
+    async putObject(_bucket: string, name: string, data: Buffer, _size?: number, meta: Record<string, string> = {}) {
+      reachable();
+      write(name, Buffer.from(data), meta["Content-Type"] ?? "application/octet-stream");
+      return { etag: `g${objects.get(name)!.generation}` };
+    }
+    async removeObject(_bucket: string, name: string) {
+      reachable();
+      objects.delete(name);
+    }
     async statObject(_bucket: string, name: string) {
       reachable();
       const object = objects.get(name);
@@ -92,6 +101,10 @@ function gcsSdk(objects: Map<string, StoredObject>, reachable: () => void, write
         const object = objects.get(key);
         if (!object) throw notFound();
         return [{ generation: object.generation, size: String(object.body.length), updated: object.updated.toISOString(), contentType: object.contentType }];
+      },
+      async delete() {
+        reachable();
+        if (!objects.delete(key)) throw notFound();
       },
       createReadStream() {
         const object = objects.get(key);

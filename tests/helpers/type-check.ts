@@ -100,7 +100,15 @@ export declare function internalError(err: unknown, fallback: string): never;
   // lib/crud/field-writes.ts checks file references through lib/storage, which a check of the CRUD
   // code alone doesn't generate.
   const storagePath = fs.existsSync(path.join(dir, "lib", "storage", "index.ts")) ? {} : { "@/lib/storage": ["./lib-storage.d.ts"] };
-  fs.writeFileSync(path.join(stubs, "lib-storage.d.ts"), `export declare function getObjectStorage(): Storage.ObjectStorage;\n`);
+  // lib/presets/store.ts also checks the store's access and names its file through lib/storage.
+  fs.writeFileSync(
+    path.join(stubs, "lib-storage.d.ts"),
+    `export declare function getObjectStorage(): Storage.ObjectStorage;
+export declare function isPrivateStorage(): boolean;
+export declare function presetDocumentKey(): string | null;
+export declare function isKnownStorageError(err: unknown): err is Error;
+`,
+  );
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -182,8 +190,11 @@ export declare function internalError(err: unknown, fallback: string): never;
         // the panel has them.
         "../lib/schema-diagram.ts",
         "../lib/schema-diagram-layout.ts",
-        // Saved Table Presets, when the panel has them: the document contract and the source checks.
+        // Saved Table Presets, when the panel has them: the contract, the source checks and the store,
+        // with their endpoints in both API layers.
         "../lib/presets/**/*.ts",
+        "../app/api/presets/**/*.ts",
+        "../server/trpc/routers/presets.ts",
       ],
     }),
   );

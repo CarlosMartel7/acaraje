@@ -11,6 +11,7 @@ import { get${id}Storage } from "./storage";
 import { getUploadLimitBytes } from "./info";
 import { normalizeFolderPrefix, sanitizeObjectName } from "./paths";
 import { FileTooLargeError, ReplaceUnsupportedError, StorageConflictError, StorageRequestError } from "./errors";
+import { assertWritableKey } from "./protected";
 
 export interface DriveUpload {
   file: File;
@@ -151,6 +152,8 @@ export async function uploadDriveFile({ file, folderId, displayName, replaceVers
   if (replaceVersion && !storage.supportsConditionalReplace()) throw new ReplaceUnsupportedError();
 
   const key = normalizeFolderPrefix(folderId) + sanitizeObjectName(name);
+  // The panel's own files (lib/storage/protected.ts) can't be created or replaced from Drive.
+  assertWritableKey(key);
   const contentType = file.type || "application/octet-stream";
   const body = Buffer.from(await file.arrayBuffer());
 

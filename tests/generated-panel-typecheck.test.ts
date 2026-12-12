@@ -72,7 +72,7 @@ describe.each([
   // The Schemas and Relations endpoints, the metadata files and the components' lib files
   // (lib/schema-diagram.ts among them), as init writes them.
   generateRestOfApi(api, dir);
-  generatePresets(dir);
+  generatePresets(api, dir);
   generateComponents("Acaraje", api, dir);
   const generated = readGeneratedSchema(dir);
   if (!generated.ok) throw new Error(generated.message);
