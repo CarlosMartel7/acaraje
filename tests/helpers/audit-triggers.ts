@@ -3,8 +3,11 @@ import os from "os";
 import path from "path";
 
 import writeAuditContract from "../../templates/lib/audit/contract";
+import { writeAuditQueries } from "../../templates/lib/audit/queries";
 import writeAuditTriggers from "../../templates/lib/audit/triggers";
 import writeDuplication from "../../templates/lib/crud/duplication";
+import writeParsedSchema from "../../templates/lib/parsed-schema";
+import { SQL_DB_TYPES, sqlParser } from "../../src/steps/sql-parser";
 import { loadGeneratedModule } from "./generated-module";
 
 // The panel's lib/audit/triggers.ts, as generated, for tests that install or inspect capture
@@ -74,3 +77,42 @@ export const isCapturable: AuditTriggersModule["isCapturable"] = (...args) => au
 
 /** Whether a column holds credentials: the panel's rule, isCredentialField in lib/crud/duplication.ts. */
 export const isCredentialColumn = (name: string): boolean => !isCapturable({ name, kind: "value" });
+
+/**
+ * Writes, into a panel directory, what the Audit Triggers page's server code reads besides
+ * lib/triggers/*: lib/audit/{contract,triggers,queries}.ts, lib/crud/duplication.ts and a
+ * lib/parsed-schema.ts parsed from `schemaSql` (pure-SQL DDL for `dialect`). lib/audit/database.ts
+ * is left out: stub "@/lib/audit/database" with auditDatabaseStub. Returns the parsed schema.
+ */
+export function writeAuditPanelLib(dir: string, dialect: AuditDialect, schemaSql: string): PrismaSchema.ParsedSchema {
+  const schemaPath = path.join(dir, "database", "schema.sql");
+  fs.mkdirSync(path.dirname(schemaPath), { recursive: true });
+  fs.writeFileSync(schemaPath, schemaSql);
+  const schema = sqlParser(schemaPath, SQL_DB_TYPES[dialect]);
+  for (const [file, text] of [
+    ["lib/audit/contract.ts", writeAuditContract().toString()],
+    ["lib/audit/triggers.ts", writeAuditTriggers().toString()],
+    ["lib/audit/queries.ts", writeAuditQueries(dialect).toString()],
+    ["lib/crud/duplication.ts", writeDuplication().toString()],
+    ["lib/parsed-schema.ts", writeParsedSchema(schema).toString()],
+  ] as const) {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text);
+  }
+  return schema;
+}
+
+/**
+ * "@/lib/audit/database" answering the AuditLogs setup check: the table's columns, as the given
+ * list (none: no table), and no captured tables. Every statement it receives is recorded.
+ */
+export function auditDatabaseStub(columns: readonly string[]): { auditQuery: (sql: string, params: unknown[]) => Promise<Record<string, unknown>[]>; statements: string[] } {
+  const statements: string[] = [];
+  return {
+    statements,
+    auditQuery: async (sql) => {
+      statements.push(sql);
+      return /information_schema\.columns|pragma_table_info/i.test(sql) ? columns.map((name) => ({ name })) : [];
+    },
+  };
+}

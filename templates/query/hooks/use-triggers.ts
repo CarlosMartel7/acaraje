@@ -24,6 +24,14 @@ export function useTriggerDetail(id: string | null) {
   });
 }
 
+/** Each table's installed audit capture and the AuditLogs setup, for the Audit Triggers page. */
+export function useAuditCapture() {
+  return ${useQuery}({
+    queryKey: ${queryKeys}.triggers.audit(),
+    queryFn: () => ${apiGet}<Triggers.AuditCaptureOverview>("/api/triggers/audit"),
+  });
+}
+
 export type TriggerProposalRequest = { input: Triggers.ProposalInput; save: boolean };
 
 /** Reviews a trigger change (save: false) or saves it for the CLI (save: true). Local development only. */

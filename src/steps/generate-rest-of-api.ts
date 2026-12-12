@@ -10,6 +10,7 @@ import writeStatsRouter from '../../templates/trpc/routers/stats'
 import writeTriggersRoute from '../../templates/api/triggers/route'
 import writeTriggerDetailRoute from '../../templates/api/triggers/detail/route'
 import writeTriggerProposalRoute from '../../templates/api/triggers/proposal/route'
+import writeTriggerAuditRoute from '../../templates/api/triggers/audit/route'
 import writeTriggersRouter from '../../templates/trpc/routers/triggers'
 import writeSchemaMetadataLib from '../../templates/lib/schema-metadata'
 import writeRoutinesLib from '../../templates/lib/routines'
@@ -51,6 +52,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
     triggers: writeTriggersRoute,
     "triggers/detail": writeTriggerDetailRoute,
     "triggers/proposal": writeTriggerProposalRoute,
+    "triggers/audit": writeTriggerAuditRoute,
   }
 
   for (const [routeName, write] of Object.entries(routeFiles)) {

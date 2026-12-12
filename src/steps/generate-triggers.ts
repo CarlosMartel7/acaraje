@@ -7,6 +7,7 @@ import writeTriggerSql from "../../templates/lib/triggers/sql";
 import writeTriggerProposal from "../../templates/lib/triggers/proposal";
 import writeTriggerTarget from "../../templates/lib/triggers/target";
 import writeTriggerProposalStore from "../../templates/lib/triggers/proposal-store";
+import writeTriggerAudit from "../../templates/lib/triggers/audit";
 
 // lib/triggers/*, shared by the Triggers pages' routes in both API layers.
 const TRIGGER_LIB_FILES: Record<string, (project: string) => { toString(): string }> = {
@@ -15,6 +16,7 @@ const TRIGGER_LIB_FILES: Record<string, (project: string) => { toString(): strin
   "proposal.ts": writeTriggerProposal,
   "target.ts": writeTriggerTarget,
   "proposal-store.ts": writeTriggerProposalStore,
+  "audit.ts": writeTriggerAudit,
 };
 import { TRIGGERS_SCRIPT } from "../triggers/inspect";
 import { readParsedTriggers, writeParsedTriggersFile } from "../triggers/parsed-triggers";

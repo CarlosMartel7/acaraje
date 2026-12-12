@@ -16,6 +16,11 @@ export function useTriggerDetail(id: string | null) {
   return ${useQuery}(trpc.triggers.detail.queryOptions({ id: id ?? "" }, { enabled: !!id }));
 }
 
+export function useAuditCapture() {
+  const trpc = ${useTRPC}();
+  return ${useQuery}(trpc.triggers.audit.queryOptions());
+}
+
 export type TriggerProposalRequest = { input: Triggers.ProposalInput; save: boolean };
 
 export function useProposeTrigger() {

@@ -142,10 +142,56 @@ function objectName(table: string, suffix: string): string {
 
 // Every capture trigger carries Trigger Manager's ownership marker where its dialect's catalog
 // shows it: the PostgreSQL function's body, the MySQL and SQLite trigger bodies. The marker, not
-// the acaraje_audit_ name, is what makes a trigger a managed audit trigger. A block comment, so the
-// mysql client and every driver keep it in the stored body.
+// the acaraje_audit_ name, is what makes a trigger a managed audit trigger. Next to it, the
+// table's capture settings, so the Audit Triggers page can show and edit what is installed. Block
+// comments, so the mysql client and every driver keep them in the stored body.
 export const AUDIT_TRIGGER_VERSION = ${AUDIT_TRIGGER_VERSION};
 const OWNERSHIP_COMMENT = ${JSON.stringify(`/* ${managedTriggerMarker("audit", AUDIT_TRIGGER_VERSION)} */`)};
+const SETTINGS_TAG = "acaraje:audit-capture ";
+
+/**
+ * The comment recording a table's capture settings, as JSON. A "*" followed by "/" inside a name
+ * is written with JSON's escaped slash, so the comment always ends where it should.
+ */
+function settingsComment(capture: AuditCapture): string {
+  return "/* " + SETTINGS_TAG + JSON.stringify(capture).split("*/").join("*\\\\/") + " */";
+}
+
+function header(p: Plan, indent: string): string {
+  const settings: AuditCapture = {
+    operations: ${AUDIT_OPERATIONS}.filter((operation) => p.capture.operations.includes(operation)),
+    fields: p.monitored.map((column) => column.name),
+    mode: p.capture.mode,
+    summaryKeys: p.capture.mode === "Summary" && p.capture.summaryKeys,
+  };
+  return OWNERSHIP_COMMENT + "\\n" + indent + settingsComment(settings);
+}
+
+/**
+ * The capture settings recorded in a capture trigger's definition (or, on PostgreSQL, its
+ * function's), as the triggers were generated: the enabled operations, the captured columns in
+ * table order, the mode and, in Summary, whether record keys are kept. null when the text has no
+ * settings comment or it can't be read.
+ */
+export function readAuditCaptureSettings(text: string | null): AuditCapture | null {
+  if (!text) return null;
+  const start = text.indexOf("/* " + SETTINGS_TAG);
+  if (start === -1) return null;
+  const end = text.indexOf(" */", start);
+  if (end === -1) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(text.slice(start + 3 + SETTINGS_TAG.length, end));
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== "object") return null;
+  const { operations, fields, mode, summaryKeys } = value as Record<string, unknown>;
+  const strings = (list: unknown): list is string[] => Array.isArray(list) && list.every((item) => typeof item === "string");
+  if (!strings(operations) || !operations.every((operation) => (${AUDIT_OPERATIONS} as readonly string[]).includes(operation))) return null;
+  if (!strings(fields) || (mode !== "Detailed" && mode !== "Summary") || typeof summaryKeys !== "boolean") return null;
+  return { operations: operations as ${AuditOperation}[], fields, mode, summaryKeys };
+}
 
 const SUFFIX: Record<${AuditOperation}, string> = { INSERT: "_insert", UPDATE: "_update", DELETE: "_delete" };
 
@@ -278,7 +324,7 @@ BEGIN
 END;\`;
 
   const create = [
-    \`CREATE OR REPLACE FUNCTION \${fn}() RETURNS trigger LANGUAGE plpgsql AS $acaraje_audit$\\n\${OWNERSHIP_COMMENT}\\n\${body}\\n$acaraje_audit$\`,
+    \`CREATE OR REPLACE FUNCTION \${fn}() RETURNS trigger LANGUAGE plpgsql AS $acaraje_audit$\\n\${header(p, "")}\\n\${body}\\n$acaraje_audit$\`,
     ...AUDIT_OPERATIONS.filter((operation) => p.capture.operations.includes(operation)).map(
       (operation) =>
         \`CREATE TRIGGER \${quoteIdent("postgresql", objectName(p.table.table, SUFFIX[operation]))} AFTER \${operation} ON \${table} FOR EACH ROW EXECUTE FUNCTION \${fn}()\`,
@@ -322,19 +368,19 @@ function mysql(p: Plan): AuditTriggerSql {
 
   const bodies: Record<${AuditOperation}, string> = {
     INSERT: \`BEGIN
-  \${OWNERSHIP_COMMENT}
+  \${header(p, "  ")}
   \${declareContext}
 \${readContext("  ")}
   \${insert("INSERT", allFields, record(keySql(p, "NEW"), \`, 'after', \${values("NEW")}\`))}
 END\`,
     DELETE: \`BEGIN
-  \${OWNERSHIP_COMMENT}
+  \${header(p, "  ")}
   \${declareContext}
 \${readContext("  ")}
   \${insert("DELETE", allFields, record(keySql(p, "OLD"), \`, 'before', \${values("OLD")}\`))}
 END\`,
     UPDATE: \`BEGIN
-  \${OWNERSHIP_COMMENT}
+  \${header(p, "  ")}
   DECLARE changed JSON DEFAULT JSON_ARRAY();
   DECLARE before_values JSON DEFAULT JSON_OBJECT();
   DECLARE after_values JSON DEFAULT JSON_OBJECT();
@@ -402,7 +448,7 @@ function sqlite(p: Plan): AuditTriggerSql {
     const { when, body } = bodies[operation];
     return \`CREATE TRIGGER \${quoteIdent("sqlite", objectName(p.table.table, SUFFIX[operation]))} AFTER \${operation} ON \${table} FOR EACH ROW\${
       when ? \` WHEN \${when}\` : ""
-    }\\nBEGIN\\n  \${OWNERSHIP_COMMENT}\\n  \${body}\\nEND\`;
+    }\\nBEGIN\\n  \${header(p, "  ")}\\n  \${body}\\nEND\`;
   });
   const drop = ${AUDIT_OPERATIONS}.map((operation) => \`DROP TRIGGER IF EXISTS \${quoteIdent("sqlite", objectName(p.table.table, SUFFIX[operation]))}\`);
   return { create, drop };

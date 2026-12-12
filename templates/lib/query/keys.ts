@@ -13,6 +13,7 @@ export const queryKeys = {
   triggers: {
     list: (scope: string) => ["triggers", "list", scope] as const,
     detail: (id: string) => ["triggers", "detail", id] as const,
+    audit: () => ["triggers", "audit"] as const,
   },
   crud: {
     list: (model: string, params: Record<string, unknown>) => ["crud", model, "list", params] as const,

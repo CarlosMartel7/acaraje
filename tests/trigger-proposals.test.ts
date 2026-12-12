@@ -18,6 +18,7 @@ import { writeParsedTriggersFile } from "../src/triggers/parsed-triggers";
 import { cleanupProjects, generatedProject } from "./helpers/generated-project";
 import { loadGeneratedModule, TRPCErrorStub, trpcInitStub } from "./helpers/generated-module";
 import { typeCheckPanel } from "./helpers/type-check";
+import { auditDatabaseStub, writeAuditPanelLib } from "./helpers/audit-triggers";
 
 jest.setTimeout(120000);
 
@@ -59,14 +60,19 @@ const PG = catalog("postgresql", [
   trigger("solo", { function: { schema: "public", name: "solo_fn", definition: "CREATE FUNCTION public.solo_fn() ..." } }),
 ]);
 
-/** A project holding the panel's lib/triggers/*. */
+/** A project holding the panel's lib/triggers/* and the audit modules they import. */
 function project(state: Triggers.ParsedTriggers): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-trigger-proposals-"));
   tmpDirs.push(dir);
-  generateTriggers("Acaraje", state.status === "verified" ? state.catalog.dialect : "sqlite", "pure-sql", dir);
+  const dialect = state.status === "verified" ? state.catalog.dialect : "sqlite";
+  generateTriggers("Acaraje", dialect, "pure-sql", dir);
+  writeAuditPanelLib(dir, dialect, "CREATE TABLE User (id INTEGER PRIMARY KEY, email TEXT);");
   writeParsedTriggersFile(state, dir);
   return dir;
 }
+
+/** The AuditLogs check never runs for general trigger changes. */
+const auditDatabase = { "@/lib/audit/database": auditDatabaseStub([]) };
 
 const target = { dialect: "postgresql" as const, database: "localhost:5432/app" };
 
@@ -199,33 +205,33 @@ describe("prepareTriggerProposal", () => {
   const DATABASE_URL = "postgresql://admin:s3cret@localhost:5432/app";
 
   function store(dir: string) {
-    return loadGeneratedModule(dir, "lib/triggers/proposal-store.ts");
+    return loadGeneratedModule(dir, "lib/triggers/proposal-store.ts", auditDatabase);
   }
 
-  test("refuses outside local development", () => {
+  test("refuses outside local development", async () => {
     const dir = project(PG);
-    const outcome = withEnv({ NODE_ENV: "production", DATABASE_URL }, () => store(dir).prepareTriggerProposal(request, { projectDir: dir }));
+    const outcome = await withEnv({ NODE_ENV: "production", DATABASE_URL }, () => store(dir).prepareTriggerProposal(request, { projectDir: dir }));
     expect(outcome).toEqual({ ok: false, status: 403, errors: ["Trigger changes can only be prepared in local development (next dev)."] });
   });
 
-  test("refuses to review against an unavailable catalog", () => {
+  test("refuses to review against an unavailable catalog", async () => {
     const dir = project({ status: "unavailable", reason: "Access denied" });
-    const outcome = withEnv({ NODE_ENV: "development", DATABASE_URL }, () => store(dir).prepareTriggerProposal(request, { projectDir: dir }));
+    const outcome = await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => store(dir).prepareTriggerProposal(request, { projectDir: dir }));
     expect(outcome).toMatchObject({ ok: false, status: 409 });
   });
 
-  test("a review writes nothing; saving writes a reproducible, content-addressed proposal without credentials", () => {
+  test("a review writes nothing; saving writes a reproducible, content-addressed proposal without credentials", async () => {
     const dir = project(PG);
     const { prepareTriggerProposal, proposalRequestSchema } = store(dir);
     const parsed = proposalRequestSchema.parse(request);
 
-    const reviewed = withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal(parsed, { projectDir: dir }));
+    const reviewed = await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal(parsed, { projectDir: dir }));
     expect(reviewed.ok).toBe(true);
     expect(reviewed.review.saved).toBeNull();
     expect(fs.existsSync(path.join(dir, ".acaraje"))).toBe(false);
 
-    const saved = withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal({ ...parsed, save: true }, { projectDir: dir }));
-    const again = withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal({ ...parsed, save: true }, { projectDir: dir }));
+    const saved = await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal({ ...parsed, save: true }, { projectDir: dir }));
+    const again = await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal({ ...parsed, save: true }, { projectDir: dir }));
     const { id } = saved.review.proposal;
     expect(id).toMatch(/^[0-9a-f]{16}$/);
     expect(again.review.proposal.id).toBe(id);
@@ -266,7 +272,7 @@ describe("endpoints", () => {
   }
 
   function route(dir: string, auth: unknown) {
-    return loadGeneratedModule(dir, "app/api/triggers/proposal/route.ts", { "next/server": nextServer, "@/lib/auth/require-auth": auth });
+    return loadGeneratedModule(dir, "app/api/triggers/proposal/route.ts", { "next/server": nextServer, "@/lib/auth/require-auth": auth, ...auditDatabase });
   }
 
   test("REST: refuses without a session, and outside local development before reading the body", async () => {
@@ -291,20 +297,24 @@ describe("endpoints", () => {
     expect(await post({ nonsense: true })).toMatchObject({ status: 400 });
   });
 
-  test("tRPC: propose is protected and refuses outside local development", () => {
+  test("tRPC: propose is protected and refuses outside local development", async () => {
     const dir = panel("trpc");
     const { triggersRouter } = loadGeneratedModule(dir, "server/trpc/routers/triggers.ts", {
       "@/server/trpc/init": {
         ...trpcInitStub,
         router: (procedures: unknown) => procedures,
-        protectedProcedure: { input: (schema: any) => ({ query: (handler: unknown) => ({ schema, handler }), mutation: (handler: unknown) => ({ schema, handler }) }) },
+        protectedProcedure: {
+          input: (schema: any) => ({ query: (handler: unknown) => ({ schema, handler }), mutation: (handler: unknown) => ({ schema, handler }) }),
+          query: (handler: unknown) => ({ handler }),
+        },
       },
       "@trpc/server": { TRPCError: TRPCErrorStub },
+      ...auditDatabase,
     });
     const input = triggersRouter.propose.schema.parse({ input: { operation: "remove", id: "public/User/touch_user" } });
 
-    expect(() => withEnv({ NODE_ENV: "production" }, () => triggersRouter.propose.handler({ input }))).toThrow(expect.objectContaining({ code: "FORBIDDEN" }));
-    const review = withEnv({ NODE_ENV: "development", DATABASE_URL: "postgresql://u:p@localhost/app" }, () => triggersRouter.propose.handler({ input }));
+    await expect(withEnv({ NODE_ENV: "production" }, () => triggersRouter.propose.handler({ input }))).rejects.toEqual(expect.objectContaining({ code: "FORBIDDEN" }));
+    const review = await withEnv({ NODE_ENV: "development", DATABASE_URL: "postgresql://u:p@localhost/app" }, () => triggersRouter.propose.handler({ input }));
     expect(review.proposal.operation).toBe("remove");
   });
 

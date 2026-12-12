@@ -8,7 +8,8 @@ const useProposeTrigger = imp("useProposeTrigger@@/query/hooks/use-triggers")
 
 // Create, edit or remove a general trigger in a local development panel. Nothing here changes the
 // database: "Review" shows the installed and proposed SQL, the target and the dependencies, and
-// "Save for the CLI" writes the reviewed proposal and gives the command that prepares it.
+// "Save for the CLI" writes the reviewed proposal and gives the command that prepares it. The
+// review panel is shared with the Audit Triggers page's capture editor (./audit-editor).
 export const writeTriggerEditor = () => code`
 export type TriggerChange =
   | { operation: "create" }
@@ -36,9 +37,24 @@ function SqlBlock({ label, sql }: { label: string; sql: string | null }) {
   );
 }
 
-function Review({ review }: { review: Triggers.ProposalReview }) {
+/** The definitions an audit proposal was reviewed against: each trigger's, and each distinct function's once. */
+function installedAuditSql(proposal: Triggers.AuditProposal): { label: string; sql: string | null }[] {
+  const blocks: { label: string; sql: string | null }[] = [];
+  const functions = new Set<string>();
+  for (const trigger of proposal.installed.triggers) {
+    blocks.push({ label: "Installed " + trigger.name, sql: trigger.definition });
+    if (trigger.functionDefinition !== null && !functions.has(trigger.functionDefinition)) {
+      functions.add(trigger.functionDefinition);
+      blocks.push({ label: "Installed function of " + trigger.name, sql: trigger.functionDefinition });
+    }
+  }
+  return blocks;
+}
+
+export function ProposalReviewPanel({ review }: { review: Triggers.ProposalReview }) {
   const { proposal, saved } = review;
   const [copied, setCopied] = ${useState}(false);
+  const verified = "verified " + new Date(proposal.installed?.inspectedAt ?? "").toLocaleString();
   return (
     <div className="space-y-3.5 border-t border-border pt-3.5">
       <div className="space-y-1 text-xs">
@@ -51,20 +67,43 @@ function Review({ review }: { review: Triggers.ProposalReview }) {
             {proposal.target.dialect} · {proposal.target.database}
           </span>
         </p>
-        <p>
-          <span className="text-muted-foreground">Trigger</span>{" "}
-          <span className="font-mono">
-            {proposal.trigger.name} on {proposal.trigger.schema ? proposal.trigger.schema + "." : ""}
-            {proposal.trigger.table}
-          </span>
-        </p>
+        {proposal.kind === "general" ? (
+          <p>
+            <span className="text-muted-foreground">Trigger</span>{" "}
+            <span className="font-mono">
+              {proposal.trigger.name} on {proposal.trigger.schema ? proposal.trigger.schema + "." : ""}
+              {proposal.trigger.table}
+            </span>
+          </p>
+        ) : (
+          <p>
+            <span className="text-muted-foreground">Audit capture of</span>{" "}
+            <span className="font-mono">
+              {proposal.table.schema ? proposal.table.schema + "." : ""}
+              {proposal.table.name}
+            </span>
+          </p>
+        )}
       </div>
 
-      {proposal.operation !== "create" && (
-        <SqlBlock label={"Installed (verified " + new Date(proposal.installed!.inspectedAt).toLocaleString() + ")"} sql={proposal.installed!.definition} />
+      {proposal.kind === "general" ? (
+        <>
+          {proposal.operation !== "create" && <SqlBlock label={"Installed (" + verified + ")"} sql={proposal.installed!.definition} />}
+          {proposal.proposed && <SqlBlock label="Proposed" sql={proposal.proposed.definition} />}
+          {proposal.proposed?.functionDefinition && <SqlBlock label="Proposed function" sql={proposal.proposed.functionDefinition} />}
+        </>
+      ) : (
+        <>
+          <ul className="list-disc space-y-1 pl-4 text-xs">
+            {proposal.effect.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          {installedAuditSql(proposal).map((block) => (
+            <SqlBlock key={block.label} label={block.label + " (" + verified + ")"} sql={block.sql} />
+          ))}
+        </>
       )}
-      {proposal.proposed && <SqlBlock label="Proposed" sql={proposal.proposed.definition} />}
-      {proposal.proposed?.functionDefinition && <SqlBlock label="Proposed function" sql={proposal.proposed.functionDefinition} />}
 
       {proposal.dependencies.length > 0 && (
         <ul className="space-y-1 text-xs">
@@ -189,7 +228,7 @@ export function TriggerEditor({ change, dialect, onClose }: { change: TriggerCha
         </${Button}>
       </div>
 
-      {review && <Review review={review} />}
+      {review && <ProposalReviewPanel review={review} />}
     </${Card}>
   );
 }

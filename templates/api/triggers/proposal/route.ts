@@ -22,7 +22,7 @@ export async function POST(request: ${NextRequest}) {
   if (!parsed.success) return ${NextResponse}.json({ error: "Invalid trigger change request" }, { status: 400 });
 
   try {
-    const outcome = ${prepareTriggerProposal}(parsed.data);
+    const outcome = await ${prepareTriggerProposal}(parsed.data);
     if (!outcome.ok) return ${NextResponse}.json({ error: outcome.errors.join(" "), errors: outcome.errors }, { status: outcome.status });
     return ${NextResponse}.json(outcome.review);
   } catch (err) {

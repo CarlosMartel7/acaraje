@@ -21,7 +21,10 @@ export type ProposalContext = {
   project: string;
 };
 
-export type ProposalResult = { ok: true; proposal: Triggers.Proposal } | { ok: false; errors: string[] };
+export type ProposalResult<P extends Triggers.Proposal = Triggers.GeneralProposal> = { ok: true; proposal: P } | { ok: false; errors: string[] };
+
+/** A change to one general trigger (audit capture is proposed by lib/triggers/audit.ts). */
+export type GeneralProposalInput = Exclude<Triggers.ProposalInput, { operation: "audit" }>;
 
 /** JSON with every object's keys sorted, so the same proposal always serializes the same way. */
 export function canonicalJson(value: unknown): string {
@@ -41,11 +44,11 @@ export function proposalContent(proposal: Triggers.Proposal): string {
   return canonicalJson(content);
 }
 
-function label(trigger: { name: string; table: string }): string {
+export function label(trigger: { name: string; table: string }): string {
   return trigger.name + " on " + trigger.table;
 }
 
-function dropTrigger(trigger: Triggers.InstalledTrigger, dialect: Triggers.Dialect): string {
+export function dropTrigger(trigger: Triggers.InstalledTrigger, dialect: Triggers.Dialect): string {
   if (dialect === "postgresql") {
     return "DROP TRIGGER " + ${quoteIdentifier}(trigger.name, dialect) + " ON " + ${qualify}({ schema: trigger.schema, name: trigger.table }, dialect);
   }
@@ -53,7 +56,7 @@ function dropTrigger(trigger: Triggers.InstalledTrigger, dialect: Triggers.Diale
   return "DROP TRIGGER " + ${quoteIdentifier}(trigger.name, dialect);
 }
 
-function sameFunction(a: ${QualifiedName}, b: ${QualifiedName}): boolean {
+export function sameFunction(a: ${QualifiedName}, b: ${QualifiedName}): boolean {
   return a.name === b.name && (a.schema === null || b.schema === null || a.schema === b.schema);
 }
 
@@ -65,10 +68,11 @@ function matches(trigger: Triggers.InstalledTrigger, name: Triggers.ProposalTrig
   return name.schema === null || trigger.schema === name.schema;
 }
 
-/** Other installed triggers that execute \`fn\`. */
-function functionUsers(triggers: Triggers.InstalledTrigger[], fn: ${QualifiedName}, except: string | null): string[] {
+/** Other installed triggers that execute \`fn\` (all but those whose ids are in \`except\`). */
+export function functionUsers(triggers: Triggers.InstalledTrigger[], fn: ${QualifiedName}, except: string | null | string[]): string[] {
+  const skip = new Set(except === null ? [] : Array.isArray(except) ? except : [except]);
   return triggers
-    .filter((t) => t.id !== except && t.function !== null && sameFunction({ schema: t.function.schema, name: t.function.name }, fn))
+    .filter((t) => !skip.has(t.id) && t.function !== null && sameFunction({ schema: t.function.schema, name: t.function.name }, fn))
     .map(label);
 }
 
@@ -115,7 +119,7 @@ function parseChange(sql: string, functionSql: string | undefined, dialect: Trig
   return { ok: true, change: { name, definition: statements[0], fn, executes: parsed.function } };
 }
 
-export function buildProposal(input: Triggers.ProposalInput, { state, target, project }: ProposalContext): ProposalResult {
+export function buildProposal(input: GeneralProposalInput, { state, target, project }: ProposalContext): ProposalResult {
   const { dialect, triggers } = state.catalog;
 
   let installed: Triggers.InstalledTrigger | null = null;
@@ -129,7 +133,7 @@ export function buildProposal(input: Triggers.ProposalInput, { state, target, pr
   const dependencies: Triggers.ProposalDependency[] = [];
   const notes: string[] = [];
   let name: Triggers.ProposalTriggerName;
-  let proposed: Triggers.Proposal["proposed"] = null;
+  let proposed: Triggers.GeneralProposal["proposed"] = null;
   let replacedFunction: ${QualifiedName} | null = null;
 
   if (input.operation === "remove") {
@@ -188,9 +192,10 @@ export function buildProposal(input: Triggers.ProposalInput, { state, target, pr
     notes.push("The function " + fn.name + " is kept, since it may still be used elsewhere.");
   }
 
-  const proposal: Triggers.Proposal = {
+  const proposal: Triggers.GeneralProposal = {
     format: 1,
     id: "",
+    kind: "general",
     project,
     target,
     operation: input.operation,

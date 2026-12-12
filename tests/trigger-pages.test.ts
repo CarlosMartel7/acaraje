@@ -18,6 +18,7 @@ import { readGeneratedSchema } from "../src/update/generated-state";
 import { writeParsedTriggersFile } from "../src/triggers/parsed-triggers";
 import { cleanupProjects, generatedProject, read } from "./helpers/generated-project";
 import { loadGeneratedModule, TRPCErrorStub, trpcInitStub } from "./helpers/generated-module";
+import { auditDatabaseStub } from "./helpers/audit-triggers";
 import { typeCheckPanel } from "./helpers/type-check";
 
 jest.setTimeout(120000);
@@ -143,6 +144,7 @@ describe("tRPC router", () => {
         query: (handler: unknown) => ({ schema, handler }),
         mutation: (handler: unknown) => ({ schema, handler }),
       }),
+      query: (handler: unknown) => ({ handler }),
     },
   };
 
@@ -150,6 +152,7 @@ describe("tRPC router", () => {
     return loadGeneratedModule(dir, "server/trpc/routers/triggers.ts", {
       "@/server/trpc/init": { ...trpcInitStub, ...procedureRecorder },
       "@trpc/server": { TRPCError: TRPCErrorStub },
+      "@/lib/audit/database": auditDatabaseStub([]),
     }).triggersRouter;
   }
 
