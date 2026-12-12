@@ -974,8 +974,9 @@ database in your `DATABASE_URL`. A deployed panel shows the triggers but refuses
    function it runs. The review shows every statement that will run, and the triggers it was
    checked against. A function is dropped only when no other trigger uses it.
 2. **Save for the CLI** writes the reviewed change to `.acaraje/trigger-proposals/<id>.json` and
-   shows the command that prepares it. These files only carry a change to the CLI, so you can keep
-   `.acaraje/` out of version control.
+   shows the command that prepares it. These files only carry a change to the CLI, so the folder
+   keeps itself out of version control with its own `.gitignore`. Your project's `.gitignore` isn't
+   touched.
 3. Run `npx acaraje triggers prepare <id>`. The CLI reads the catalog again and refuses a change
    that no longer applies:
    - a proposal edited after it was saved;

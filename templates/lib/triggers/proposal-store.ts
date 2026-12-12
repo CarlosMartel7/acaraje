@@ -80,6 +80,19 @@ export async function auditCaptureState({ state = ${parsedTriggers}, auditSetup 
   return ${auditCaptureOverview}(state, { setup: await auditSetup(), setupGuide: AUDIT_SETUP_GUIDE, changesAllowed: ${triggerChangesAllowed}() });
 }
 
+// A proposal only carries a reviewed change to the CLI; the migration file the CLI writes is what
+// belongs in version control. The folder ignores itself, so the project's own .gitignore is never
+// edited, and a .gitignore already there is left as it is.
+const PROPOSALS_GITIGNORE = "# Written by the Acaraje panel: trigger proposals only carry a reviewed change to the CLI.\\n*\\n";
+
+function keepOutOfVersionControl(dir: string): void {
+  try {
+    fs.writeFileSync(path.join(dir, ".gitignore"), PROPOSALS_GITIGNORE, { flag: "wx" });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+  }
+}
+
 export type PrepareOutcome =
   | { ok: true; review: Triggers.ProposalReview }
   | { ok: false; status: 400 | 403 | 409 | 500; errors: string[] };
@@ -111,6 +124,7 @@ export async function prepareTriggerProposal(
 
   const file = path.join(PROPOSALS_DIR, proposal.id + ".json");
   fs.mkdirSync(path.join(projectDir, PROPOSALS_DIR), { recursive: true });
+  keepOutOfVersionControl(path.join(projectDir, PROPOSALS_DIR));
   fs.writeFileSync(path.join(projectDir, file), JSON.stringify(proposal, null, 2) + "\\n");
   return { ok: true, review: { proposal, saved: { file: file.split(path.sep).join("/"), command: proposalCommand(proposal.id) } } };
 }

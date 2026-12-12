@@ -4,6 +4,7 @@
  * the server, and the saved proposal the CLI uses — reproducible, content-addressed and free of
  * credentials.
  */
+import { execFileSync, spawnSync } from "child_process";
 import { createHash } from "crypto";
 import fs from "fs";
 import os from "os";
@@ -245,6 +246,27 @@ describe("prepareTriggerProposal", () => {
     expect(file).toEqual(saved.review.proposal);
     const { proposalContent } = loadGeneratedModule(dir, "lib/triggers/proposal.ts");
     expect(createHash("sha256").update(proposalContent(file)).digest("hex").slice(0, 16)).toBe(id);
+  });
+
+  test("saved proposals stay out of version control without touching the project's .gitignore", async () => {
+    const dir = project(PG);
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    fs.writeFileSync(path.join(dir, ".gitignore"), "node_modules\n");
+    const { prepareTriggerProposal, proposalRequestSchema } = store(dir);
+    const saved = await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal(proposalRequestSchema.parse({ ...request, save: true }), { projectDir: dir }));
+    const file = saved.review.saved.file;
+
+    const ignored = (target: string) => spawnSync("git", ["check-ignore", "-q", target], { cwd: dir }).status === 0;
+    expect(ignored(file)).toBe(true);
+    expect(ignored(".acaraje/trigger-proposals/.gitignore")).toBe(true);
+    expect(fs.readFileSync(path.join(dir, ".gitignore"), "utf-8")).toBe("node_modules\n");
+    expect(ignored("acaraje-design.json")).toBe(false);
+
+    // A .gitignore of the developer's own in the folder is left as it is.
+    const own = path.join(dir, ".acaraje", "trigger-proposals", ".gitignore");
+    fs.writeFileSync(own, "# mine\n");
+    await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal(proposalRequestSchema.parse({ input: { operation: "remove", id: "public/User/touch_user_again" }, save: true }), { projectDir: dir }));
+    expect(fs.readFileSync(own, "utf-8")).toBe("# mine\n");
   });
 
   test("rejects malformed requests", () => {
