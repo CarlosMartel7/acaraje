@@ -19,6 +19,9 @@ import writeDuplication from '../../templates/lib/crud/duplication'
 import writeDuplicateRecords from '../../templates/lib/crud/duplicate-records'
 import writePrismaDuplication from '../../templates/lib/crud/prisma-duplication'
 import writeKyselyDuplication from '../../templates/lib/crud/kysely-duplication'
+import writeReversals from '../../templates/lib/crud/reversals'
+import writePrismaReversals from '../../templates/lib/crud/prisma-reversals'
+import writeKyselyReversals from '../../templates/lib/crud/kysely-reversals'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
 import writeExportRequest from '../../templates/lib/export/request'
@@ -118,6 +121,8 @@ export function generateCRUD(
   // Record duplication policy, shared by the duplicate handlers and the table's duplicate controls.
   fs.writeFileSync(path.join(libCrudDir, "duplication.ts"), writeDuplication().toString())
   fs.writeFileSync(path.join(libCrudDir, "duplicate-records.ts"), writeDuplicateRecords().toString())
+  // Record Restoration: the inverse of one record's change, run by the client's adapter below.
+  fs.writeFileSync(path.join(libCrudDir, "reversals.ts"), writeReversals().toString())
   // Data export: which columns each model exports, derived from lib/parsed-schema.ts like the
   // filter schema, so `acaraje update schema` keeps them in step with the schema.
   const libExportDir = path.join(libDir, "export")
@@ -159,6 +164,7 @@ export function generateCRUD(
     generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
     fs.writeFileSync(path.join(libCrudDir, "prisma-duplication.ts"), writePrismaDuplication().toString())
+    fs.writeFileSync(path.join(libCrudDir, "prisma-reversals.ts"), writePrismaReversals().toString())
     fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
@@ -169,6 +175,7 @@ export function generateCRUD(
     // Creating and updating a record, answered with the record as stored on this database.
     fs.writeFileSync(path.join(libCrudDir, "kysely-writes.ts"), writeKyselyWrites(dbProvider).toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
+    fs.writeFileSync(path.join(libCrudDir, "kysely-reversals.ts"), writeKyselyReversals().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
