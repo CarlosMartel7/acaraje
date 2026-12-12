@@ -211,14 +211,17 @@ export function checkPresetSettings(saved: ${PresetSettings}, source: PresetSour
   return { issues, settings: { ...saved, columns, filters, sortField } };
 }
 
-/** Settings as compared: filters without unfinished conditions, and no sort order without a sort field. */
+/**
+ * Settings as compared: filters without unfinished conditions, no sort order without a sort field,
+ * and only the shown columns in their order (hidden columns change nothing on screen).
+ */
 function canonical(settings: ${PresetSettings}) {
   return {
     search: settings.search,
     filters: ${completeFilters}(settings.filters),
     sortField: settings.sortField,
     sortOrder: settings.sortField ? settings.sortOrder : "desc",
-    columns: settings.columns.map((column) => [column.key, column.visible]),
+    columns: visibleColumnKeys(settings.columns),
     pageSize: settings.pageSize,
   };
 }

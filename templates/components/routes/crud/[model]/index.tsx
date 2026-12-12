@@ -3,7 +3,6 @@ import { code, imp } from "ts-poet";
 const useEffect = imp("useEffect@react")
 const useState = imp("useState@react")
 const useMemo = imp("useMemo@react")
-const useRouter = imp("useRouter@next/navigation")
 const Link = imp("Link=next/link")
 const Plus = imp("Plus@lucide-react")
 const Upload = imp("Upload@lucide-react")
@@ -57,6 +56,9 @@ const CRUD_DELETE_ALL_SENTINEL = imp("CRUD_DELETE_ALL_SENTINEL@./delete-modal")
 const FilterBar = imp("FilterBar@./filter-bar")
 const ExportDialog = imp("ExportDialog=./export-dialog")
 const AcarajeCalls_crud = imp("AcarajeCalls_crud=./[[api-calls]]")
+const PresetBar = imp("PresetBar@@/components/presets/preset-bar")
+const ColumnsMenu = imp("ColumnsMenu@@/components/presets/table-controls")
+const PageSizeSelect = imp("PageSizeSelect@@/components/presets/table-controls")
 const FieldMapping = imp("t:FieldMapping@@/lib/crud/field-mappings")
 const readFileReferences = imp("readFileReferences@@/lib/crud/field-values")
 const referenceName = imp("referenceName@@/lib/crud/field-values")
@@ -156,18 +158,18 @@ export default function CrudListContent() {
     selectedIds,
     deleteLoading,
     error,
-    setSearch,
-    setDebouncedSearch,
     setSelectedIds,
     setDeleteIds,
-    search,
-    debouncedSearch,
     model,
     page,
     fetchData,
     filters,
     sortField,
     sortOrder,
+    settings,
+    presetId,
+    presetSource,
+    table: tableSettings,
     duplication,
     duplicating,
     setDuplicating,
@@ -177,7 +179,6 @@ export default function CrudListContent() {
     duplicateError,
   } = ${AcarajeCalls_crud}();
 
-  const router = ${useRouter}();
   const [exportOpen, setExportOpen] = ${useState}(false);
 
   // Data Import: whether this table takes imports (asked once per table), and the open dialog.
@@ -199,26 +200,8 @@ export default function CrudListContent() {
     };
   }, [model]);
 
-  ${useEffect}(() => {
-    const t = setTimeout(() => setDebouncedSearch(search), 300);
-    return () => clearTimeout(t);
-  }, [search]);
-
   const openDeleteModal = (idsToDelete: string[]) => {
     setDeleteIds(idsToDelete);
-  };
-
-  const buildAndPush = (overrides: { page?: number; filters?: Crud.FilterGroup; sortField?: string; sortOrder?: Crud.SortOrder }) => {
-    const nextFilters = overrides.filters ?? filters;
-    const nextSortField = overrides.sortField ?? sortField;
-    const nextSortOrder = overrides.sortOrder ?? sortOrder;
-    const sp = new URLSearchParams({ page: String(overrides.page ?? page), search: debouncedSearch });
-    if (nextFilters.children.length > 0) sp.set("filters", JSON.stringify(nextFilters));
-    if (nextSortField) {
-      sp.set("sortField", nextSortField);
-      sp.set("sortOrder", nextSortOrder);
-    }
-    router.push(\`\${${acarajePath}(\`/crud/\${model}\`)}?\${sp}\`);
   };
 
   /** Confirms the duplication in progress; on success the row actions come back and the list
@@ -241,9 +224,9 @@ export default function CrudListContent() {
     }
   };
 
-  const goPage = (p: number) => buildAndPush({ page: p });
-  const handleFiltersChange = (next: Crud.FilterGroup) => buildAndPush({ filters: next, page: 1 });
-  const handleSortChange = (field: string, order: Crud.SortOrder) => buildAndPush({ sortField: field, sortOrder: order, page: 1 });
+  const goPage = (p: number) => tableSettings.goPage(p);
+  const handleFiltersChange = (next: Crud.FilterGroup) => tableSettings.change({ filters: next }, 1);
+  const handleSortChange = (field: string, order: Crud.SortOrder) => tableSettings.change({ sortField: field, sortOrder: order }, 1);
 
   const loading = data === null && !error;
 
@@ -412,7 +395,7 @@ export default function CrudListContent() {
       {exportOpen && (
         <${ExportDialog}
           model={model}
-          list={{ filters, search: debouncedSearch, sortField, sortOrder }}
+          list={{ filters, search: settings.search, sortField, sortOrder }}
           onClose={() => setExportOpen(false)}
         />
       )}
@@ -507,11 +490,31 @@ export default function CrudListContent() {
         <${CrudListBodySkeleton} />
       ) : (
         <>
+          {presetSource && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <${PresetBar}
+                source={presetSource}
+                settings={settings}
+                presetId={presetId}
+                onApply={(next, id) => {
+                  // A preset shows other rows: nothing selected on the previous ones stays selected.
+                  setSelectedIds(new Set());
+                  tableSettings.apply(next, id);
+                }}
+                onAssociate={tableSettings.associate}
+              />
+              <div className="flex items-center gap-3">
+                <${PageSizeSelect} value={settings.pageSize} onChange={(pageSize) => tableSettings.change({ pageSize }, 1)} />
+                <${ColumnsMenu} source={presetSource} columns={settings.columns} onChange={(columns) => tableSettings.change({ columns })} />
+              </div>
+            </div>
+          )}
+
           <div className="relative max-w-sm">
             <${Search} className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
             <${Input}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              value={tableSettings.searchInput}
+              onChange={(e) => tableSettings.setSearchInput(e.target.value)}
               placeholder={\`Search \${model} records...\`}
               className="pl-9 font-mono"
             />

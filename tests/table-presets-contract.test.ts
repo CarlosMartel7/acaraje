@@ -266,4 +266,14 @@ describe("checking a preset against its table", () => {
     expect(m.sources.sameSettings(a, { ...a, pageSize: 100 })).toBe(false);
     expect(m.sources.sameSettings(a, { ...a, columns: [...a.columns].reverse() })).toBe(false);
   });
+
+  test("the order of hidden columns changes nothing on screen, so it doesn't count", () => {
+    const all = settings().columns;
+    const a = settings({ columns: all.map((c: any, i: number) => ({ ...c, visible: i < 3 })) });
+    const shown = a.columns.filter((c: any) => c.visible);
+    const hidden = a.columns.filter((c: any) => !c.visible);
+    expect(hidden.length).toBeGreaterThan(1);
+    expect(m.sources.sameSettings(a, { ...a, columns: [...shown, ...[...hidden].reverse()] })).toBe(true);
+    expect(m.sources.sameSettings(a, { ...a, columns: [...shown.slice(1), shown[0], ...hidden] })).toBe(false);
+  });
 });

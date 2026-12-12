@@ -669,6 +669,28 @@ regenerate components. So in an older panel:
 Presets are named table settings shared by everyone who can sign in to the panel. Each one belongs
 to one model's table or one Database View.
 
+Each table also gets **Columns** (show, hide and reorder columns; one always stays shown) and
+**Rows per page** (20, the default, 50 or 100). Both come from the schema, not from the rows, so an
+empty table can be configured too. The table's settings live in its address, so a configured table
+can be reloaded, bookmarked or shared.
+
+A preset saves the search, filters, sorting, columns and page size. Using them:
+
+- **Applying** a preset happens only when you choose it. It goes back to page 1 and clears the
+  selected rows. Changing the page size also goes back to page 1.
+- **Modified** shows when the table no longer matches the applied preset. Changing the table never
+  saves the preset: use **Update preset**, **Save as new**, or **Reapply** to go back to what it
+  saved. **Clear** returns to the table's usual settings, with no preset.
+- **Names** are unique per table (case and surrounding spaces ignored). Saving under a taken name
+  is refused, and the existing preset is kept; you can update that preset instead or pick another
+  name.
+- **Deleting** the applied preset keeps the settings on screen and only removes the link to it.
+- **A preset that no longer fits** (a column removed, a filter or sort its field no longer
+  supports) is applied only after you review what changes. Applying the corrected settings doesn't
+  change the saved preset until you update it. A filter is never dropped silently, because that
+  would show and export more rows than the preset meant.
+- **A renamed model or view** doesn't take its presets along: they stay saved under the old name.
+
 **Where presets are kept:** in one JSON file per panel installation, in the panel's own storage, at
 `acaraje/presets/<installation id>.json`. The installation id is in `acaraje.installation.json` in
 your project root, which `acaraje init` creates once and never rewrites. Commit it: a deployed panel

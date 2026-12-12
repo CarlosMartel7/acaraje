@@ -1,7 +1,6 @@
 import { code, imp } from "ts-poet";
 
 const useParams = imp("useParams@next/navigation")
-const useSearchParams = imp("useSearchParams@next/navigation")
 const useMemo = imp("useMemo@react")
 const useState = imp("useState@react")
 const useCrudDelete = imp("useCrudDelete@@/query/hooks/use-crud")
@@ -13,12 +12,14 @@ const useCrudDuplicate = imp("useCrudDuplicate@@/query/hooks/use-crud")
 const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
 const planDuplication = imp("planDuplication@@/lib/crud/duplication")
 const recordVersion = imp("recordVersion@@/lib/crud/duplication")
-const emptyFilterGroup = imp("emptyFilterGroup@@/lib/crud/resolve-filters")
-const toFilterGroup = imp("toFilterGroup@@/lib/crud/resolve-filters")
+const buildFilterSchema = imp("buildFilterSchema@@/lib/crud/resolve-filters")
 const buildExportSchema = imp("buildExportSchema@@/lib/export/columns")
 const findExportSource = imp("findExportSource@@/lib/export/columns")
-const selectExportColumns = imp("selectExportColumns@@/lib/export/columns")
 const ExportColumn = imp("t:ExportColumn@@/lib/export/columns")
+const modelPresetSource = imp("modelPresetSource@@/lib/presets/sources")
+const visibleColumnKeys = imp("visibleColumnKeys@@/lib/presets/sources")
+const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
+const useTableSettings = imp("useTableSettings@@/components/presets/use-table-settings")
 const modelFieldMappings = imp("modelFieldMappings@@/lib/crud/field-mappings")
 
 export const writeCrudListApiCalls = () => code`
@@ -31,36 +32,29 @@ export interface DuplicationState {
 
 export default function AcarajeCalls_crud() {
   const params = ${useParams}();
-  const searchParams = ${useSearchParams}();
   const model = params.model as string;
-
-  const page = parseInt(searchParams.get("page") || "1");
-  const [search, setSearch] = ${useState}(searchParams.get("search") || "");
-  const [debouncedSearch, setDebouncedSearch] = ${useState}(search);
   const [deleteIds, setDeleteIds] = ${useState}<string[]>([]);
   const [selectedIds, setSelectedIds] = ${useState}<Set<string>>(new Set());
+  const { data: schemaData } = ${useSchemas}();
 
-  const filtersParam = searchParams.get("filters") || "";
-  // A filter tree; URLs from before filter groups hold a flat array, which becomes an AND group.
-  const filters: Crud.FilterGroup = ${useMemo}(() => {
-    if (!filtersParam) return ${emptyFilterGroup}();
-    try {
-      return ${toFilterGroup}(JSON.parse(filtersParam));
-    } catch {
-      return ${emptyFilterGroup}();
-    }
-  }, [filtersParam]);
-  const sortField = searchParams.get("sortField") || "";
-  const sortOrder: Crud.SortOrder = searchParams.get("sortOrder") === "asc" ? "asc" : "desc";
+  // The table as presets see it (lib/presets/sources.ts): its columns come from the schema, never
+  // from the rows, so an empty table can be configured too.
+  const presetSource = ${useMemo}(
+    () => (schemaData ? ${modelPresetSource}(${buildFilterSchema}(schemaData), ${buildExportSchema}(schemaData), model) : null),
+    [schemaData, model],
+  );
+  // Search, filters, sorting, columns, page size and the applied preset live in the address.
+  const table = ${useTableSettings}(presetSource, ${acarajePath}(\`/crud/\${model}\`));
+  const { page, settings, presetId } = table.address;
+  const { filters, sortField, sortOrder, search } = settings;
 
   const {
     data,
     error: listError,
     refetch,
-  } = ${useCrudList}(model, { page, pageSize: 20, search: debouncedSearch, filters, sortField, sortOrder });
+  } = ${useCrudList}(model, { page, pageSize: settings.pageSize, search, filters, sortField, sortOrder });
   const deleteMutation = ${useCrudDelete}(model);
   const duplicateMutation = ${useCrudDuplicate}(model);
-  const { data: schemaData } = ${useSchemas}();
 
   const modelDef = ${useMemo}(
     () => schemaData?.models?.find((m) => m.name.toLowerCase() === model.toLowerCase()) ?? null,
@@ -96,10 +90,18 @@ export default function AcarajeCalls_crud() {
     return outcome;
   };
 
-  // The table's columns are the model's visible export columns (lib/export/columns.ts), so the
-  // columns an export calls "visible" are exactly the ones shown here.
+  // The shown columns, in the order the settings give, from the model's export columns
+  // (lib/export/columns.ts): the columns presets know are the ones an export can include.
   const exportSource = ${useMemo}(() => (schemaData ? ${findExportSource}(${buildExportSchema}(schemaData), model) : null), [schemaData, model]);
-  const columns: ${ExportColumn}[] = ${useMemo}(() => (exportSource ? ${selectExportColumns}(exportSource, "visible") : []), [exportSource]);
+  const shownKeys = ${visibleColumnKeys}(settings.columns).join("\\u0000");
+  const columns: ${ExportColumn}[] = ${useMemo}(() => {
+    if (!exportSource) return [];
+    const byKey = new Map(exportSource.columns.map((column) => [column.key, column]));
+    return shownKeys
+      .split("\\u0000")
+      .map((key) => byKey.get(key))
+      .filter((column): column is ${ExportColumn} => column !== undefined);
+  }, [exportSource, shownKeys]);
   // Mapped fields (file references, colors) get a compact cell of their own.
   const fieldMappings = ${useMemo}(() => (exportSource ? ${modelFieldMappings}(exportSource.name) : {}), [exportSource]);
 
@@ -132,18 +134,18 @@ export default function AcarajeCalls_crud() {
     selectedIds,
     deleteLoading: deleteMutation.isPending,
     error: listError ? listError.message : null,
-    setSearch,
-    setDebouncedSearch,
     setSelectedIds,
     setDeleteIds,
-    search,
-    debouncedSearch,
     model,
     page,
     fetchData: () => refetch(),
     filters,
     sortField,
     sortOrder,
+    settings,
+    presetId,
+    presetSource,
+    table,
     duplication,
     duplicating,
     setDuplicating,
