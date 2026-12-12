@@ -1,3 +1,5 @@
+import { generateGraphConfig } from "../graph/generate";
+import { GraphDefinition, resolveGraphs } from "../graph/validate";
 import * as p from "@clack/prompts";
 import z from "zod";
 import path from "path";
@@ -354,13 +356,19 @@ const C = async (opts: InitOptions = {}) => {
     ? prismaParser(resolvedSchemaPath)
     : sqlParser(resolvedSchemaPath, SQL_DB_TYPES[prov!]);
   checkFieldMappingsOrExit(design, schema);
+  const graphResult = resolveGraphs(design.GRAPH?.config.graphs ?? [], schema, orm, isBetterAuth(design) ? authModelNames(design.AUTH.config) : []);
+  if (!graphResult.ok) {
+    p.cancel(graphResult.issues.join("\n"));
+    process.exit(1);
+  }
+  const graphs = graphResult.graphs;
   const fieldMappings = design.FIELDS.config.mappings;
   const ledgerCollision = importLedgerCollision(schema.models, orm);
   if (ledgerCollision) p.log.warn(`Data Import will be off in the panel. ${ledgerCollision}.`);
 
   if (!isBetterAuth(design)) {
     const provider = resolveDbProvider(orm, prov, schema);
-    generatePanel({ name, schema, orm, api, storage: storageSettings, provider, fieldMappings });
+    generatePanel({ name, schema, orm, api, storage: storageSettings, provider, fieldMappings, graphs });
     generateConfigFiles(name, provider, storage, docker, username, password, api);
     recordDesign(design, api);
 
@@ -390,7 +398,7 @@ const C = async (opts: InitOptions = {}) => {
   if (!panel.ok) throw new Error(panel.issues.join("\n"));
 
   try {
-    generatePanel({ name, schema: panel.schema, orm, api, storage: storageSettings, provider: resolved.provider, fieldMappings, betterAuth: { resolved, orm } });
+    generatePanel({ name, schema: panel.schema, orm, api, storage: storageSettings, provider: resolved.provider, fieldMappings, graphs, betterAuth: { resolved, orm } });
     generateConfigFiles(name, resolved.provider, storage, docker, "", "", api, process.cwd(), resolved);
     recordDesign(design, api);
     installNodeModules();
@@ -414,11 +422,12 @@ type PanelOptions = {
   storage: StorageSettings;
   provider: Triggers.Dialect;
   fieldMappings: FieldMapping[];
+  graphs: GraphDefinition[];
   betterAuth?: BetterAuthGeneration;
 };
 
 // Everything the panel is made of, apart from its config files.
-function generatePanel({ name, schema, orm, api, storage, provider, fieldMappings, betterAuth }: PanelOptions): void {
+function generatePanel({ name, schema, orm, api, storage, provider, fieldMappings, graphs, betterAuth }: PanelOptions): void {
   createFolderStructure(name, schema, api)
 
   generateCRUD(schema, orm, api, process.cwd(), fieldMappings)
@@ -431,6 +440,7 @@ function generatePanel({ name, schema, orm, api, storage, provider, fieldMapping
   generateQuery(api)
   generateSchemaMetadata(schema, orm)
   generateTriggers(name, provider, orm)
+  generateGraphConfig(graphs)
 }
 
 // The trigger catalog is read once the project can reach its database. A failure doesn't stop
