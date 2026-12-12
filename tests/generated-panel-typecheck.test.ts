@@ -82,7 +82,7 @@ describe.each([
   // The Triggers pages' endpoints read lib/triggers/* and lib/parsed-triggers.ts.
   generateTriggers("Acaraje", "sqlite", orm, dir);
   // The local SQL manager of Database Views reads lib/triggers/sql.ts and target.ts.
-  generateViews("Acaraje", api, dir);
+  generateViews("Acaraje", api, orm, dir);
 
   test("type-checks as freshly generated", () => {
     expect(typeCheckPanel(dir)).toBe("");

@@ -195,6 +195,8 @@ export declare function isKnownStorageError(err: unknown): err is Error;
         // The local SQL manager, when the panel has it (generateViews).
         "../lib/views/proposal.ts",
         "../lib/views/proposal-store.ts",
+        "../lib/views/verify.ts",
+        "../scripts/acaraje-views.ts",
         "../acaraje.views.json",
         "../app/api/views/**/*.ts",
         "../server/trpc/routers/views.ts",

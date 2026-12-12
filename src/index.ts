@@ -3,6 +3,7 @@ import AcarajeInit from "./commands/init"
 import AcarajeUpdateSchema, { UpdateSchemaOptions } from "./commands/update-schema"
 import AcarajeDesign, { DesignOptions } from "./commands/design"
 import AcarajeTriggers, { TriggersOptions, TriggersSyncCommand } from "./commands/triggers"
+import AcarajeViews, { ViewsOptions } from "./commands/views"
 import { API_LAYERS, ApiLayer } from "./shared/api-layer"
 
 const program = new Command()
@@ -68,5 +69,21 @@ triggers
   .command("sync")
   .description("Read the installed triggers again after SQL changed outside the panel, and report what changed")
   .action(async () => TriggersSyncCommand())
+
+// View changes reviewed in the panel's local SQL manager (Database Views, in a panel started with next dev).
+const views = program
+  .command("views")
+  .description("Prepare and apply view changes reviewed in the panel")
+
+views
+  .command("prepare <id>")
+  .description("Check a saved view proposal, write its migration file, then offer to apply it to the database")
+  .option("--prepare-only", "Write the migration file without offering to apply it")
+  .action(async (id: string, opts: ViewsOptions) => AcarajeViews("prepare", id, opts))
+
+views
+  .command("apply <id>")
+  .description("Apply a prepared view proposal to the database, after checking it still applies and asking for confirmation")
+  .action(async (id: string) => AcarajeViews("apply", id))
 
 program.parse()

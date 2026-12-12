@@ -434,7 +434,7 @@ function generatePanel({ name, schema, orm, api, storage, provider, fieldMapping
   generateQuery(api)
   generateSchemaMetadata(schema, orm)
   generateTriggers(name, provider, orm)
-  generateViews(name, api)
+  generateViews(name, api, orm)
 }
 
 // The trigger catalog is read once the project can reach its database. A failure doesn't stop

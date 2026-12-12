@@ -32,7 +32,7 @@ function managerDir(dialect: SchemaMetadata.Dialect = "postgresql"): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-view-proposals-"));
   tmpDirs.push(dir);
   generateTriggers("Acaraje", dialect, "pure-sql", dir);
-  generateViews("Acaraje", "rest", dir);
+  generateViews("Acaraje", "rest", "pure-sql", dir);
   return dir;
 }
 
@@ -412,7 +412,7 @@ describe("endpoints", () => {
     const generated = readGeneratedSchema(dir);
     if (!generated.ok) throw new Error(generated.message);
     generateSchemaMetadata(generated.schema, "pure-sql", dir);
-    generateViews("Acaraje", api, dir);
+    generateViews("Acaraje", api, "pure-sql", dir);
     const snapshot: SchemaMetadata.ViewSnapshot = { status: "verified", verifiedAt: "2026-12-12T10:00:00.000Z", dialect: "sqlite", views: [base, reader], unavailable: [] };
     fs.writeFileSync(path.join(dir, "lib", "parsed-views.ts"), writeParsedViews(snapshot).toString());
     return dir;

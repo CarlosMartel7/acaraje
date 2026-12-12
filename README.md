@@ -635,6 +635,24 @@ views only: materialized and temporary views, `IF NOT EXISTS` and MySQL's view o
   that keeps itself out of version control, and shows the command that prepares its migration
   (`npx acaraje views prepare <id>`). The proposal names the database without credentials.
 
+Then, in the project:
+
+1. `npx acaraje views prepare <id>` reads the catalog again and refuses a change that no longer
+   applies: a proposal edited after it was saved, one for another panel or for a database other than
+   the one `DATABASE_URL` points to, a view that changed or disappeared since the review, a view or
+   table now holding a name it creates, or views that read it now that didn't then (a drop is
+   refused outright while any view reads it). It writes the reviewed statements as a migration: a
+   Prisma migration when `prisma/migrations` exists (so every database that runs your migrations
+   gets it), otherwise a SQL file in a `view-migrations` folder next to your schema. Add
+   `--prepare-only` to stop there.
+2. It then asks, separately and defaulting to no, whether to apply the change to the database it
+   names. `npx acaraje views apply <id>` asks the same for a prepared change later. The check runs
+   again right before the statements do, and the statements are exactly the prepared migration's: a
+   changed migration file is refused. Prisma projects run it with `prisma db execute` and record the
+   migration as applied with `prisma migrate resolve`.
+3. Afterwards the CLI reads the catalog again, updates the views the panel shows
+   (`lib/parsed-views.ts`) and reports whether the change is installed. Removed pages stay removed.
+
 ### Data Export
 
 Each model's CRUD table has an **Export** button. It downloads every record matching the table's
