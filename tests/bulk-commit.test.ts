@@ -146,7 +146,15 @@ describe("commit on pure SQL (SQLite)", () => {
     const res = await reviewAndCommit(request);
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: "updated", model: "Employee", updated: ["1", "2", "3", "4"], matching: ["5"], counts: { updated: 4, match: 1 } });
+    expect(res.body).toEqual({
+      status: "updated",
+      model: "Employee",
+      updated: ["1", "2", "3", "4"],
+      matching: ["5"],
+      // Employee 1 was already TIER_2.
+      written: { "1": ["salary"], "2": ["salary", "grade"], "3": ["salary", "grade"], "4": ["salary", "grade"] },
+      counts: { updated: 4, match: 1 },
+    });
     const rows = await employees();
     expect(rows.map((r: any) => [Number(r.salary), r.grade])).toEqual([
       [1200, "TIER_2"],
@@ -164,7 +172,7 @@ describe("commit on pure SQL (SQLite)", () => {
     const request = { target: { mode: "selected", ids: ["2", "3"] }, changes: [{ field: "nickname", action: "set", value: "" }] };
     const preview = await trpc().bulkPreview(request);
     const result = await trpc().bulkUpdate(confirm(request, preview.review));
-    expect(result).toEqual({ status: "updated", model: "Employee", updated: ["2", "3"], matching: [], counts: { updated: 2, match: 0 } });
+    expect(result).toEqual({ status: "updated", model: "Employee", updated: ["2", "3"], matching: [], written: { "2": ["nickname"], "3": ["nickname"] }, counts: { updated: 2, match: 0 } });
     // An empty string is a value, distinct from NULL.
     expect((await employees()).map((r: any) => r.nickname)).toEqual([null, "", "", null, null, null]);
   });
@@ -372,7 +380,14 @@ describe("commit on Prisma", () => {
     const preview = await patch({ intent: "preview", ...request });
     const res = await patch({ intent: "commit", ...confirm(request, preview.body.review) });
 
-    expect(res.body).toEqual({ status: "updated", model: "Employee", updated: ["1", "2", "3"], matching: [], counts: { updated: 3, match: 0 } });
+    expect(res.body).toEqual({
+      status: "updated",
+      model: "Employee",
+      updated: ["1", "2", "3"],
+      matching: [],
+      written: { "1": ["salary", "reviewedOn"], "2": ["salary", "reviewedOn"], "3": ["salary", "reviewedOn"] },
+      counts: { updated: 3, match: 0 },
+    });
     expect(fake.tables().employee[0]).toMatchObject({ salary: "1200.50", reviewedOn: new Date("2024-05-31T00:00:00.000Z") });
     expect(fake.transactions).toEqual([{ maxWait: 10_000, timeout: 60_000 }]);
     // The storage engine of the mapped table is checked on MySQL.

@@ -888,6 +888,18 @@ already hold every value are skipped, so their timestamps and triggers aren't to
 update uses **Current date** and local midnight passes before you confirm, it asks you to confirm
 the new date first.
 
+### After the update
+
+A saved update shows how many records were updated, already matched or were excluded, with an
+expandable list of every record and what happened to it. The table refreshes with the stored
+values. After **Update N selected**, the updated and matching records leave the selection and the
+excluded ones stay selected; canceling leaves the selection as it was.
+
+The confirm button is disabled while the update is being sent, so one confirmation sends one
+request. If the response is lost (the connection drops, or the server fails without answering), the
+panel can't know whether the update was saved. It says so, reloads the records and reviews the
+remaining differences afresh; nothing is sent again until you confirm that new review.
+
 ### When an update pauses
 
 A paused update lists the records that stopped it, with their latest values next to the reviewed

@@ -5,6 +5,8 @@ const BulkAssignment = imp("t:BulkAssignment@@/lib/crud/bulk-update");
 const BulkFieldIssue = imp("t:BulkFieldIssue@@/lib/crud/bulk-update");
 const BulkOverrideAssignment = imp("t:BulkOverrideAssignment@@/lib/crud/bulk-update");
 const BulkProposedChange = imp("t:BulkProposedChange@@/lib/crud/bulk-records");
+const BulkReview = imp("t:BulkReview@@/lib/crud/bulk-records");
+const BulkCommitResult = imp("t:BulkCommitResult@@/lib/crud/bulk-records");
 const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters");
 
 // Written to lib/crud/bulk-draft.ts: the Bulk Update panel's draft (which fields it changes and
@@ -189,6 +191,64 @@ export function describeFilter(group: Crud.FilterGroup): string {
   };
   const text = group.children.map(node).join(" " + group.combinator.toUpperCase() + " ");
   return group.not ? "NOT (" + text + ")" : text;
+}
+
+/**
+ * Whether a failed request was answered with a refusal (a 4xx status, from the REST route or the
+ * tRPC procedure): the server decided, and nothing was written. Anything else (no response, a lost
+ * connection, a server error) leaves the outcome unverified.
+ */
+export function isDefiniteRefusal(err: unknown): boolean {
+  const e = (err ?? {}) as { status?: unknown; data?: { httpStatus?: unknown } | null };
+  const status = typeof e.status === "number" ? e.status : typeof e.data?.httpStatus === "number" ? e.data.httpStatus : null;
+  return status !== null && status >= 400 && status < 500;
+}
+
+/** One targeted record's outcome, for the expandable list after an update. */
+export interface BulkOutcomeRow {
+  id: string;
+  label?: string;
+  outcome: "updated" | "matching" | "excluded";
+  detail: string;
+}
+
+/**
+ * Every record the update addressed, with its outcome: updated (with the fields written),
+ * already matching, or excluded (by the review, or by the admin after a pause).
+ */
+export function bulkOutcomeRows(
+  review: ${BulkReview},
+  result: Extract<${BulkCommitResult}, { status: "updated" }>,
+  excludedByAdmin: ReadonlySet<string>,
+): BulkOutcomeRow[] {
+  const labelOf = new Map(review.rows.map((row) => [row.id, row.label]));
+  const fieldLabel = new Map(review.changes.map((change) => [change.field, change.label]));
+  const withLabel = (id: string) => (labelOf.get(id) ? { label: labelOf.get(id) } : {});
+  const rows: BulkOutcomeRow[] = [
+    ...result.updated.map((id) => ({
+      id,
+      ...withLabel(id),
+      outcome: "updated" as const,
+      detail: "Updated " + (result.written[id] ?? []).map((field) => fieldLabel.get(field) ?? field).join(", "),
+    })),
+    ...result.matching.map((id) => ({ id, ...withLabel(id), outcome: "matching" as const, detail: "Already held these values" })),
+    ...review.excluded.map((e) => ({
+      id: e.id,
+      outcome: "excluded" as const,
+      detail: e.reason === "missing" ? "Excluded: no longer exists" : "Excluded: no longer matches the filter",
+    })),
+  ];
+  const listed = new Set(rows.map((row) => row.id));
+  for (const id of excludedByAdmin) {
+    if (!listed.has(id)) rows.push({ id, outcome: "excluded", detail: "Excluded by you" });
+  }
+  return rows;
+}
+
+/** The selection after an update of it: processed records are cleared, excluded ones stay selected. */
+export function remainingSelection(selected: Iterable<string>, result: Extract<${BulkCommitResult}, { status: "updated" }>): Set<string> {
+  const processed = new Set([...result.updated, ...result.matching]);
+  return new Set([...selected].filter((id) => !processed.has(id)));
 }
 `;
 

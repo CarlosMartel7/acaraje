@@ -3,6 +3,7 @@ import { code, imp } from "ts-poet";
 const useEffect = imp("useEffect@react")
 const useMemo = imp("useMemo@react")
 const useState = imp("useState@react")
+const useRef = imp("useRef@react")
 const createPortal = imp("createPortal@react-dom")
 const AlertCircle = imp("AlertCircle@lucide-react")
 const Loader2 = imp("Loader2@lucide-react")
@@ -46,6 +47,9 @@ const describeFilter = imp("describeFilter@@/lib/crud/bulk-draft")
 const bulkOverrideAssignments = imp("bulkOverrideAssignments@@/lib/crud/bulk-draft")
 const withoutFieldOverrides = imp("withoutFieldOverrides@@/lib/crud/bulk-draft")
 const remainingIds = imp("remainingIds@@/lib/crud/bulk-draft")
+const isDefiniteRefusal = imp("isDefiniteRefusal@@/lib/crud/bulk-draft")
+const bulkOutcomeRows = imp("bulkOutcomeRows@@/lib/crud/bulk-draft")
+const BulkOutcomeRow = imp("t:BulkOutcomeRow@@/lib/crud/bulk-draft")
 const BulkDraftOverride = imp("t:BulkDraftOverride@@/lib/crud/bulk-draft")
 const BulkDraftOverrides = imp("t:BulkDraftOverrides@@/lib/crud/bulk-draft")
 const FilterGroupEditor = imp("FilterGroupEditor@./filter-bar")
@@ -308,6 +312,36 @@ function ConflictRow({
   );
 }
 
+const OUTCOME_TONE = { updated: "text-primary", matching: "text-muted-foreground", excluded: "text-amber-400" } as const;
+
+/** After a committed update: what happened to every record it addressed. */
+function OutcomeSummary({ rows, mode }: { rows: ${BulkOutcomeRow}[]; mode: "selected" | "filter" }) {
+  const count = (outcome: ${BulkOutcomeRow}["outcome"]) => rows.filter((row) => row.outcome === outcome).length;
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-3 gap-2">
+        <Count label="updated" value={count("updated")} tone="primary" />
+        <Count label="already matched" value={count("matching")} />
+        <Count label="excluded" value={count("excluded")} tone={count("excluded") > 0 ? "warn" : undefined} />
+      </div>
+      <details className="rounded border border-border/50">
+        <summary className="cursor-pointer px-3 py-2 text-xs font-mono text-muted-foreground">Each record ({rows.length})</summary>
+        <ul className="max-h-72 overflow-auto px-3 pb-2 text-xs font-mono space-y-0.5">
+          {rows.map((row) => (
+            <li key={row.outcome + row.id}>
+              #{row.id}
+              {row.label && <span className="text-muted-foreground"> {row.label}</span>} <span className={OUTCOME_TONE[row.outcome]}>{row.detail}</span>
+            </li>
+          ))}
+        </ul>
+      </details>
+      {mode === "selected" && count("excluded") > 0 && (
+        <p className="text-xs text-muted-foreground">Updated and matching records were cleared from the selection; excluded ones stay selected.</p>
+      )}
+    </div>
+  );
+}
+
 export interface BulkUpdatePanelProps {
   model: string;
   /** "selected": the checked records; "filter": the panel's own copy of \`filters\`. */
@@ -318,10 +352,12 @@ export interface BulkUpdatePanelProps {
   config: ${ModelBulkConfig};
   /** After a committed update; the list is already being refreshed. */
   onUpdated: (result: Extract<${BulkCommitResult}, { status: "updated" }>) => void;
+  /** Reloads the table's records, after an update whose outcome couldn't be verified. */
+  onReload: () => void;
   onClose: () => void;
 }
 
-export default function BulkUpdatePanel({ model, mode, selectedIds, filters, config, onUpdated, onClose }: BulkUpdatePanelProps) {
+export default function BulkUpdatePanel({ model, mode, selectedIds, filters, config, onUpdated, onReload, onClose }: BulkUpdatePanelProps) {
   const [mounted, setMounted] = ${useState}(false);
   ${useEffect}(() => setMounted(true), []);
 
@@ -333,7 +369,10 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
   const [draft, setDraft] = ${useState}<${BulkDraftField}[]>([]);
   // Copied once: editing it never changes the table's own filters.
   const [filterDraft, setFilterDraft] = ${useState}<Crud.FilterGroup>(() => structuredClone(filters));
-  const [stage, setStage] = ${useState}<"edit" | "review" | "resolve">("edit");
+  const [stage, setStage] = ${useState}<"edit" | "review" | "resolve" | "done">("edit");
+  const [outcome, setOutcome] = ${useState}<${BulkOutcomeRow}[]>([]);
+  // One confirmation sends one request, even before the disabled button re-renders.
+  const submitting = ${useRef}(false);
   // After a paused attempt: the ids its review fixed (every retry stays within them), the records
   // the admin excluded, and the values some records get instead of the shared ones.
   const [fixedIds, setFixedIds] = ${useState}<string[] | null>(null);
@@ -421,7 +460,16 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
   };
 
   const confirm = async () => {
-    if (!review) return;
+    if (!review || submitting.current) return;
+    submitting.current = true;
+    try {
+      await submit(review);
+    } finally {
+      submitting.current = false;
+    }
+  };
+
+  const submit = async (review: ${BulkReview}) => {
     setNotice(null);
     const reviewed = {
       ids: review.ids,
@@ -432,7 +480,19 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
     try {
       result = await commitMutation.mutateAsync({ ...requestFor(excludedIds), reviewed });
     } catch (err) {
-      setNotice(err instanceof Error && err.message ? err.message : "The update couldn't be sent. Try again.");
+      if (${isDefiniteRefusal}(err)) {
+        // The server refused it: nothing was written.
+        setNotice(err instanceof Error && err.message ? err.message : "The update was refused. Try again.");
+        return;
+      }
+      // No answer: the update may or may not have been saved. The reviewed values can't be trusted
+      // any more, so the records are reloaded and reviewed afresh before anything is sent again.
+      setReview(null);
+      onReload();
+      await runPreview();
+      setNotice(
+        "The update's outcome couldn't be verified: it may or may not have been saved. The records were reloaded; review the remaining differences before confirming again.",
+      );
       return;
     }
     switch (result.status) {
@@ -441,6 +501,8 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
           "Updated " + result.counts.updated + (result.counts.updated === 1 ? " record" : " records") +
             (result.counts.match > 0 ? "; " + result.counts.match + " already matched" : ""),
         );
+        setOutcome(${bulkOutcomeRows}(review, result, excludedIds));
+        setStage("done");
         onUpdated(result);
         return;
       case "date-changed":
@@ -495,7 +557,11 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
                 Update <span className="text-primary">{model}</span> {mode === "selected" ? "(" + selectedIds.length + " selected)" : "by filter"}
               </p>
               <p className="text-xs text-muted-foreground">
-                {stage === "edit" ? "Choose the fields to change. Fields you don't add stay as they are." : "Nothing is written until you confirm."}
+                {stage === "edit"
+                  ? "Choose the fields to change. Fields you don't add stay as they are."
+                  : stage === "done"
+                    ? "The update is saved; the table shows the stored values."
+                    : "Nothing is written until you confirm."}
               </p>
             </div>
           </div>
@@ -518,6 +584,7 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
               </div>
             )}
 
+            {notice && <Problems messages={[notice]} />}
             <Problems messages={general} />
 
             <div className="space-y-2">
@@ -596,6 +663,13 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
                 {previewMutation.isPending && <${Loader2} className="w-3.5 h-3.5 animate-spin" />}
                 Review update
               </${Button}>
+            </div>
+          </div>
+        ) : stage === "done" ? (
+          <div className="space-y-4">
+            <OutcomeSummary rows={outcome} mode={mode} />
+            <div className="flex justify-end">
+              <${Button} onClick={onClose}>Close</${Button}>
             </div>
           </div>
         ) : stage === "resolve" ? (

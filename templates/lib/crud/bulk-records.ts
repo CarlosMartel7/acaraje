@@ -416,6 +416,8 @@ export type BulkCommitResult =
       updated: string[];
       /** Records that already held every value, so nothing was written to them. */
       matching: string[];
+      /** Per updated record, the fields written to it (those it didn't already hold). */
+      written: Record<string, string[]>;
       counts: { updated: number; match: number };
     }
   /** Nothing was written: these reviewed records need the admin's decision. */
@@ -652,6 +654,7 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
         ...(today ? { today } : {}),
         updated,
         matching,
+        written: Object.fromEntries(changing.map((p) => [p.id, p.write.map((c) => c.field.name)])),
         counts: { updated: updated.length, match: matching.length },
       };
     });

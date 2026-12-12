@@ -43,6 +43,7 @@ const MIN_COPIES = imp("MIN_COPIES@@/lib/crud/duplication")
 const MAX_COPIES = imp("MAX_COPIES@@/lib/crud/duplication")
 const DuplicateModal = imp("DuplicateModal=./duplicate-modal")
 const BulkUpdatePanel = imp("BulkUpdatePanel=./bulk-update-panel")
+const remainingSelection = imp("remainingSelection@@/lib/crud/bulk-draft")
 const PencilLine = imp("PencilLine@lucide-react")
 const Table = imp("Table@@/components/ui/table")
 const TableBody = imp("TableBody@@/components/ui/table")
@@ -443,7 +444,9 @@ export default function CrudListContent() {
           selectedIds={Array.from(selectedIds)}
           filters={filters}
           config={bulk}
-          onUpdated={() => setBulkMode(null)}
+          // In the selection flow, processed records leave the selection and excluded ones stay.
+          onUpdated={(result) => bulkMode === "selected" && setSelectedIds(${remainingSelection}(selectedIds, result))}
+          onReload={fetchData}
           onClose={() => setBulkMode(null)}
         />
       )}
