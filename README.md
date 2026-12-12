@@ -295,6 +295,12 @@ storage couldn't be reached to check a file), with one entry per problem in `fie
 or the error's `data.fieldIssues` (tRPC). Saving a record never writes, replaces or deletes a
 stored file.
 
+Data Import runs the same checks on every imported row, in the preview and again when the import is
+confirmed. A row with an invalid color, or a file that is missing or outside the field's limits, is
+rejected with the reason, and accepted rows are stored with normalized values (colors as lowercase
+`#rrggbb`). A `multiple` field takes a JSON list of paths, such as `["a.png","b.png"]` in a CSV
+cell, also when a SQLite table keeps it in `TEXT`. A file named on many rows is looked up once.
+
 `acaraje init` and `acaraje update-schema` check every mapping against the schema before they change
 anything. A mapping that doesn't fit (a field that was removed, renamed or given another type) stops
 the command with the model, the field and the reason, for example:

@@ -9,6 +9,9 @@ const ImportMapping = imp("t:ImportMapping@@/lib/import/mapping");
 const ImportReader = imp("t:ImportReader@@/lib/import/store");
 const readValue = imp("readValue@@/lib/import/values");
 const valueKey = imp("valueKey@@/lib/import/values");
+const checkMappedFields = imp("checkMappedFields@@/lib/crud/field-writes");
+const FileInfoLookups = imp("t:FileInfoLookups@@/lib/crud/field-writes");
+const modelFieldMappings = imp("modelFieldMappings@@/lib/crud/field-mappings");
 
 // Written to lib/import/validate.ts: decides which rows an import would create and why every other
 // row is rejected. It only reads existing records (through an ImportReader), so the preview and
@@ -63,7 +66,10 @@ interface PendingLookup {
  * - a foreign key must point to an existing record, given directly or looked up by one of the
  *   related model's unique columns;
  * - for every unique constraint, all rows sharing a value within the file are rejected, and so is
- *   a row whose value an existing record already has.
+ *   a row whose value an existing record already has;
+ * - a mapped field (FIELDS.config.mappings) passes the checks every record save runs (see
+ *   lib/crud/field-writes.ts): a valid color, stored as normalized, and file references that
+ *   exist in storage within the field's limits.
  */
 export async function validateImport(input: {
   file: ${ParsedImport};
@@ -135,6 +141,7 @@ export async function validateImport(input: {
     }
   }
 
+  await checkMappedValues(model, config.fields, mapped, file.rows.map((r) => r.number), data, issues, addIssue);
   await resolveRelations(pending, schema, reader, data, addIssue);
 
   for (const set of config.uniqueSets) {
@@ -149,6 +156,70 @@ export async function validateImport(input: {
     else valid.push({ number: row.number, data: data.get(row.number)! });
   }
   return { rowCount: file.rows.length, valid, rejected, missingRequired };
+}
+
+/** How many rows' mapped values are checked at once; each may read storage for its file references. */
+const MAPPED_ROWS_AT_ONCE = 20;
+
+/**
+ * Runs each row's mapped field values through checkMappedFields, as the create of its record, and
+ * keeps the normalized values. A field that already has an issue in the row isn't checked again.
+ * A multiple field kept in a text column (SQLite TEXT) is read as a JSON list from the file and
+ * written back as JSON text, its column's format.
+ */
+async function checkMappedValues(
+  model: string,
+  fields: ${ImportField}[],
+  mapped: { column: string; target: { field: string } }[],
+  rowNumbers: number[],
+  data: Map<number, Record<string, unknown>>,
+  issues: Map<number, RowIssue[]>,
+  addIssue: (row: number, issue: RowIssue) => void,
+): Promise<void> {
+  const mappings = ${modelFieldMappings}(model);
+  const mappedFields = Object.keys(mappings);
+  if (mappedFields.length === 0) return;
+  const kinds = new Map(fields.map((f) => [f.name, f.kind]));
+  const columnOf = new Map(mapped.map((m) => [m.target.field, m.column]));
+  const textList = (field: string) => {
+    const mapping = mappings[field];
+    return mapping.kind === "file" && mapping.multiple && kinds.get(field) !== "json";
+  };
+  const lookups: ${FileInfoLookups} = new Map();
+
+  const checkRow = async (number: number) => {
+    const values = data.get(number)!;
+    const flagged = new Set((issues.get(number) ?? []).map((issue) => issue.field));
+    const input: Record<string, unknown> = {};
+    for (const field of mappedFields) {
+      if (!Object.prototype.hasOwnProperty.call(values, field) || flagged.has(field)) continue;
+      const value = values[field];
+      if (textList(field) && typeof value === "string") {
+        try {
+          input[field] = JSON.parse(value);
+        } catch {
+          addIssue(number, { field, column: columnOf.get(field), message: "must be a JSON list of file paths or URLs" });
+        }
+      } else {
+        input[field] = value;
+      }
+    }
+    if (Object.keys(input).length === 0) return;
+
+    const result = await ${checkMappedFields}(model, input, { action: "create" }, lookups);
+    for (const issue of result.issues) {
+      if (flagged.has(issue.field) || !Object.prototype.hasOwnProperty.call(input, issue.field)) continue;
+      const item = issue.index === undefined ? "" : \`Item \${issue.index + 1}: \`;
+      addIssue(number, { field: issue.field, column: columnOf.get(issue.field), message: item + issue.message });
+    }
+    for (const [field, value] of Object.entries(result.values)) {
+      values[field] = textList(field) && Array.isArray(value) ? JSON.stringify(value) : value;
+    }
+  };
+
+  for (let i = 0; i < rowNumbers.length; i += MAPPED_ROWS_AT_ONCE) {
+    await Promise.all(rowNumbers.slice(i, i + MAPPED_ROWS_AT_ONCE).map(checkRow));
+  }
 }
 
 /**

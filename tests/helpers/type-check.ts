@@ -239,6 +239,10 @@ export declare class NextResponse extends Response {
     path.join(stubs, "lib-auth.d.ts"),
     `export declare function requireAuthResponse(): Promise<{ session: unknown; error?: undefined } | { session?: undefined; error: Response }>;\n`,
   );
+  // Data Import validation checks mapped file references through lib/crud/field-writes.ts, which
+  // reads lib/storage; a Better Auth panel generated without storage code has none.
+  const storagePath = fs.existsSync(path.join(dir, "lib", "storage", "index.ts")) ? {} : { "@/lib/storage": ["./lib-storage.d.ts"] };
+  fs.writeFileSync(path.join(stubs, "lib-storage.d.ts"), `export declare function getObjectStorage(): Storage.ObjectStorage;\n`);
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -257,6 +261,7 @@ export declare class NextResponse extends Response {
           "@/lib/db": ["./db.d.ts"],
           "@/lib/prisma": ["./prisma.d.ts"],
           "@prisma/client": ["./prisma-client.d.ts"],
+          ...storagePath,
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
           "next/headers": ["./next-headers.d.ts"],
