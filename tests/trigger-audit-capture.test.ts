@@ -148,7 +148,33 @@ describe("installed capture", () => {
     const triggers = installed(dialect, productStatements(dialect, summary));
     const { audit, state } = panel(dialect, triggers);
     const product = audit.auditTableOptions(state).find((option: Triggers.AuditTableOption) => option.table === "Product");
-    expect(product.installed).toEqual({ status: "configured", capture: summary, triggers: triggers.map((trigger) => trigger.name) });
+    expect(product.installed).toEqual({ status: "configured", capture: summary, triggers: triggers.map((trigger) => trigger.name), verified: true });
+  });
+
+  test.each(["postgresql", "mysql", "sqlite"] as const)("%s: SQL edited by hand no longer matches its checksum; SQL without one is shown unverified", (dialect) => {
+    const { audit, sql } = panel(dialect);
+    const triggers = installed(dialect, productStatements(dialect, DETAILED));
+    const text = (trigger: Triggers.InstalledTrigger) => (dialect === "postgresql" ? trigger.function!.definition! : trigger.definition!);
+    const withText = (trigger: Triggers.InstalledTrigger, value: string): Triggers.InstalledTrigger =>
+      dialect === "postgresql" ? { ...trigger, function: { ...trigger.function!, definition: value } } : { ...trigger, definition: value };
+    expect(triggers.map((trigger) => sql.auditTriggerIntegrity(text(trigger)))).toEqual(triggers.map(() => "generated"));
+
+    // A catalog laying the text out differently is still the generated SQL.
+    const relaid = triggers.map((trigger) => withText(trigger, text(trigger).replace(/\n/g, "\n    ")));
+    expect(audit.readInstalledCapture(relaid, dialect)).toMatchObject({ status: "configured", verified: true });
+
+    // A statement changed by hand, with the settings comment left as it was.
+    const [first, ...rest] = triggers;
+    const handEdited = withText(first, text(first).replace("INSERT INTO", "INSERT  INTO /* edited */"));
+    expect(audit.readInstalledCapture([handEdited, ...rest], dialect)).toMatchObject({
+      status: "unreadable",
+      reason: expect.stringContaining("was changed after Acarajé generated it"),
+    });
+
+    // Triggers recording no checksum: settings shown, not verified.
+    const unchecked = triggers.map((trigger) => withText(trigger, text(trigger).replace(/,"checksum":"[0-9a-f]{16}"/, "")));
+    expect(unchecked.map((trigger) => sql.auditTriggerIntegrity(text(trigger)))).toEqual(triggers.map(() => "unknown"));
+    expect(audit.readInstalledCapture(unchecked, dialect)).toMatchObject({ status: "configured", capture: DETAILED, verified: false });
   });
 
   test("the recorded settings are the effective ones: operations in order, only capturable selected columns, keys only in Summary", () => {

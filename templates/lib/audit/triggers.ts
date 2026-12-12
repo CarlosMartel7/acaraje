@@ -41,6 +41,8 @@ export const AUDIT_TRIGGER_VERSION = 1;
 //   locks what they read (see contextSql).
 
 export const writeAuditTriggers = () => code`
+import { createHash } from "crypto";
+
 /** The prefix of every capture trigger's name (and, on PostgreSQL, its function's). */
 export const AUDIT_TRIGGER_PREFIX = ${JSON.stringify(AUDIT_TRIGGER_PREFIX)};
 
@@ -150,10 +152,11 @@ const OWNERSHIP_COMMENT = ${JSON.stringify(`/* ${managedTriggerMarker("audit", A
 const SETTINGS_TAG = "acaraje:audit-capture ";
 
 /**
- * The comment recording a table's capture settings, as JSON. A "*" followed by "/" inside a name
- * is written with JSON's escaped slash, so the comment always ends where it should.
+ * The comment recording a table's capture settings, as JSON, with the checksum of the trigger's
+ * text once it is known. A "*" followed by "/" inside a name is written with JSON's escaped slash,
+ * so the comment always ends where it should.
  */
-function settingsComment(capture: AuditCapture): string {
+function settingsComment(capture: AuditCapture & { checksum?: string }): string {
   return "/* " + SETTINGS_TAG + JSON.stringify(capture).split("*/").join("*\\\\/") + " */";
 }
 
@@ -167,6 +170,32 @@ function header(p: Plan, indent: string): string {
   return OWNERSHIP_COMMENT + "\\n" + indent + settingsComment(settings);
 }
 
+/** Where the settings comment is in a text: its start, its end, and its JSON. */
+function settingsSpan(text: string): { start: number; end: number; json: string } | null {
+  const start = text.indexOf("/* " + SETTINGS_TAG);
+  if (start === -1) return null;
+  const end = text.indexOf(" */", start);
+  if (end === -1) return null;
+  return { start, end: end + 3, json: text.slice(start + 3 + SETTINGS_TAG.length, end) };
+}
+
+function readSettingsComment(text: string | null): { settings: AuditCapture; checksum: string | null } | null {
+  const span = text ? settingsSpan(text) : null;
+  if (!span) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(span.json);
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== "object") return null;
+  const { operations, fields, mode, summaryKeys, checksum } = value as Record<string, unknown>;
+  const strings = (list: unknown): list is string[] => Array.isArray(list) && list.every((item) => typeof item === "string");
+  if (!strings(operations) || !operations.every((operation) => (${AUDIT_OPERATIONS} as readonly string[]).includes(operation))) return null;
+  if (!strings(fields) || (mode !== "Detailed" && mode !== "Summary") || typeof summaryKeys !== "boolean") return null;
+  return { settings: { operations: operations as ${AuditOperation}[], fields, mode, summaryKeys }, checksum: typeof checksum === "string" ? checksum : null };
+}
+
 /**
  * The capture settings recorded in a capture trigger's definition (or, on PostgreSQL, its
  * function's), as the triggers were generated: the enabled operations, the captured columns in
@@ -174,23 +203,42 @@ function header(p: Plan, indent: string): string {
  * settings comment or it can't be read.
  */
 export function readAuditCaptureSettings(text: string | null): AuditCapture | null {
-  if (!text) return null;
-  const start = text.indexOf("/* " + SETTINGS_TAG);
-  if (start === -1) return null;
-  const end = text.indexOf(" */", start);
-  if (end === -1) return null;
-  let value: unknown;
-  try {
-    value = JSON.parse(text.slice(start + 3 + SETTINGS_TAG.length, end));
-  } catch {
-    return null;
-  }
-  if (!value || typeof value !== "object") return null;
-  const { operations, fields, mode, summaryKeys } = value as Record<string, unknown>;
-  const strings = (list: unknown): list is string[] => Array.isArray(list) && list.every((item) => typeof item === "string");
-  if (!strings(operations) || !operations.every((operation) => (${AUDIT_OPERATIONS} as readonly string[]).includes(operation))) return null;
-  if (!strings(fields) || (mode !== "Detailed" && mode !== "Summary") || typeof summaryKeys !== "boolean") return null;
-  return { operations: operations as ${AuditOperation}[], fields, mode, summaryKeys };
+  return readSettingsComment(text)?.settings ?? null;
+}
+
+// The checksum covers a capture trigger's text as this module wrote it, settings included: from the
+// ownership marker to the body's last END, with the settings comment written without the checksum,
+// and every run of whitespace read as one space, since a catalog may lay the text out differently.
+// On PostgreSQL it is the function's text, which pg_get_functiondef returns as written.
+function checksumOf(text: string): string | null {
+  const start = text.indexOf(OWNERSHIP_COMMENT);
+  const end = text.lastIndexOf("END");
+  const read = readSettingsComment(text);
+  if (start === -1 || end < start || !read) return null;
+  let body = text.slice(start, end + 3);
+  const span = settingsSpan(body);
+  if (!span) return null;
+  body = body.slice(0, span.start) + settingsComment(read.settings) + body.slice(span.end);
+  return createHash("sha256").update(body.split(/\\s+/).filter(Boolean).join(" ")).digest("hex").slice(0, 16);
+}
+
+function withChecksum(statement: string): string {
+  const span = settingsSpan(statement);
+  const read = readSettingsComment(statement);
+  const checksum = checksumOf(statement);
+  if (!span || !read || !checksum) return statement;
+  return statement.slice(0, span.start) + settingsComment({ ...read.settings, checksum }) + statement.slice(span.end);
+}
+
+/**
+ * Whether a capture trigger's text (its definition, or its function's on PostgreSQL) is still what
+ * this module wrote: "generated" when its body matches the checksum recorded with its settings,
+ * "modified" when it doesn't (it was edited by hand), "unknown" when no checksum was recorded.
+ */
+export function auditTriggerIntegrity(text: string | null): "generated" | "modified" | "unknown" {
+  const recorded = readSettingsComment(text)?.checksum ?? null;
+  if (!text || !recorded) return "unknown";
+  return checksumOf(text) === recorded ? "generated" : "modified";
 }
 
 const SUFFIX: Record<${AuditOperation}, string> = { INSERT: "_insert", UPDATE: "_update", DELETE: "_delete" };
@@ -457,7 +505,8 @@ function sqlite(p: Plan): AuditTriggerSql {
 /** The SQL that installs (and removes) a table's capture triggers in the given database. */
 export function auditTriggerSql(dialect: ${AuditDialect}, table: AuditTable, capture: AuditCapture): AuditTriggerSql {
   const p = plan(dialect, table, capture);
-  return dialect === "postgresql" ? postgresql(p) : dialect === "mysql" ? mysql(p) : sqlite(p);
+  const sql = dialect === "postgresql" ? postgresql(p) : dialect === "mysql" ? mysql(p) : sqlite(p);
+  return { create: sql.create.map(withChecksum), drop: sql.drop };
 }
 `;
 

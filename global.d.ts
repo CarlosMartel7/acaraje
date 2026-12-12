@@ -410,7 +410,11 @@ declare namespace Triggers {
   /** The installed capture of a table, read from its managed audit triggers. */
   type AuditInstalled =
     | { status: "none" }
-    | { status: "configured"; capture: AuditCaptureSettings; triggers: string[] }
+    /**
+     * `verified` is false when the triggers record no checksum, so their settings couldn't be
+     * checked against their SQL.
+     */
+    | { status: "configured"; capture: AuditCaptureSettings; triggers: string[]; verified: boolean }
     /** The triggers exist, but the guided editor can't represent what they do. */
     | { status: "unreadable"; reason: string; triggers: string[] };
 

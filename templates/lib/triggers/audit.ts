@@ -7,6 +7,7 @@ const auditTableFromModel = imp("auditTableFromModel@@/lib/audit/triggers");
 const auditTriggerSql = imp("auditTriggerSql@@/lib/audit/triggers");
 const isCapturable = imp("isCapturable@@/lib/audit/triggers");
 const readAuditCaptureSettings = imp("readAuditCaptureSettings@@/lib/audit/triggers");
+const auditTriggerIntegrity = imp("auditTriggerIntegrity@@/lib/audit/triggers");
 const AuditTable = imp("t:AuditTable@@/lib/audit/triggers");
 const isCredentialField = imp("isCredentialField@@/lib/crud/duplication");
 const isAuditTrigger = imp("isAuditTrigger@@/lib/triggers/read");
@@ -55,13 +56,23 @@ export function readInstalledCapture(triggers: Triggers.InstalledTrigger[], dial
   if (new Set(triggers.map((trigger) => trigger.schema ?? "")).size > 1) return unreadable("The table's audit triggers are in more than one schema.");
 
   let settings: Triggers.AuditCaptureSettings | null = null;
+  let verified = true;
   for (const trigger of triggers) {
-    const read = ${readAuditCaptureSettings}(settingsText(trigger, dialect));
+    const text = settingsText(trigger, dialect);
+    const read = ${readAuditCaptureSettings}(text);
     if (!read) {
       return unreadable("The capture settings of " + trigger.name + " can't be read from its " + (dialect === "postgresql" ? "function" : "definition") + ".");
     }
     if (settings && !canonicalJsonEqual(settings, read)) return unreadable("The table's audit triggers record different capture settings.");
     settings = read;
+    // A checksum that no longer matches means the SQL was edited by hand: its settings no longer
+    // say what it does. Without a checksum (triggers written before it was recorded) the settings
+    // are shown, but marked as not verified against the SQL.
+    const integrity = ${auditTriggerIntegrity}(text);
+    if (integrity === "modified") {
+      return unreadable("The SQL of " + trigger.name + " was changed after Acarajé generated it, so its recorded settings may not describe what it does.");
+    }
+    if (integrity === "unknown") verified = false;
     if (trigger.timing !== "AFTER" || trigger.level !== "ROW" || trigger.events.length !== 1) {
       return unreadable(trigger.name + " isn't an AFTER row trigger on one operation, as capture triggers are.");
     }
@@ -71,7 +82,7 @@ export function readInstalledCapture(triggers: Triggers.InstalledTrigger[], dial
   if (events.join() !== recorded.join()) {
     return unreadable("The installed triggers capture " + list(events) + ", but their settings record " + (recorded.length ? list(recorded) : "no operation") + ".");
   }
-  return { status: "configured", capture: settings!, triggers: names };
+  return { status: "configured", capture: settings!, triggers: names, verified };
 }
 
 type ModelTable = { model: PrismaSchema.PrismaModel; table: ${AuditTable} | null; error: string | null };

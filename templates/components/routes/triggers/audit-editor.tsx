@@ -99,6 +99,12 @@ function CaptureForm({ option, setup, guide }: { option: Triggers.AuditTableOpti
             <span className="text-muted-foreground">Installed:</span> {describe(installed.capture)}
           </p>
         )}
+        {installed.status === "configured" && !installed.verified && (
+          <p className="text-muted-foreground">
+            These settings are read from the triggers but couldn't be checked against their SQL, which records no checksum. Saving a
+            change regenerates the triggers from the settings shown here.
+          </p>
+        )}
         {installed.status === "unreadable" && (
           <div className="space-y-1 rounded-lg border border-border bg-muted/40 p-3">
             <p className="font-medium">The guided editor can't represent the installed audit triggers ({installed.triggers.join(", ")}).</p>
