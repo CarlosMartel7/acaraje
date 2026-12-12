@@ -1,4 +1,4 @@
-import { generateGraphConfig } from "../graph/generate";
+import { generateGraphApi, generateGraphConfig } from "../graph/generate";
 import { GraphDefinition, resolveGraphs } from "../graph/validate";
 import * as p from "@clack/prompts";
 import z from "zod";
@@ -441,6 +441,7 @@ function generatePanel({ name, schema, orm, api, storage, provider, fieldMapping
   generateSchemaMetadata(schema, orm)
   generateTriggers(name, provider, orm)
   generateGraphConfig(graphs)
+  generateGraphApi(orm, provider, api)
 }
 
 // The trigger catalog is read once the project can reach its database. A failure doesn't stop

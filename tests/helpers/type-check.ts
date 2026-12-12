@@ -144,6 +144,9 @@ export declare function internalError(err: unknown, fallback: string): never;
         "../lib/import/**/*.ts",
         // Audit Logs: the contract, the write context and the viewer's queries, with their routes.
         "../lib/audit/**/*.ts",
+        "../lib/graph/**/*.ts",
+        "../app/api/graph/**/*.ts",
+        "../server/trpc/routers/graph.ts",
         "../lib/parsed-schema.ts",
         "../app/api/crud/**/*.ts",
         "../app/api/audit/**/*.ts",

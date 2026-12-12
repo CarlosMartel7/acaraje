@@ -1,0 +1,99 @@
+import { code, imp } from "ts-poet";
+
+const prisma = imp("prisma@@/lib/prisma");
+const Adapter = imp("t:Adapter@@/lib/graph/adapter");
+const Row = imp("t:Row@@/lib/graph/adapter");
+const Related = imp("t:Related@@/lib/graph/adapter");
+const Scope = imp("t:Scope@@/lib/graph/adapter");
+const GraphDefinition = imp("t:GraphDefinition@@/lib/graph/contract");
+const Relation = imp("t:Relation@@/lib/graph/contract");
+const databaseId = imp("databaseId@@/lib/graph/adapter");
+
+export default function writePrismaGraph() {
+  return code`
+type FindMany = (args: Record<string, unknown>) => Promise<${Row}[]>;
+function delegate(model: string): { findMany: FindMany } {
+  const key = model.charAt(0).toLowerCase() + model.slice(1);
+  const client = ${prisma} as unknown as Record<string, { findMany: FindMany }>;
+  return client[key];
+}
+
+function prismaRelation(relation: ${Relation}) {
+  if (relation.kind !== "prisma") throw new Error("Expected a Prisma graph relation.");
+  return relation;
+}
+
+const select = (fields: string[]) => Object.fromEntries(fields.map((field) => [field, true]));
+
+function groupWhere(graph: ${GraphDefinition}, scope: ${Scope}) {
+  if (scope.group === undefined || !graph.group) return {};
+  const relation = prismaRelation(graph.group.relation);
+  const member = { [relation.field]: { [relation.many ? "some" : "is"]: { id: scope.group } } };
+  return scope.outside ? { NOT: member } : member;
+}
+
+const order = { id: "asc" };
+
+export const graphAdapter: ${Adapter} = {
+  list(graph, fields, scope, limit, search, id) {
+    const where: Record<string, unknown> = groupWhere(graph, scope);
+    if (id !== undefined) where.id = id;
+    if (search) {
+      const exact = ${databaseId}(search, graph.idKind);
+      where.OR = [
+        ...(graph.searchTitle ? [{ [graph.node.titleField]: { contains: search } }] : []),
+        ...(exact !== null ? [{ id: exact }] : []),
+      ];
+    }
+    return delegate(graph.model).findMany({ where, select: select(fields), orderBy: order, take: limit });
+  },
+
+  groups(graph, limit, id) {
+    if (!graph.group) return Promise.resolve([]);
+    return delegate(graph.group.relation.target).findMany({
+      where: id === undefined ? {} : { id }, select: select(["id", graph.group.labelField]), orderBy: order, take: limit,
+    });
+  },
+
+  async pairs(graph, descriptor, ids, limit) {
+    const relation = prismaRelation(descriptor);
+    const subset = { id: { in: ids } };
+    const rows = await delegate(graph.model).findMany({
+      where: subset, orderBy: order, take: ids.length,
+      select: {
+        id: true,
+        [relation.field]: {
+          select: { id: true },
+          ...(relation.many ? { where: subset, take: Math.min(ids.length, limit), orderBy: order } : {}),
+        },
+      },
+    });
+    const selected = new Set(ids.map(String));
+    const pairs: ${Related}[] = [];
+    for (const row of rows) {
+      const source = ${databaseId}(row.id, graph.idKind);
+      if (source === null) continue;
+      const value = row[relation.field];
+      for (const item of Array.isArray(value) ? value : value ? [value] : []) {
+        const target = ${databaseId}(item.id, graph.idKind);
+        if (target === null || !selected.has(String(target))) continue;
+        pairs.push({ source, target });
+        if (pairs.length >= limit) return pairs;
+      }
+    }
+    return pairs;
+  },
+
+  neighbors(graph, descriptor, fields, id, reverse, scope, limit) {
+    const relation = prismaRelation(descriptor);
+    // Query the destination directly. Use its relation back to the source to select the neighbors.
+    const field = reverse ? relation.field : relation.inverse;
+    const many = reverse ? relation.many : relation.inverseMany;
+    return delegate(graph.model).findMany({
+      where: { AND: [groupWhere(graph, scope), { [field]: { [many ? "some" : "is"]: { id } } }] },
+      select: select(fields), orderBy: order, take: limit,
+    });
+  },
+};
+`;
+}

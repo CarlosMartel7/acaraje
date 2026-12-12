@@ -1,4 +1,4 @@
-import { generateGraphConfig } from "../graph/generate";
+import { generateGraphApi, generateGraphConfig } from "../graph/generate";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";

@@ -1,0 +1,25 @@
+import { code, imp } from "ts-poet";
+
+const router = imp("router@@/server/trpc/init");
+const protectedProcedure = imp("protectedProcedure@@/server/trpc/init");
+const TRPCError = imp("TRPCError@@trpc/server");
+const readGraph = imp("readGraph@@/lib/graph/read");
+const graphRequest = imp("graphRequest@@/lib/graph/contract");
+const GraphRequestError = imp("GraphRequestError@@/lib/graph/contract");
+
+export default function writeGraphRouter() {
+  return code`
+export const graphRouter = ${router}({
+  read: ${protectedProcedure}.input(${graphRequest}).query(async ({ input }) => {
+    try {
+      return await ${readGraph}(input);
+    } catch (error) {
+      if (error instanceof ${GraphRequestError}) throw new ${TRPCError}({
+        code: error.status === 404 ? "NOT_FOUND" : "BAD_REQUEST", message: error.message,
+      });
+      throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "The graph could not be loaded. Check the database and verify the graph configuration." });
+    }
+  }),
+});
+`;
+}

@@ -22,7 +22,7 @@ function isText(type: string): boolean {
 }
 
 function isScalar(field: Field | undefined, orm: "prisma" | "pure-sql"): field is Field {
-  return !!field && !field.isList && (!field.isRelation || orm === "pure-sql") &&
+  return !!field && !field.isList && !field.type.endsWith("[]") && !field.attributes.includes("@ignore") && (!field.isRelation || orm === "pure-sql") &&
     !/password|passwd|secret|token|hash$/i.test(field.name) &&
     !/^(bytes|bytea|blob|tinyblob|mediumblob|longblob|binary|varbinary|json|jsonb|unsupported)\b/i.test(field.type) &&
     !field.attributes.some((attribute) => /password|passwd|secret|token|hash"\)$/i.test(attribute) && attribute.startsWith("@map("));

@@ -1,5 +1,13 @@
 import fs from "fs";
 import path from "path";
+import type { ApiLayer } from "../shared/api-layer";
+import writeContract from "../../templates/lib/graph/contract";
+import writeAdapter from "../../templates/lib/graph/adapter";
+import writePrisma from "../../templates/lib/graph/prisma";
+import writeSql from "../../templates/lib/graph/sql";
+import writeRead from "../../templates/lib/graph/read";
+import writeRoute from "../../templates/api/graph/route";
+import writeRouter from "../../templates/trpc/routers/graph";
 import type { GraphDefinition } from "./validate";
 
 export const GRAPH_CONFIG_FILE = "lib/graph/config.json";
@@ -8,4 +16,19 @@ export function generateGraphConfig(graphs: GraphDefinition[], baseDir = process
   const file = path.join(baseDir, GRAPH_CONFIG_FILE);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(graphs, null, 2) + "\n");
+}
+
+export function generateGraphApi(orm: "prisma" | "pure-sql", dialect: Triggers.Dialect, api: ApiLayer, baseDir = process.cwd()): void {
+  const writers = {
+    "lib/graph/contract.ts": writeContract,
+    "lib/graph/adapter.ts": writeAdapter,
+    "lib/graph/database.ts": () => orm === "prisma" ? writePrisma() : writeSql(dialect),
+    "lib/graph/read.ts": writeRead,
+    ...(api === "rest" ? { "app/api/graph/route.ts": writeRoute } : { "server/trpc/routers/graph.ts": writeRouter }),
+  };
+  for (const [relative, write] of Object.entries(writers)) {
+    const file = path.join(baseDir, relative);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, write().toString());
+  }
 }
