@@ -315,6 +315,13 @@ describe("proposals", () => {
     }
   });
 
+  test("PostgreSQL: a bare table name cannot disable audit capture in two schemas", () => {
+    const publicTriggers = installed("postgresql", productStatements("postgresql", DETAILED));
+    const otherTriggers = publicTriggers.map((trigger) => ({ ...trigger, schema: "other", id: "other/" + trigger.id }));
+    const result = build("postgresql", [...publicTriggers, ...otherTriggers], { operation: "audit", table: "Product", capture: null }, null);
+    expect(result).toEqual({ ok: false, errors: [expect.stringContaining("More than one schema")] });
+  });
+
   test("PostgreSQL: a capture function another trigger also runs is kept when capture is disabled", () => {
     const triggers = installed("postgresql", productStatements("postgresql", DETAILED));
     const borrower: Triggers.InstalledTrigger = { ...triggers[0], id: "public/Note/borrower", name: "borrower", table: "Note", ownership: { managed: false } };
@@ -470,7 +477,8 @@ describe("server", () => {
 
     const failing = { auditQuery: async () => Promise.reject(new Error("connection refused")) };
     const unknown = await store(dir, failing as any).auditCaptureState();
-    expect(unknown.setup).toEqual({ state: "unknown", reason: "connection refused" });
+    expect(unknown.setup).toEqual({ state: "unknown", reason: "The database did not answer the AuditLogs setup check." });
+    expect(JSON.stringify(unknown)).not.toContain("connection refused");
   });
 
   test("the request schema accepts audit changes and rejects malformed ones", () => {

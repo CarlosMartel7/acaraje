@@ -25,8 +25,9 @@ export async function POST(request: ${NextRequest}) {
     const outcome = await ${prepareTriggerProposal}(parsed.data);
     if (!outcome.ok) return ${NextResponse}.json({ error: outcome.errors.join(" "), errors: outcome.errors }, { status: outcome.status });
     return ${NextResponse}.json(outcome.review);
-  } catch (err) {
-    return ${NextResponse}.json({ error: err instanceof Error && err.message ? err.message : "Failed to prepare the trigger change" }, { status: 500 });
+  } catch {
+    console.error("Failed to prepare the trigger change.");
+    return ${NextResponse}.json({ error: "Failed to prepare the trigger change" }, { status: 500 });
   }
 }
 `;

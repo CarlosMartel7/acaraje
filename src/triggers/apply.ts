@@ -7,7 +7,7 @@ import { ProjectScriptOptions, runProjectScript } from "../shared/project-script
 import { UpdateConfig } from "../update/config";
 import { CommandRunner, prismaInvocation, runCommand } from "../update/migration";
 import { TRIGGERS_SCRIPT, inspectTriggerCatalog, redactCredentials, refreshParsedTriggers } from "./inspect";
-import { PreparedMigration } from "./proposal-file";
+import { migrationSql, PreparedMigration } from "./proposal-file";
 
 // Applying a saved trigger proposal, in the order `acaraje triggers` follows: check it against the
 // catalog read just now, run its statements (only after the developer confirmed), then read the
@@ -57,6 +57,17 @@ export function applyProposal(config: UpdateConfig, proposal: Triggers.Proposal,
   const baseDir = options.baseDir ?? process.cwd();
   const transactional = isTransactional(proposal.target.dialect);
 
+  // Both adapters must run exactly the proposal the operator reviewed.
+  const body = migrationSql(proposal);
+  const migration = path.join(baseDir, prepared.file);
+  try {
+    if (fs.readFileSync(migration, "utf-8") !== body) {
+      return { ok: false, error: "The prepared migration differs from the reviewed proposal. Review and prepare it again." };
+    }
+  } catch {
+    return { ok: false, error: "The prepared migration cannot be read. Prepare the proposal again." };
+  }
+
   if (config.orm === "pure-sql") {
     const result = runProjectScript<ScriptApply>(TRIGGERS_SCRIPT, TRIGGERS_SCRIPT_RESULT_MARKER, "apply", {
       ...options,
@@ -68,7 +79,6 @@ export function applyProposal(config: UpdateConfig, proposal: Triggers.Proposal,
   const scriptDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-triggers-"));
   try {
     const script = path.join(scriptDir, `${proposal.id}.sql`);
-    const body = fs.readFileSync(path.join(baseDir, prepared.file), "utf-8");
     fs.writeFileSync(script, transactional ? `BEGIN;\n\n${body}\nCOMMIT;\n` : body);
     const schema = path.relative(baseDir, config.schemaFile).split(path.sep).join("/");
     const invocation = prismaInvocation(baseDir, ["db", "execute", "--file", script, "--schema", schema]);
@@ -111,5 +121,5 @@ export function recordPrismaMigration(config: UpdateConfig, name: string, option
   const invocation = prismaInvocation(baseDir, ["migrate", "resolve", "--applied", name, "--schema", schema]);
   if (!invocation) return { ok: false, error: "the Prisma CLI is not installed in this project's node_modules" };
   const result = (options.runCommand ?? runCommand)(invocation, { cwd: baseDir, inherit: false });
-  return result.exitCode === 0 ? { ok: true } : { ok: false, error: result.output || `prisma migrate resolve exited with code ${result.exitCode}` };
+  return result.exitCode === 0 ? { ok: true } : { ok: false, error: redactCredentials(result.output || `prisma migrate resolve exited with code ${result.exitCode}`, baseDir) };
 }

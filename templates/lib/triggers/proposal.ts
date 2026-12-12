@@ -68,6 +68,14 @@ export function matches(trigger: Triggers.InstalledTrigger, name: Triggers.Propo
   return name.schema === null || trigger.schema === name.schema;
 }
 
+/** Recreating a MySQL trigger can move it after another trigger in the same execution slot. */
+export function mysqlOrderConflict(current: Triggers.InstalledTrigger, triggers: Triggers.InstalledTrigger[]): boolean {
+  return triggers.some((other) =>
+    other.id !== current.id && other.schema === current.schema && other.table === current.table &&
+    other.timing === current.timing && other.events.some((event) => current.events.includes(event)),
+  );
+}
+
 /** Other installed triggers that execute \`fn\` (all but those whose ids are in \`except\`). */
 export function functionUsers(triggers: Triggers.InstalledTrigger[], fn: ${QualifiedName}, except: string | null | string[]): string[] {
   const skip = new Set(except === null ? [] : Array.isArray(except) ? except : [except]);
@@ -162,6 +170,10 @@ export function buildProposal(input: GeneralProposalInput, { state, target, proj
       }
     } else if (!matches(installed!, name, dialect) || installed!.table !== name.table) {
       return { ok: false, errors: ["An edit keeps the trigger's name and table. To rename or move it, remove it and create a new one."] };
+    }
+
+    if (dialect === "mysql" && installed && mysqlOrderConflict(installed, triggers)) {
+      return { ok: false, errors: ["This edit could change MySQL trigger order. Use a migration that preserves the order, then run npx acaraje triggers sync."] };
     }
 
     if (change.fn) {

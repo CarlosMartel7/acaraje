@@ -7,6 +7,7 @@ const label = imp("label@@/lib/triggers/proposal");
 const matches = imp("matches@@/lib/triggers/proposal");
 const parseCreateTrigger = imp("parseCreateTrigger@@/lib/triggers/sql");
 const isAuditTrigger = imp("isAuditTrigger@@/lib/triggers/read");
+const mysqlOrderConflict = imp("mysqlOrderConflict@@/lib/triggers/proposal");
 const readInstalledCapture = imp("readInstalledCapture@@/lib/triggers/audit");
 
 // Written to lib/triggers/verify.ts: what the CLI checks, through scripts/acaraje-triggers.ts,
@@ -42,6 +43,7 @@ function sameTriggers(current: Triggers.InstalledTrigger[], recorded: Triggers.P
     current.some(
       (trigger) =>
         trigger.name === expected.name &&
+        trigger.schema === expected.schema &&
         trigger.table === expected.table &&
         sameText(trigger.definition, expected.definition) &&
         sameText(trigger.function?.definition, expected.functionDefinition),
@@ -121,6 +123,16 @@ export function checkProposal(proposal: Triggers.Proposal, { catalog, target }: 
     }
   } else if (!sameTriggers(auditTriggersOn(catalog, proposal.table.name), proposal.installed.triggers)) {
     problems.push("The audit triggers on " + proposal.table.name + " changed since the proposal was reviewed.");
+  }
+  if (catalog.dialect === "mysql") {
+    const replaced = proposal.kind === "general"
+      ? (proposal.operation === "edit" ? [currentGeneral(proposal, catalog)] : [])
+      : auditTriggersOn(catalog, proposal.table.name).filter((trigger) =>
+        trigger.events.some((event) => proposal.capture?.operations.some((operation) => operation === event)),
+      );
+    if (replaced.some((trigger) => trigger && ${mysqlOrderConflict}(trigger, catalog.triggers))) {
+      problems.push("The current MySQL triggers could run in a different order after this change. Use an explicit migration.");
+    }
   }
   problems.push(...nameConflicts(proposal, catalog), ...dependencyProblems(proposal, catalog));
   return problems.length ? { ok: false, problems } : { ok: true };

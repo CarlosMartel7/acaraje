@@ -67,8 +67,9 @@ export async function readAuditSetupState(query: ${AuditQuery} = ${auditQuery}):
   try {
     const setup = await ${readAuditSetup}(query);
     return setup.state === "ready" ? { state: "ready" } : setup;
-  } catch (err) {
-    return { state: "unknown", reason: err instanceof Error && err.message ? err.message : String(err) };
+  } catch {
+    console.error("Failed to check the AuditLogs table.");
+    return { state: "unknown", reason: "The database did not answer the AuditLogs setup check." };
   }
 }
 

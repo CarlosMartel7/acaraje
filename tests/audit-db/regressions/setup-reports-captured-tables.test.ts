@@ -34,7 +34,7 @@ describe.each(DIALECTS)("audit setup on %s", (dialect) => {
         await modules.syncTriggers();
         return (await modules.queries.listAuditEvents(modules.run, modules.queries.auditListInput.parse({}))).setup;
       };
-      const captured = (tables: string[]) => ({ state: "ready", capture: { status: "verified", inspectedAt: "2026-12-11T10:00:00.000Z", tables } });
+      const captured = (tables: string[]) => ({ state: "ready", capturedTables: tables, capture: { status: "verified", inspectedAt: "2026-12-11T10:00:00.000Z", tables } });
 
       await db.exec(auditLogSql(dialect));
       expect(await setup()).toEqual(captured([]));

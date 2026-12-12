@@ -81,7 +81,7 @@ suite("Audit Logs in generated panels on real databases", () => {
         const list = (filters?: Record<string, string>) => listEvents(panel, filters);
         const allEvents = (filters?: Record<string, string>) => everyEvent(panel, filters);
         try {
-          expect((await list()).setup).toEqual({ state: "ready", capture: { status: "verified", inspectedAt: "2026-12-11T10:00:00.000Z", tables: ["Product"] } });
+          expect((await list()).setup).toEqual({ state: "ready", capturedTables: ["Product"], capture: { status: "verified", inspectedAt: "2026-12-11T10:00:00.000Z", tables: ["Product"] } });
 
           // Ordinary panel writes, then a write from outside the panel, then one on the panel's own
           // connection right after a panel transaction used it.

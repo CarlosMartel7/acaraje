@@ -274,6 +274,7 @@ describe("the trigger library", () => {
 
     expect(run.exitCodes).toEqual([]);
     expect(exists(dir, "lib", "triggers", "read.ts")).toBe(true);
+    expect(exists(dir, "lib", "triggers", "types.d.ts")).toBe(true);
     expect(exists(dir, "scripts", "acaraje-triggers.ts")).toBe(true);
     expect(read(dir, "lib", "parsed-triggers.ts")).toContain('"status": "unavailable"');
   });

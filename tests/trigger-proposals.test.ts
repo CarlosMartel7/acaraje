@@ -107,6 +107,17 @@ function withEnv<T>(env: Record<string, string | undefined>, run: () => T): T {
   return result;
 }
 
+test("a MySQL edit is refused if recreating it could reorder its sibling", () => {
+  const primary = trigger("stamp", { schema: "app", function: null });
+  const sibling = trigger("checkpoint", { schema: "app", function: null });
+  const result = build(catalog("mysql", [primary, sibling]), {
+    operation: "edit",
+    id: primary.id,
+    sql: "CREATE TRIGGER stamp BEFORE UPDATE ON User FOR EACH ROW SET NEW.at = NOW()",
+  });
+  expect(result).toEqual({ ok: false, errors: [expect.stringContaining("could change MySQL trigger order")] });
+});
+
 describe("buildProposal on PostgreSQL", () => {
   test("creates a trigger with its function, naming the other triggers that share the function", () => {
     const result = build(PG, {

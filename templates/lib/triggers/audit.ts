@@ -26,6 +26,8 @@ const QualifiedName = imp("t:QualifiedName@@/lib/triggers/sql");
 // ownership marker, never their name), and turns a table's chosen capture into a reviewed proposal
 // that replaces all of the table's audit triggers at once, with the SQL of lib/audit/triggers.ts.
 // Pure: it reads no file and runs no SQL; the AuditLogs setup is checked by the caller.
+const mysqlOrderConflict = imp("mysqlOrderConflict@@/lib/triggers/proposal");
+
 const writeTriggerAudit = () => code`
 const OPERATIONS: Triggers.AuditOperation[] = ["INSERT", "UPDATE", "DELETE"];
 
@@ -238,6 +240,9 @@ export function buildAuditProposal(input: AuditProposalInput, context: AuditProp
   if (!option) return { ok: false, errors: [input.table + " isn't a table in the panel's schema, and it has no managed audit triggers."] };
 
   const installedTriggers = triggers.filter((trigger) => ${isAuditTrigger}(trigger) && trigger.table === option.table);
+  if (new Set(installedTriggers.map((trigger) => trigger.schema)).size > 1) {
+    return { ok: false, errors: ["More than one schema has audit triggers for " + option.table + ". Use a schema-qualified migration and run npx acaraje triggers sync."] };
+  }
   const installedIds = installedTriggers.map((trigger) => trigger.id);
   const before = option.installed.status === "configured" ? option.installed.capture : null;
   const statements: string[] = installedTriggers.map((trigger) => ${dropTrigger}(trigger, dialect));
@@ -269,6 +274,12 @@ export function buildAuditProposal(input: AuditProposalInput, context: AuditProp
     if (unknown.length) return { ok: false, errors: [option.table + " has no column " + list(unknown) + "."] };
 
     after = normalize(table, input.capture);
+    if (dialect === "mysql" && installedTriggers.some((trigger) =>
+      trigger.events.some((event) => after!.operations.some((operation) => operation === event)) &&
+      ${mysqlOrderConflict}(trigger, triggers),
+    )) {
+      return { ok: false, errors: ["This change could change MySQL trigger order. Use a migration that preserves the order, then run npx acaraje triggers sync."] };
+    }
     if (before && canonicalJsonEqual(before, after)) return { ok: false, errors: [option.table + " is already captured with these settings."] };
 
     let sql: ReturnType<typeof ${auditTriggerSql}>;

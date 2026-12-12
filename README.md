@@ -1082,7 +1082,7 @@ Each answer says whether capture is set up: `unconfigured` without an `AuditLogs
 `incompatible` (with the missing columns) when the table doesn't follow the contract, `ready`
 otherwise. A `ready` answer also has `capture`: `{ status: "verified", inspectedAt, tables }`
 with the tables that had capture triggers when the trigger catalog was last read (empty while
-nothing is recorded), or `{ status: "unavailable", reason }` before it has been read. The list reads only event metadata and changed field names. A record lookup has no
+nothing is recorded), or `{ status: "unavailable", reason }` before it has been read. For older panels, the response also includes the same table names in `capturedTables`, or an empty list while the catalog is unavailable. The list reads only event metadata and changed field names. A record lookup has no
 index of its own: it reads the payloads of the events the other filters leave, so on a large log
 combine it with a table or a period.
 
@@ -1119,6 +1119,8 @@ The **Triggers** page lists the triggers installed in your database, and **Audit
 audit capture of each table. Both show the database's trigger catalog as last read. You review a
 change in the panel, and the CLI applies it to the database, only after you confirm. The panel
 never changes the database itself.
+
+The guided editor refuses a MySQL edit that could reorder triggers for the same action or a capture change that names audit triggers in multiple PostgreSQL schemas. Use an explicit migration for those cases, then run `npx acaraje triggers sync`.
 
 ### Reading the catalog
 

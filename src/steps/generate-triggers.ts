@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 
 import writeTriggersScript from "../../templates/scripts/acaraje-triggers";
+import writeTriggerTypes from "../../templates/lib/triggers/types";
 import writeTriggerRead from "../../templates/lib/triggers/read";
 import writeTriggerSql from "../../templates/lib/triggers/sql";
 import writeTriggerProposal from "../../templates/lib/triggers/proposal";
@@ -12,6 +13,7 @@ import writeTriggerVerify from "../../templates/lib/triggers/verify";
 
 // lib/triggers/*, shared by the Triggers pages' routes in both API layers.
 const TRIGGER_LIB_FILES: Record<string, (project: string) => { toString(): string }> = {
+  "types.d.ts": writeTriggerTypes,
   "read.ts": writeTriggerRead,
   "sql.ts": writeTriggerSql,
   "proposal.ts": writeTriggerProposal,

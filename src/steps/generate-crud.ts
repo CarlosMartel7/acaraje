@@ -261,7 +261,7 @@ function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-
   fs.writeFileSync(path.join(auditDir, "database.ts"), writeAuditDatabase(orm).toString())
   fs.writeFileSync(path.join(auditDir, "triggers.ts"), writeAuditTriggers().toString())
   // Record History: each model's audit identity, from this schema, and the record lookup.
-  fs.writeFileSync(path.join(auditDir, "record-history.ts"), writeAuditRecordHistory(schema).toString())
+  fs.writeFileSync(path.join(auditDir, "record-history.ts"), writeAuditRecordHistory().toString())
 
   if (api === "trpc") {
     const routersDir = path.join(baseDir, "server", "trpc", "routers")

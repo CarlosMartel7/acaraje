@@ -375,6 +375,21 @@ describe("Prisma panels", () => {
   });
 });
 
+test.each(["prisma", "pure-sql"] as const)("a changed migration is refused before the %s write", async (orm) => {
+  const p = project({ orm });
+  const id = await save(p, enableCapture);
+  expect((await go(p, "prepare", id, prompts(), { prepareOnly: true })).ok).toBe(true);
+  const { proposal } = readProposal(id, p.dir) as { ok: true; proposal: Triggers.Proposal };
+  const { file } = writeMigration(p.config, proposal, { baseDir: p.dir });
+  fs.appendFileSync(path.join(p.dir, file), "\n-- A local edit made after review.\n");
+  p.calls.length = 0;
+  const outcome = await go(p, "apply", id, prompts(true));
+  expect(outcome.ok).toBe(false);
+  expect(p.calls).not.toContain("apply");
+  expect(p.calls).not.toContain("prisma db execute");
+  expect(triggerNames(p)).toEqual([]);
+});
+
 describe("proposal files", () => {
   test("reads only well-formed proposals by their id", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-proposal-file-"));

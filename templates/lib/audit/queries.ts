@@ -142,7 +142,7 @@ export type AuditCaptureStatus =
  * only stores events: \`capture\` says which tables' changes are being recorded.
  */
 export type AuditSetup =
-  | { state: "ready"; capture: AuditCaptureStatus }
+  | { state: "ready"; capture: AuditCaptureStatus; capturedTables: string[] }
   | { state: "unconfigured" }
   | { state: "incompatible"; missing: string[] };
 
@@ -157,7 +157,8 @@ export async function readAuditSetup(query: AuditQuery, triggers: Triggers.Parse
   if (rows.length === 0) return { state: "unconfigured" };
   const check = ${checkAuditLogColumns}(rows.map((row) => String(row.name)));
   if (!check.ok) return { state: "incompatible", missing: check.missing };
-  return { state: "ready", capture: auditCaptureStatus(triggers) };
+  const capture = auditCaptureStatus(triggers);
+  return { state: "ready", capture, capturedTables: capture.status === "verified" ? capture.tables : [] };
 }
 
 const isoInstant = ${z}.iso.datetime({ offset: true });

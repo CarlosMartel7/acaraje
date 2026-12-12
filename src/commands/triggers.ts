@@ -119,6 +119,7 @@ export async function runTriggers(
   const { confirmation } = confirmed;
   const details = (lines: string[]) => lines.map((line) => `  - ${line}`).join("\n");
   if (confirmation.state === "applied") {
+    if (!applied.ok) return { ok: false, message: `Apply reported a failure: ${applied.error}\nThe catalog shows the expected trigger state. Verify it before recording a migration.` };
     if (prepared!.prismaMigration) {
       const recorded = recordPrismaMigration(config, prepared!.prismaMigration, runners);
       if (!recorded.ok) {
