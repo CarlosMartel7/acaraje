@@ -3,12 +3,16 @@ import * as p from "@clack/prompts";
 import { UpdateConfig, loadUpdateConfig } from "../update/config";
 import { Runners, applyProposal, checkSavedProposal, confirmProposal, isTransactional, recordPrismaMigration } from "../triggers/apply";
 import { PreparedMigration, describeProposal, findPreparedMigration, readProposal, writeMigration } from "../triggers/proposal-file";
+import { syncTriggers } from "../triggers/sync";
+import { parseCurrentSchema } from "../update/plan";
+import { resolveDbProvider } from "../shared/schema-prompts";
 
 // `acaraje triggers prepare <id>` and `acaraje triggers apply <id>`: the CLI half of a trigger change
 // reviewed in the panel. Preparing writes the migration file and changes no database; applying is a
 // separate decision, asked with the exact target, and only after a fresh check that the database
 // still holds what the change was reviewed against. Afterwards the catalog is read again, so the
 // panel shows what is actually installed, and the outcome is reported as the catalog confirms it.
+// `acaraje triggers sync` reads the catalog again after changes made outside the panel.
 
 export type TriggersAction = "prepare" | "apply";
 export type TriggersOptions = { prepareOnly?: boolean };
@@ -109,7 +113,7 @@ export async function runTriggers(
       ok: false,
       message:
         `${applied.ok ? "The statements ran" : "Applying failed"}, but the installed triggers couldn't be read to confirm the outcome: ${confirmed.error}\n` +
-        "Make the database reachable and check what is installed before trying again.",
+        "Make the database reachable and run `npx acaraje triggers sync` before trying again.",
     };
   }
 
@@ -137,6 +141,63 @@ export async function runTriggers(
       `The panel now shows the triggers as they actually are. ${REVIEW_AGAIN}`,
   };
 }
+
+/** The panel's database dialect: Prisma's datasource provider, or the design's SQL provider. */
+export function projectDialect(config: UpdateConfig): Triggers.Dialect {
+  const database = config.design.DATABASE.config;
+  if (database.orm === "pure-sql") return database.provider;
+  return resolveDbProvider("prisma", undefined, parseCurrentSchema(config));
+}
+
+/**
+ * \`acaraje triggers sync\`: reads the installed triggers again after SQL changed outside the
+ * panel, records them for the panel and reports what changed. Writes nothing to the database.
+ */
+export function runSync(dialect: Triggers.Dialect, { prompts = clackPrompts, runners = {} }: { prompts?: Prompts; runners?: Runners & { now?: () => Date } } = {}): TriggersOutcome {
+  const result = syncTriggers(dialect, runners);
+  if (!result.ok) {
+    const kept =
+      result.kept.status === "verified"
+        ? `The panel keeps showing the triggers as verified at ${result.kept.inspectedAt}.`
+        : "The panel shows the triggers as unavailable until they can be read.";
+    return { ok: false, message: `The installed triggers couldn't be read: ${result.error}\n${kept}` };
+  }
+  const { changes } = result;
+  const sections = (
+    [
+      ["Added", changes.added],
+      ["Changed", changes.changed],
+      ["Removed", changes.removed],
+      ["Shown only in part by the catalog", changes.incomplete],
+    ] as const
+  )
+    .filter(([, names]) => names.length > 0)
+    .map(([title, names]) => `${title}:\n${names.map((name) => `  - ${name}`).join("\n")}`);
+  const total = result.catalog.triggers.length;
+  if (!result.previous) {
+    prompts.info(`No verified trigger state was recorded before: the panel now shows the ${total} installed trigger${total === 1 ? "" : "s"}.`);
+  } else if (changes.added.length + changes.changed.length + changes.removed.length === 0) {
+    prompts.info(`No trigger changed since ${result.previous.inspectedAt}.`);
+  }
+  if (sections.length > 0 && result.previous) prompts.note(sections.join("\n"), `Since ${result.previous.inspectedAt}`);
+  else if (changes.incomplete.length > 0) prompts.note(sections[sections.length - 1], "Catalog");
+  return { ok: true, message: `The panel shows the ${total} installed trigger${total === 1 ? "" : "s"} as they are now.` };
+}
+
+export const TriggersSyncCommand = async () => {
+  p.intro("Acaraje triggers: sync");
+  const loaded = loadUpdateConfig();
+  if (!loaded.ok) {
+    p.cancel(loaded.message);
+    process.exit(1);
+  }
+  const outcome = runSync(projectDialect(loaded.config));
+  if (!outcome.ok) {
+    p.cancel(outcome.message);
+    process.exit(1);
+  }
+  p.outro(outcome.message);
+};
 
 const TriggersCommand = async (action: TriggersAction, id: string, options: TriggersOptions = {}) => {
   p.intro(`Acaraje triggers: ${action} ${id}`);

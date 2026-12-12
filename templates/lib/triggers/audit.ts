@@ -256,7 +256,7 @@ export function buildAuditProposal(input: AuditProposalInput, context: AuditProp
     if (option.installed.status === "unreadable") {
       errors.push(
         "The audit triggers on " + option.table + " can't be represented in the guided editor: " + option.installed.reason +
-          " Disable capture here, or change them in a migration of your own and synchronize the panel.",
+          " Disable capture here, or change them in a migration of your own and run npx acaraje triggers sync.",
       );
     }
     if (errors.length) return { ok: false, errors };

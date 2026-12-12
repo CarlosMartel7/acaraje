@@ -110,8 +110,8 @@ function CaptureForm({ option, setup, guide }: { option: Triggers.AuditTableOpti
             <p className="font-medium">The guided editor can't represent the installed audit triggers ({installed.triggers.join(", ")}).</p>
             <p className="text-muted-foreground">{installed.reason}</p>
             <p className="text-muted-foreground">
-              Their definitions are kept as they are. Disable capture here, or change them in a migration of your own and synchronize the
-              panel.
+              Their definitions are kept as they are. Disable capture here, or change them in a migration of your own and run{" "}
+              <code>npx acaraje triggers sync</code>.
             </p>
           </div>
         )}

@@ -2,7 +2,7 @@ import { Command, Option } from "commander"
 import AcarajeInit from "./commands/init"
 import AcarajeUpdateSchema, { UpdateSchemaOptions } from "./commands/update-schema"
 import AcarajeDesign, { DesignOptions } from "./commands/design"
-import AcarajeTriggers, { TriggersOptions } from "./commands/triggers"
+import AcarajeTriggers, { TriggersOptions, TriggersSyncCommand } from "./commands/triggers"
 import { API_LAYERS, ApiLayer } from "./shared/api-layer"
 
 const program = new Command()
@@ -63,5 +63,10 @@ triggers
   .command("apply <id>")
   .description("Apply a prepared proposal to the database, after checking it still applies and asking for confirmation")
   .action(async (id: string) => AcarajeTriggers("apply", id))
+
+triggers
+  .command("sync")
+  .description("Read the installed triggers again after SQL changed outside the panel, and report what changed")
+  .action(async () => TriggersSyncCommand())
 
 program.parse()

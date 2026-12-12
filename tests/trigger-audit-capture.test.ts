@@ -361,7 +361,7 @@ describe("proposals", () => {
     const edit = build("sqlite", [custom], { operation: "audit", table: "Product", capture: DETAILED });
     expect(edit.ok).toBe(false);
     expect(edit.errors[0]).toContain("can't be represented in the guided editor");
-    expect(edit.errors[0]).toContain("change them in a migration of your own and synchronize the panel");
+    expect(edit.errors[0]).toContain("change them in a migration of your own and run npx acaraje triggers sync");
 
     const disable = build("sqlite", [custom], { operation: "audit", table: "Product", capture: null }, null);
     expect(disable.proposal).toMatchObject({ operation: "disable", installed: { capture: null, triggers: [{ name: custom.name, definition: custom.definition }] } });

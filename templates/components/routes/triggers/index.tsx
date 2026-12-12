@@ -62,7 +62,8 @@ function CatalogNotes({ list }: { list: Extract<Triggers.TriggerList, { status: 
       <${Info} className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
       <div className="space-y-1">
         <p>
-          Read from the {list.dialect} catalog on {formatTime(list.inspectedAt)}.
+          Read from the {list.dialect} catalog on {formatTime(list.inspectedAt)}. After changing triggers outside the panel, run{" "}
+          <code>npx acaraje triggers sync</code> to read them again.
         </p>
         {notes.map((note) => (
           <p key={note}>{note}</p>
@@ -83,6 +84,9 @@ function Unavailable({ reason }: { reason: string }) {
           is not an empty catalog.
         </p>
         <p className="whitespace-pre-wrap font-mono text-[11px] text-muted-foreground">{reason}</p>
+        <p className="text-xs text-muted-foreground">
+          Once the database is reachable, run <code>npx acaraje triggers sync</code> to read it again.
+        </p>
       </div>
     </${Card}>
   );
