@@ -123,7 +123,7 @@ export const RECORD_HISTORY_SCENARIOS: RecordHistoryScenario[] = [
     },
   ],
   [
-    "a reused key: events up to the key's newest DELETE belong to an earlier record and are left out",
+    "a deleted and reused key: the new record's history starts at its creation, leaving the earlier record out",
     async (db, modules) => {
       await createAuditLogs(db);
       const key = { id: "42" };
@@ -134,7 +134,8 @@ export const RECORD_HISTORY_SCENARIOS: RecordHistoryScenario[] = [
 
       const result = await history(modules);
       expect(result.events.map((event: any) => event.id)).toEqual([4, 3]);
-      expect(result.previousRecord).toEqual({ eventId: 2, occurredAt: "2026-03-02T10:00:00.000Z" });
+      // The re-creation is newer than the deletion (same instant, higher id), so it is the start.
+      expect(result.previousRecord).toEqual({ eventId: 3, occurredAt: "2026-03-02T10:00:00.000Z", boundary: "creation" });
       expect(await allPages(modules, 1)).toEqual([[4], [3]]);
     },
   ],

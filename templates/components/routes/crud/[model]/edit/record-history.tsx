@@ -278,14 +278,32 @@ export function RecordHistory({ model, id, fieldTypes }: { model: string; id: st
         </>
       )}
 
-      {first && !hasNextPage && previousRecord && (
+      {first && !hasNextPage && previousRecord && identity && (
+        // Older events with this key belong to an earlier record that had it; they stay in Audit Logs.
         <p className="rounded-lg border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
-          This key was deleted on {${formatOccurredAt}(previousRecord.occurredAt)} and used again, so older events with it belong to an
-          earlier record and aren't shown here.{" "}
-          <${Link} href={${acarajePath}(${auditLogsPath}({ event: previousRecord.eventId }))} className="text-primary underline-offset-2 hover:underline">
-            Open that deletion in Audit Logs
-          </${Link}>
-          .
+          {previousRecord.boundary === "deletion" ? (
+            <>
+              This key was deleted on {${formatOccurredAt}(previousRecord.occurredAt)} and used again, so older events with it belong to an
+              earlier record and aren't shown here.{" "}
+              <${Link} href={${acarajePath}(${auditLogsPath}({ event: previousRecord.eventId }))} className="text-primary underline-offset-2 hover:underline">
+                Open that deletion in Audit Logs
+              </${Link}>
+              .
+            </>
+          ) : (
+            <>
+              This record {previousRecord.boundary === "creation" ? "was created" : "took this key"} on{" "}
+              {${formatOccurredAt}(previousRecord.occurredAt)}. Older events with the same key belong to an earlier record that had it, and
+              aren't shown here.{" "}
+              <${Link}
+                href={${acarajePath}(${auditLogsPath}({ table: identity.table, record: Object.values(identity.key)[0] }))}
+                className="text-primary underline-offset-2 hover:underline"
+              >
+                See them in Audit Logs
+              </${Link}>
+              .
+            </>
+          )}
         </p>
       )}
       {identity && (

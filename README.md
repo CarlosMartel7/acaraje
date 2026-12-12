@@ -958,9 +958,15 @@ without keys never appear. Credential values and field names are withheld, and f
 the ones recorded with the event, even for fields no longer in the schema. Only the panel's
 models are answered: another name is not found.
 
-The history shows what the captured events can tell apart. When a key was deleted and then used
-again, events up to its newest `DELETE` belong to the earlier record, so the answer leaves them
-out and names that deletion (`previousRecord`); they stay in the global log. An update that
+The history shows what the captured events can tell apart. A key can belong to more than one
+record over time: a record can be deleted and its key used again, or its key changed and the old
+one given to a new record, which leaves no deletion behind. So the history starts at the
+record's own beginning, the newest of these for its key: its creation (an `INSERT`), the update
+that moved it into the key, or a `DELETE` after which the key was used again (the history then
+starts after it). When older events with the key exist, they belong to an earlier record: the
+answer leaves them out and names where this record's history begins (`previousRecord`, with its
+`boundary`: `creation`, `key-change` or `deletion`), and they stay in the global log. A key that
+no captured event created, moved into or deleted shows every event with it. An update that
 changed the record's key (when the key column is captured) is marked with the old key
 (`keyChangedFrom`); older events are stored under that key and aren't followed. A model whose
 records audit events can't identify (no primary key, a composite one, or a key column the

@@ -65,6 +65,15 @@ function fragments(dialect: Dialect) {
     mysql: `COALESCE(JSON_OVERLAPS(JSON_EXTRACT(${p}, '$.records[*].key'), JSON_ARRAY(CAST(? AS JSON))), 0) = 1`,
     sqlite: `CASE WHEN json_valid(${p}) THEN CASE WHEN json_type(${p}, '$.records') = 'array' THEN EXISTS (SELECT 1 FROM json_each(${p}, '$.records') AS r WHERE r.type = 'object' AND json_type(r.value, '$.key') = 'object' AND json_extract(r.value, '$.key') = json(?)) ELSE 0 END ELSE 0 END`,
   }[dialect];
+  // Whether one of the event's records with exactly this key moved into it: an update stores the
+  // record under its new key, with the key column's old value in before. Parameters: the key's
+  // JSON, the key column (on MySQL and SQLite as the JSON path keyColumnPath gives, read from the
+  // whole stored record), and the key's text, which the old value must differ from.
+  const recordKeyMovedIn = {
+    postgresql: `EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${p}->'records') = 'array' THEN ${p}->'records' ELSE '[]'::jsonb END) AS r(value) WHERE r.value->'key' = ?::jsonb AND jsonb_typeof(r.value->'before') = 'object' AND (r.value->'before'->>(?::text)) <> ?)`,
+    mysql: `EXISTS (SELECT 1 FROM JSON_TABLE(${p}, '$.records[*]' COLUMNS (k JSON PATH '$.key', v JSON PATH '$')) AS r WHERE r.k = CAST(? AS JSON) AND JSON_TYPE(JSON_EXTRACT(r.v, ?)) NOT IN ('NULL', 'OBJECT', 'ARRAY') AND JSON_UNQUOTE(JSON_EXTRACT(r.v, ?)) <> ?)`,
+    sqlite: `CASE WHEN json_valid(${p}) THEN CASE WHEN json_type(${p}, '$.records') = 'array' THEN EXISTS (SELECT 1 FROM json_each(${p}, '$.records') AS r WHERE r.type = 'object' AND json_type(r.value, '$.key') = 'object' AND json_extract(r.value, '$.key') = json(?) AND json_type(r.value, ?) NOT IN ('null', 'object', 'array') AND CAST(json_extract(r.value, ?) AS TEXT) <> ?) ELSE 0 END ELSE 0 END`,
+  }[dialect];
   const at = `(SELECT ${occurredAt} FROM ${t} WHERE ${c("id")} = ?)`;
   // The capture triggers' names start with the prefix; its underscores are escaped for LIKE.
   const triggerName = `'${AUDIT_TRIGGER_PREFIX.replace(/_/g, "\\_")}%'`;
@@ -93,10 +102,12 @@ function fragments(dialect: Dialect) {
     until,
     record,
     recordKey,
+    recordKeyMovedIn,
     // After the cursor event in newest-first order (occurredAt, then id, descending).
     after: `(${occurredAt} < ${at} OR (${occurredAt} = ${at} AND ${c("id")} < ?))`,
-    // Before it in that order: newer than the event.
+    // Before it in that order: newer than the event; fromEvent includes the event itself.
     newer: `(${occurredAt} > ${at} OR (${occurredAt} = ${at} AND ${c("id")} > ?))`,
+    fromEvent: `(${occurredAt} > ${at} OR (${occurredAt} = ${at} AND ${c("id")} >= ?))`,
     order: ` ORDER BY ${occurredAt} DESC, ${c("id")} DESC LIMIT `,
   };
 }
@@ -317,9 +328,25 @@ export interface RecordHistoryItem extends ${AuditEventMetadata} {
 }
 
 /**
+ * Where a record's history begins, when events of an earlier record with the same key exist:
+ *   deletion    the key's newest DELETE, after which the key was used again; the history starts
+ *               after it.
+ *   creation    the record's own creation (the key's newest INSERT); older events with the key
+ *               belong to an earlier record, such as one whose key was changed away.
+ *   key-change  the update that moved this record into the key; older events with the key belong
+ *               to the record that had it before.
+ * \`eventId\` is that event. A creation or key change is named only when older events exist.
+ */
+export interface RecordHistoryStart {
+  eventId: number;
+  occurredAt: string;
+  boundary: "deletion" | "creation" | "key-change";
+}
+
+/**
  * A record's history. \`identity\` is null, with \`unidentifiable\` saying why, when the model's
- * records can't be found in audit events. \`previousRecord\` is the newest DELETE of the same key:
- * events up to it belong to an earlier record that had the key, so the history starts after it.
+ * records can't be found in audit events. \`previousRecord\` says where the record's own history
+ * begins when older events with its key belong to an earlier record; those stay in the global log.
  */
 export interface RecordHistoryResult {
   setup: AuditSetup;
@@ -328,7 +355,7 @@ export interface RecordHistoryResult {
   events: RecordHistoryItem[];
   /** Pass as \`cursor\` for the next page; null on the last one. */
   nextCursor: number | null;
-  previousRecord: { eventId: number; occurredAt: string } | null;
+  previousRecord: RecordHistoryStart | null;
 }
 
 const sameKey = (a: Record<string, unknown>, b: ${AuditRecordKey}): boolean => {
@@ -359,10 +386,17 @@ function projectRecordEvent(row: Record<string, unknown>, key: ${AuditRecordKey}
 }
 
 /**
+ * The JSON path of a key column inside a stored record's before values (MySQL, SQLite), its name
+ * quoted as a path member.
+ */
+const keyColumnPath = (column: string): string => '$.before."' + column.replace(/\\\\/g, "\\\\\\\\").replace(/"/g, '\\\\"') + '"';
+
+/**
  * The newest events of one record, a page at a time: the events of \`identity.table\` that store
  * exactly \`identity.key\` (Detailed events and Summary events with keys), newest first with the
- * event id breaking ties, after the newest DELETE of that key. Each event is projected to the
- * record before it leaves the server.
+ * event id breaking ties, from the record's own beginning (see RecordHistoryStart). A key no event
+ * created, moved into or deleted shows every event with it. Each event is projected to the record
+ * before it leaves the server.
  */
 export async function readRecordHistory(
   query: AuditQuery,
@@ -374,21 +408,43 @@ export async function readRecordHistory(
   if (setup.state !== "ready") return none;
 
   const keyJson = JSON.stringify(identity.key);
+  const [column] = Object.keys(identity.key);
   const base = [SQL.event, SQL.table, SQL.recordKey];
   const baseParams: unknown[] = [identity.table, keyJson];
+  const newest = async (conditions: string[], params: unknown[]) => {
+    const [row] = await query(numbered(SQL.list + " WHERE " + conditions.join(" AND ") + SQL.order + "1"), params);
+    return row ? ${readAuditMetadata}(row) : null;
+  };
 
-  const [deleted] = await query(
-    numbered(SQL.list + " WHERE " + [...base, SQL.operation].join(" AND ") + SQL.order + "1"),
-    [...baseParams, "DELETE"],
-  );
-  const deletion = deleted ? ${readAuditMetadata}(deleted) : null;
-  const previousRecord = deletion ? { eventId: deletion.id, occurredAt: deletion.occurredAt } : null;
+  // Where this record's own events begin: the newest of the key's deletion (exclusive), its
+  // creation and a move into it (both inclusive). A key changed away leaves no deletion behind, so
+  // a creation or a move-in is what tells a new record apart from the one that had the key.
+  const movedInParams = ${dialect === "postgresql" ? "[keyJson, column, identity.key[column]]" : "[keyJson, keyColumnPath(column), keyColumnPath(column), identity.key[column]]"};
+  const candidates = [
+    { boundary: "deletion" as const, event: await newest([...base, SQL.operation], [...baseParams, "DELETE"]) },
+    { boundary: "creation" as const, event: await newest([...base, SQL.operation], [...baseParams, "INSERT"]) },
+    { boundary: "key-change" as const, event: await newest([SQL.event, SQL.table, SQL.recordKeyMovedIn], [identity.table, ...movedInParams]) },
+  ];
+  // occurredAt is ISO 8601 UTC in one format, so text order is time order; the id breaks ties.
+  const start = candidates
+    .filter((candidate) => candidate.event !== null)
+    .map((candidate) => ({ boundary: candidate.boundary, eventId: candidate.event!.id, occurredAt: candidate.event!.occurredAt }))
+    .reduce<RecordHistoryStart | null>(
+      (latest, candidate) =>
+        !latest || candidate.occurredAt > latest.occurredAt || (candidate.occurredAt === latest.occurredAt && candidate.eventId > latest.eventId) ? candidate : latest,
+      null,
+    );
 
   const where = [...base];
   const params = [...baseParams];
-  if (previousRecord) {
-    where.push(SQL.newer);
-    params.push(previousRecord.eventId, previousRecord.eventId, previousRecord.eventId);
+  let previousRecord: RecordHistoryStart | null = null;
+  if (start) {
+    where.push(start.boundary === "deletion" ? SQL.newer : SQL.fromEvent);
+    params.push(start.eventId, start.eventId, start.eventId);
+    // A deletion always ends an earlier record; a creation or a move-in does only when older
+    // events with the key exist.
+    const older = start.boundary === "deletion" ? null : await newest([...base, SQL.after], [...baseParams, start.eventId, start.eventId, start.eventId]);
+    if (start.boundary === "deletion" || older) previousRecord = start;
   }
   if (page.cursor) {
     where.push(SQL.after);

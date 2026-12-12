@@ -90,6 +90,9 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a %s panel", (api) => {
     expect(view).toContain("auditLogsPath({ table: identity.table, record: Object.values(identity.key)[0] })");
     expect(view).toContain("auditLogsPath({ table, record: event.keyChangedFrom })");
     expect(view).toContain("auditLogsPath({ event: previousRecord.eventId })");
+    // A record created on, or moved into, a key an earlier record had: the earlier events are named.
+    expect(view).toContain('previousRecord.boundary === "deletion"');
+    expect(view).toContain('previousRecord.boundary === "creation" ? "was created" : "took this key"');
     const page = read("app/acaraje/audit/page.tsx");
     expect(page).toContain("initialEvent={Number.isSafeInteger(event) && event > 0 ? event : null}");
     expect(page).toContain("initialTable={one(search.table)}");
