@@ -22,6 +22,7 @@ import writeKyselyDuplication from '../../templates/lib/crud/kysely-duplication'
 import writeReversals from '../../templates/lib/crud/reversals'
 import writePrismaReversals from '../../templates/lib/crud/prisma-reversals'
 import writeKyselyReversals from '../../templates/lib/crud/kysely-reversals'
+import writeUndo, { writeUndoRedeem, writeUndoRoute } from '../../templates/lib/crud/undo'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
 import writeExportRequest from '../../templates/lib/export/request'
@@ -125,6 +126,13 @@ export function generateCRUD(
   fs.writeFileSync(path.join(libCrudDir, "duplicate-records.ts"), writeDuplicateRecords().toString())
   // Record Restoration: the inverse of one record's change, run by the client's adapter below.
   fs.writeFileSync(path.join(libCrudDir, "reversals.ts"), writeReversals().toString())
+  // Short-lived Undo of single-record writes: kept in server memory, redeemed with the project's
+  // client. Redemption is a plain route (REST) or crud.redeemUndo (tRPC).
+  fs.writeFileSync(path.join(libCrudDir, "undo.ts"), writeUndo().toString())
+  fs.writeFileSync(
+    path.join(libCrudDir, "undo-redeem.ts"),
+    writeUndoRedeem(orm, (schema.datasource?.provider ?? "postgresql") as "postgresql" | "mysql" | "sqlite").toString(),
+  )
   // Data export: which columns each model exports, derived from lib/parsed-schema.ts like the
   // filter schema, so `acaraje update schema` keeps them in step with the schema.
   const libExportDir = path.join(libDir, "export")
@@ -193,6 +201,12 @@ export function generateCRUD(
 
   generateImport(schema, orm, baseDir)
   generateAudit(schema, orm, api, baseDir)
+
+  if (api === "rest") {
+    const undoRouteDir = path.join(baseDir, "app", "api", "undo")
+    fs.mkdirSync(undoRouteDir, { recursive: true })
+    fs.writeFileSync(path.join(undoRouteDir, "route.ts"), writeUndoRoute().toString())
+  }
 
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)
@@ -345,7 +359,7 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
 
     ${P_id.writeUpdateFoo(prisma, idKind, currModel.name)}
 
-    ${P_id.writeDeleteFoo(prisma, idKind)}
+    ${P_id.writeDeleteFoo(prisma, idKind, currModel.name)}
 
     ${P_id.writeDuplicateFoo(currModel.name, modelVar)}
   `

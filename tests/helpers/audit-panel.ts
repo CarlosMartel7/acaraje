@@ -17,9 +17,15 @@ export interface Answer {
   body: any;
 }
 
+/** A write's answer when it was made offering Undo, with the ticket it carried (null when none). */
+export interface UndoableAnswer extends Answer {
+  undo: { id: string; windowMs: number; holdMs: number } | null;
+}
+
 const TRPC_STATUS: Record<string, number> = {
   BAD_REQUEST: 400,
   UNAUTHORIZED: 401,
+  UNPROCESSABLE_CONTENT: 422,
   FORBIDDEN: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
@@ -100,14 +106,27 @@ export function auditPanel({ dir, api, model, client, readRow }: AuditPanelOptio
   const { recordVersion } = loadGeneratedModule(dir, "lib/crud/duplication.ts", stubs);
   const route = (file: string) => loadGeneratedModule(dir, file, stubs);
   const params = (id: unknown) => ({ params: Promise.resolve({ id: String(id) }) });
-  const json = (body: unknown) => ({ json: async () => body });
+  const json = (body: unknown, headers: Record<string, string> = {}) => ({ json: async () => body, headers: new Headers(headers) });
 
   const viaTrpc = async (call: () => Promise<unknown>): Promise<Answer> => {
     try {
       return { status: 200, body: await call() };
     } catch (err: any) {
-      return { status: TRPC_STATUS[err.code] ?? (err.issues ? 400 : 500), body: { error: err.message } };
+      const reason = err.cause?.reason;
+      return { status: TRPC_STATUS[err.code] ?? (err.issues ? 400 : 500), body: { error: err.message, ...(reason ? { reason } : {}) } };
     }
+  };
+  // REST asks for Undo with a request header and answers with the ticket in a response header;
+  // tRPC's *WithUndo procedures answer { result, undo }.
+  const ASK_UNDO = { "X-Acaraje-Undo": "1" };
+  const undoViaRest = async (pending: Promise<any>): Promise<UndoableAnswer> => {
+    const answer = await pending;
+    const ticket = answer.headers?.["X-Acaraje-Undo"];
+    return { status: answer.status, body: answer.body, undo: ticket ? JSON.parse(ticket) : null };
+  };
+  const undoViaTrpc = async (call: () => Promise<any>): Promise<UndoableAnswer> => {
+    const answer = await viaTrpc(call);
+    return answer.status === 200 ? { status: 200, body: answer.body.result, undo: answer.body.undo } : { ...answer, undo: null };
   };
   const index = () => route(`app/api/crud/${model}/route.ts`);
   const byId = () => route(`app/api/crud/${model}/[id]/route.ts`);
@@ -124,7 +143,17 @@ export function auditPanel({ dir, api, model, client, readRow }: AuditPanelOptio
       const body = { copies, sourceVersion: recordVersion(await readRow(id)), ...(values ? { values } : {}) };
       return crud ? viaTrpc(() => crud.duplicate.call({ model, id: String(id), ...body })) : byId().POST(json(body), params(id));
     },
-    remove: (id: number): Promise<Answer> => (crud ? viaTrpc(() => crud.delete.call({ model, id: String(id) })) : byId().DELETE({}, params(id))),
+    remove: (id: number): Promise<Answer> => (crud ? viaTrpc(() => crud.delete.call({ model, id: String(id) })) : byId().DELETE({ headers: new Headers() }, params(id))),
+    /** create, update and delete as the panel offers Undo: the answer and the Undo ticket it carries (or null). */
+    createWithUndo: (data: Record<string, unknown>): Promise<UndoableAnswer> =>
+      crud ? undoViaTrpc(() => crud.createWithUndo.call({ model, data })) : undoViaRest(index().POST(json(data, ASK_UNDO))),
+    updateWithUndo: (id: number, data: Record<string, unknown>): Promise<UndoableAnswer> =>
+      crud ? undoViaTrpc(() => crud.updateWithUndo.call({ model, id: String(id), data })) : undoViaRest(byId().PUT(json(data, ASK_UNDO), params(id))),
+    removeWithUndo: (id: number): Promise<UndoableAnswer> =>
+      crud ? undoViaTrpc(() => crud.deleteWithUndo.call({ model, id: String(id) })) : undoViaRest(byId().DELETE(json(null, ASK_UNDO), params(id))),
+    /** Redeems an Undo; a refusal's body is { error, reason }. */
+    redeemUndo: (id: string): Promise<Answer> =>
+      crud ? viaTrpc(() => crud.redeemUndo.call({ id })) : route("app/api/undo/route.ts").POST(json({ id })),
     removeMany: (ids: number[]): Promise<Answer> =>
       crud ? viaTrpc(() => crud.deleteMany.call({ model, ids: ids.map(String) })) : index().DELETE(json({ ids })),
     importBatch: (requestId: string, work: (trx: any) => Promise<unknown>, context?: unknown) =>

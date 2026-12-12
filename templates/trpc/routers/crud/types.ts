@@ -1,6 +1,7 @@
 import { code, imp } from "ts-poet";
 
 const DuplicateOutcome = imp("t:DuplicateOutcome@@/lib/crud/duplicate-records");
+const UndoTicket = imp("t:UndoTicket@@/lib/crud/undo");
 
 // Written to server/trpc/routers/crud/types.ts. Every generated server/trpc/routers/crud/models/
 // <Model>.ts implements this — the prisma and kysely flavors only differ in how they do it.
@@ -14,12 +15,19 @@ export interface CrudListInput {
   sortOrder?: Crud.SortOrder;
 }
 
+/**
+ * Receives a single-record write's Undo ticket (null when it can't be undone). Passing one is how
+ * a caller offers Undo; without it nothing is kept. A protected handler file written before Undo
+ * existed ignores it, and its writes are simply never undoable.
+ */
+export type UndoReceiver = (ticket: ${UndoTicket} | null) => void;
+
 export interface CrudHandlers {
   list(input: CrudListInput): Promise<Crud.PageData>;
   get(id: string): Promise<Crud.RecordRow>;
-  create(data: Record<string, unknown>): Promise<Crud.RecordRow>;
-  update(id: string, data: Record<string, unknown>): Promise<Crud.RecordRow>;
-  delete(id: string): Promise<{ success: true }>;
+  create(data: Record<string, unknown>, onUndo?: UndoReceiver): Promise<Crud.RecordRow>;
+  update(id: string, data: Record<string, unknown>, onUndo?: UndoReceiver): Promise<Crud.RecordRow>;
+  delete(id: string, onUndo?: UndoReceiver): Promise<{ success: true }>;
   deleteMany(ids: string[]): Promise<{ success: true; deleted: number }>;
   deleteAll(): Promise<{ success: true; deleted: number }>;
   options(page: number, search: string): Promise<Crud.OptionsPage>;

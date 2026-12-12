@@ -162,7 +162,7 @@ function openPanel(dir: string, orm: Orm, api: ApiLayer, options: { failOnProduc
     },
     remove: (model: string, id: unknown): Promise<Result> => {
       if (router) return viaTrpc(() => router.delete.call({ model, id: String(id) }), 200);
-      return loadGeneratedModule(dir, `app/api/crud/${model}/[id]/route.ts`, stubs).DELETE({}, params(id));
+      return loadGeneratedModule(dir, `app/api/crud/${model}/[id]/route.ts`, stubs).DELETE({ headers: new Headers() }, params(id));
     },
   };
 }

@@ -73,7 +73,7 @@ function routes(_model: string) {
 }
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
-const jsonRequest = (body: unknown) => ({ json: async () => body });
+const jsonRequest = (body: unknown) => ({ json: async () => body, headers: new Headers() });
 
 test("an Int id from the URL reaches Prisma as a number, and a non-numeric one is a 400", async () => {
   const { load, calls } = routes("Product");
@@ -81,7 +81,7 @@ test("an Int id from the URL reaches Prisma as a number, and a non-numeric one i
 
   await route.GET({}, params("5"));
   await route.PUT(jsonRequest({ name: "Lamp" }), params("5"));
-  await route.DELETE({}, params("5"));
+  await route.DELETE({ headers: new Headers() }, params("5"));
   expect(calls.map((call) => call.args.where)).toEqual([{ id: 5 }, { id: 5 }, { id: 5 }]);
 
   for (const bad of ["abc", "1.5", ""]) {

@@ -6,11 +6,13 @@ const NextResponse = imp("NextResponse@next/server");
 const sanitizeInput = imp("sanitizeInput@@/lib/crud/resolve-filters");
 const duplicateKyselyRecord = imp("duplicateKyselyRecord@@/lib/crud/kysely-duplication");
 const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
-const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 const updateRecord = imp("updateRecord@@/lib/crud/kysely-writes");
 const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
 const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
+const undoableKyselyWrite = imp("undoableKyselyWrite@@/lib/crud/kysely-reversals");
+const wantsUndo = imp("wantsUndo@@/lib/crud/undo");
+const undoHeaders = imp("undoHeaders@@/lib/crud/undo");
 
 export const writeReadFoo = (db: string, table: string) => {
 
@@ -56,10 +58,16 @@ export async function PUT(
       })),
     };
     // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
-    const record = await ${withAuditContext}(${db}, await ${panelAuditContext}("Update"), (trx) =>
-      ${updateRecord}(trx, "${table}", id, sanitized),
-    );
-    return ${NextResponse}.json(record);
+    // Undo, when the panel offers it, is kept on the server; the response carries only its ticket.
+    const { result: record, undo } = await ${undoableKyselyWrite}(${db}, {
+      model: "${table}",
+      operation: "UPDATE",
+      id,
+      audit: await ${panelAuditContext}("Update"),
+      undoable: ${wantsUndo}(req),
+      write: (trx) => ${updateRecord}(trx, "${table}", id, sanitized),
+    });
+    return ${NextResponse}.json(record, { headers: ${undoHeaders}(undo) });
   } catch (err: any) {
     // A mapped field's value was refused: nothing was written, and each problem names its field.
     if (err instanceof ${FieldValidationError}) return ${NextResponse}.json({ error: err.message, fieldIssues: err.fieldIssues }, { status: err.status });
@@ -83,8 +91,15 @@ export async function DELETE(
   const { id } = await params;
 
   try {
-    await ${withAuditContext}(${db}, await ${panelAuditContext}("Delete"), (trx) => trx.deleteFrom("${table}").where("id", "=", id).execute());
-    return ${NextResponse}.json({ success: true });
+    const { undo } = await ${undoableKyselyWrite}(${db}, {
+      model: "${table}",
+      operation: "DELETE",
+      id,
+      audit: await ${panelAuditContext}("Delete"),
+      undoable: ${wantsUndo}(req),
+      write: (trx) => trx.deleteFrom("${table}").where("id", "=", id).execute(),
+    });
+    return ${NextResponse}.json({ success: true }, { headers: ${undoHeaders}(undo) });
   } catch (err: any) {
     // Nothing was changed; the message tells the user to retry in smaller batches.
     if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });

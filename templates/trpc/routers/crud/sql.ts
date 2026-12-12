@@ -19,6 +19,7 @@ const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
 const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
+const undoableKyselyWrite = imp("undoableKyselyWrite@@/lib/crud/kysely-reversals");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -105,19 +106,25 @@ export const handlers: ${CrudHandlers} = {
   },
 
   // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
-  async create(data) {
+  async create(data, onUndo) {
     try {
       const values = { ...${sanitizeInput}(data), ...(await ${prepareMappedFields}(${tableName}, data, { action: "create" })) };
-      return await ${withAuditContext}(${db}, await ${panelAuditContext}("Create"), (trx) =>
-        ${insertRecord}(trx, ${tableName}, values),
-      );
+      const { result, undo } = await ${undoableKyselyWrite}(${db}, {
+        model: ${tableName},
+        operation: "INSERT",
+        audit: await ${panelAuditContext}("Create"),
+        undoable: onUndo !== undefined,
+        write: (trx) => ${insertRecord}(trx, ${tableName}, values),
+      });
+      onUndo?.(undo);
+      return result;
     } catch (err) {
       rethrowFieldError(err);
       ${internalError}(err, "Failed to create record");
     }
   },
 
-  async update(id, data) {
+  async update(id, data, onUndo) {
     try {
       const values = {
         ...${sanitizeInput}(data),
@@ -126,20 +133,33 @@ export const handlers: ${CrudHandlers} = {
           readCurrent: () => ${db}.selectFrom(${tableName} as any).selectAll().where("id" as any, "=", id).executeTakeFirst(),
         })),
       };
-      return await ${withAuditContext}(${db}, await ${panelAuditContext}("Update"), (trx) =>
-        ${updateRecord}(trx, ${tableName}, id, values),
-      );
+      const { result, undo } = await ${undoableKyselyWrite}(${db}, {
+        model: ${tableName},
+        operation: "UPDATE",
+        id,
+        audit: await ${panelAuditContext}("Update"),
+        undoable: onUndo !== undefined,
+        write: (trx) => ${updateRecord}(trx, ${tableName}, id, values),
+      });
+      onUndo?.(undo);
+      return result;
     } catch (err) {
       rethrowFieldError(err);
       ${internalError}(err, "Failed to update record");
     }
   },
 
-  async delete(id) {
+  async delete(id, onUndo) {
     try {
-      await ${withAuditContext}(${db}, await ${panelAuditContext}("Delete"), (trx) =>
-        trx.deleteFrom(${tableName} as any).where("id" as any, "=", id).execute(),
-      );
+      const { undo } = await ${undoableKyselyWrite}(${db}, {
+        model: ${tableName},
+        operation: "DELETE",
+        id,
+        audit: await ${panelAuditContext}("Delete"),
+        undoable: onUndo !== undefined,
+        write: (trx) => trx.deleteFrom(${tableName} as any).where("id" as any, "=", id).execute(),
+      });
+      onUndo?.(undo);
       return { success: true };
     } catch (err) {
       ${internalError}(err, "Failed to delete record");

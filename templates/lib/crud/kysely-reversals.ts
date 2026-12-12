@@ -12,6 +12,12 @@ const describeKyselyError = imp("describeKyselyError@@/lib/crud/kysely-duplicati
 const bindable = imp("bindable@@/lib/crud/kysely-duplication");
 const DuplicationDialect = imp("t:DuplicationDialect@@/lib/crud/kysely-duplication");
 const parsedSchema = imp("parsedSchema@@/lib/parsed-schema");
+const withAuditEvents = imp("withAuditEvents@@/lib/audit/context");
+const undoableWrite = imp("undoableWrite@@/lib/crud/undo");
+const redeemUndo = imp("redeemUndo@@/lib/crud/undo");
+const UndoableWrite = imp("t:UndoableWrite@@/lib/crud/undo");
+const UndoState = imp("t:UndoState@@/lib/crud/undo");
+const UndoTicket = imp("t:UndoTicket@@/lib/crud/undo");
 
 // Written to lib/crud/kysely-reversals.ts for orm "pure-sql": Record Restoration's inverse writes
 // (lib/crud/reversals.ts) over Kysely, in one audited transaction.
@@ -26,12 +32,44 @@ export function referringKyselyKeys(table: string): { table: string; pairs: { fr
     .map((relation) => ({ table: relation.from, pairs: relation.columnPairs! }));
 }
 
+/** Reads a record of \`table\` and what refers to it, through \`trx\`. */
+export function kyselyUndoState(trx: ${Kysely}<any>, table: string): ${UndoState} {
+  return {
+    read: async (keyColumn, id) =>
+      ((await trx.selectFrom(table).selectAll().where(keyColumn, "=", id).executeTakeFirst()) as Record<string, unknown> | undefined) ?? null,
+    referringRelations: async (_keyColumn, _id, record) => {
+      const referring: string[] = [];
+      for (const key of referringKyselyKeys(table)) {
+        if (key.pairs.some((pair) => record[pair.to] === null || record[pair.to] === undefined)) continue;
+        let query = trx.selectFrom(key.table).select(key.pairs[0].from);
+        for (const pair of key.pairs) query = query.where(pair.from, "=", record[pair.to]);
+        if ((await query.limit(1).executeTakeFirst()) !== undefined) referring.push(key.table + " (" + key.pairs.map((pair) => pair.from).join(", ") + ")");
+      }
+      return referring;
+    },
+  };
+}
+
+/** One record's audited write that can leave an Undo behind (see undoableWrite in lib/crud/undo.ts). */
+export function undoableKyselyWrite<T>(db: ${Kysely}<any>, request: ${UndoableWrite}<${Kysely}<any>, T>): Promise<{ result: T; undo: ${UndoTicket} | null }> {
+  return ${undoableWrite}(
+    request,
+    (work) => ${withAuditEvents}(db, request.audit, work),
+    (trx) => kyselyUndoState(trx, request.model),
+  );
+}
+
+/** Redeems an Undo for \`actor\` (see redeemUndo in lib/crud/undo.ts). */
+export function redeemKyselyUndo(db: ${Kysely}<any>, id: string, actor: string | null, dialect: ${DuplicationDialect}): Promise<${ReversalOutcome}> {
+  return ${redeemUndo}(id, actor, (request) => reverseKyselyChange(db, request, dialect));
+}
+
 /** Reverses one change of one record (see reverseChange), in a pure-SQL panel. */
 export function reverseKyselyChange(db: ${Kysely}<any>, request: ${ReversalRequest}, dialect: ${DuplicationDialect}): Promise<${ReversalOutcome}> {
   const table = request.model;
   const storeFor = (trx: ${Kysely}<any>): ${ReversalStore} => {
-    const read = async (keyColumn: string, id: unknown) =>
-      ((await trx.selectFrom(table).selectAll().where(keyColumn, "=", id).executeTakeFirst()) as Record<string, unknown> | undefined) ?? null;
+    const state = kyselyUndoState(trx, table);
+    const read = state.read;
     // MySQL has no RETURNING: the record is read back by its key, inside the same transaction.
     const readBack = async (keyColumn: string, id: unknown) => {
       const row = await read(keyColumn, id);
@@ -57,16 +95,7 @@ export function reverseKyselyChange(db: ${Kysely}<any>, request: ${ReversalReque
       },
       referenceExists: async (target, column, value) =>
         (await trx.selectFrom(target).select(column).where(column, "=", value).executeTakeFirst()) !== undefined,
-      referringRelations: async (_keyColumn, _id, record) => {
-        const referring: string[] = [];
-        for (const key of referringKyselyKeys(table)) {
-          if (key.pairs.some((pair) => record[pair.to] === null || record[pair.to] === undefined)) continue;
-          let query = trx.selectFrom(key.table).select(key.pairs[0].from);
-          for (const pair of key.pairs) query = query.where(pair.from, "=", record[pair.to]);
-          if ((await query.limit(1).executeTakeFirst()) !== undefined) referring.push(key.table + " (" + key.pairs.map((pair) => pair.from).join(", ") + ")");
-        }
-        return referring;
-      },
+      referringRelations: state.referringRelations,
     };
   };
 
