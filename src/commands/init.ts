@@ -32,7 +32,8 @@ import { ApiLayer, writeAcarajeConfig } from "../shared/api-layer";
 import { BlobAccess, StorageProvider, StorageSettings } from "../shared/storage";
 import { importLedgerCollision } from "../shared/import-ledger";
 import { ResolvedBetterAuth, validateBetterAuth } from "../auth/validate";
-import { withoutAuthModels } from "../auth/panel-schema";
+import { authModelNames, withoutAuthModels } from "../auth/panel-schema";
+import { validateFieldMappings } from "../fields/validate";
 import { AuthScriptResult, FoundationOptions, runAuthScript, writeBetterAuthFoundation } from "../auth/foundation";
 import { adminLabel, askFirstAdmin } from "../auth/first-admin";
 import {
@@ -49,6 +50,7 @@ import {
   DESIGN_FILE,
   DesignConfig,
   DesignConfigInput,
+  FieldMapping,
   isBetterAuth,
   readDesignConfig,
   validateDesignConfig,
@@ -216,6 +218,22 @@ function checkBetterAuthOrExit(
   process.exit(1);
 }
 
+// Every mapped form field must fit the schema before anything is generated: the generated forms and
+// write validation rely on it. All problems are listed at once.
+function checkFieldMappingsOrExit(design: DesignConfig, schema: PrismaSchema.ParsedSchema): void {
+  const database = design.DATABASE.config;
+  const result = validateFieldMappings(design.FIELDS.config.mappings, schema, {
+    orm: database.orm,
+    provider: database.orm === "pure-sql" ? database.provider : schema.datasource?.provider,
+    excludedModels: isBetterAuth(design) ? authModelNames(design.AUTH.config) : [],
+  });
+  if (result.ok) return;
+  p.cancel(
+    `The field mappings in ${DESIGN_FILE} don't fit your schema:\n` + result.issues.map((issue) => `  - ${issue}`).join("\n"),
+  );
+  process.exit(1);
+}
+
 // Installs the Better Auth foundation and checks the live database through it. Nothing is created
 // or migrated: missing tables or columns stop init with the list of what to change.
 function prepareBetterAuthOrExit(options: FoundationOptions, schemaFile: string): void {
@@ -333,11 +351,13 @@ const C = async (opts: InitOptions = {}) => {
   const schema = orm === "prisma"
     ? prismaParser(resolvedSchemaPath)
     : sqlParser(resolvedSchemaPath, SQL_DB_TYPES[prov!]);
+  checkFieldMappingsOrExit(design, schema);
+  const fieldMappings = design.FIELDS.config.mappings;
   const ledgerCollision = importLedgerCollision(schema.models, orm);
   if (ledgerCollision) p.log.warn(`Data Import will be off in the panel. ${ledgerCollision}.`);
 
   if (!isBetterAuth(design)) {
-    generatePanel({ name, schema, orm, api, storage: storageSettings });
+    generatePanel({ name, schema, orm, api, storage: storageSettings, fieldMappings });
     generateConfigFiles(name, resolveDbProvider(orm, prov, schema), storage, docker, username, password, api);
     recordDesign(design, api);
 
@@ -366,7 +386,7 @@ const C = async (opts: InitOptions = {}) => {
   if (!panel.ok) throw new Error(panel.issues.join("\n"));
 
   try {
-    generatePanel({ name, schema: panel.schema, orm, api, storage: storageSettings, betterAuth: { resolved, orm } });
+    generatePanel({ name, schema: panel.schema, orm, api, storage: storageSettings, fieldMappings, betterAuth: { resolved, orm } });
     generateConfigFiles(name, resolved.provider, storage, docker, "", "", api, process.cwd(), resolved);
     recordDesign(design, api);
     installNodeModules();
@@ -387,14 +407,15 @@ type PanelOptions = {
   orm: "prisma" | "pure-sql";
   api: ApiLayer;
   storage: StorageSettings;
+  fieldMappings: FieldMapping[];
   betterAuth?: BetterAuthGeneration;
 };
 
 // Everything the panel is made of, apart from its config files.
-function generatePanel({ name, schema, orm, api, storage, betterAuth }: PanelOptions): void {
+function generatePanel({ name, schema, orm, api, storage, fieldMappings, betterAuth }: PanelOptions): void {
   createFolderStructure(name, schema, api)
 
-  generateCRUD(schema, orm, api)
+  generateCRUD(schema, orm, api, process.cwd(), fieldMappings)
   generateStorage(storage, api)
   generateSeeder(schema, api)
   generateRestOfApi(api)

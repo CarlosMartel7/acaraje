@@ -82,6 +82,21 @@ export class GcsStorage implements Storage.ObjectStorage {
     }
   }
 
+  async fileInfo(key: string): Promise<Storage.StoredFileInfo | null> {
+    try {
+      const [metadata] = await getGcsClient().bucket(this.bucket).file(key).getMetadata();
+      return {
+        version: String(metadata.generation),
+        size: Number(metadata.size ?? 0),
+        lastModified: new Date(metadata.updated ?? Date.now()),
+        contentType: metadata.contentType ?? "application/octet-stream",
+      };
+    } catch (err) {
+      if ((err as { code?: number }).code === 404) return null;
+      throw err;
+    }
+  }
+
   async openFile(key: string): Promise<Storage.OpenedFile | null> {
     let metadata;
     try {

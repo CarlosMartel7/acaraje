@@ -7,6 +7,7 @@ const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
 const useCrudCreate = imp("useCrudCreate@@/query/hooks/use-crud")
 const notify = imp("notify@@/lib/notify")
+const fieldIssuesOf = imp("fieldIssuesOf@@/lib/crud/field-values")
 
 export const writeCrudNewApiCalls = () => code`
 export default function AcarajeCalls_crud_new() {
@@ -44,6 +45,8 @@ export default function AcarajeCalls_crud_new() {
     modelDef,
     loading: createMutation.isPending,
     error: createMutation.error ? (createMutation.error as Error).message : null,
+    // A save refused for mapped fields (file references, colors): shown at each field.
+    fieldIssues: ${fieldIssuesOf}(createMutation.error),
     handleSubmit,
   };
 }

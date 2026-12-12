@@ -16,7 +16,7 @@ const AcarajeCalls_crud_edit = imp("AcarajeCalls_crud_edit=./[[api-calls]]")
 
 export const writeCrudEditContent = () => code`
 export function CrudEditContent() {
-  const { model, id, router, schemaData, record, modelDef, saving, error, handleSubmit } =
+  const { model, id, router, schemaData, record, modelDef, saving, error, fieldIssues, handleSubmit } =
     ${AcarajeCalls_crud_edit}();
 
   return (
@@ -59,10 +59,11 @@ export function CrudEditContent() {
           <${TabsContent} value="details" forceMount className="data-[state=inactive]:hidden">
             <${Card} className="p-6">
               <${DynamicForm}
-                modelName={model}
+                modelName={modelDef.name}
                 fields={modelDef.fields}
                 enums={schemaData?.enums ?? []}
                 initialData={record}
+                fieldIssues={fieldIssues}
                 onSubmit={handleSubmit}
                 onCancel={() => router.push(${acarajePath}(\`/crud/\${model}\`))}
                 isLoading={saving}

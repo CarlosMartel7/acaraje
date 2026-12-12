@@ -108,7 +108,10 @@ describe.each([
 
   test("Drive deletes refresh what remains even when they fail partway", () => {
     const hooks = read("query/hooks/use-drive.ts");
-    expect(hooks.match(/onSettled: /g)).toHaveLength(2);
+    for (const hook of ["useDeleteDriveFolder", "useDeleteDriveSelection"]) {
+      const body = hooks.slice(hooks.indexOf(`export function ${hook}(`)).split("\nexport function ")[0];
+      expect(body).toContain("onSettled: ");
+    }
   });
 
   test("the Loading shrimp sweeps orange over gray, and holds still under reduced motion", () => {

@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 
 import writeGlobalTypes from "../../templates/config/global.d";
+import { writeFieldMappings } from "../../templates/lib/crud/field-mappings";
 
 const ROOT = path.join(__dirname, "..", "..");
 const TSC = path.join(ROOT, "node_modules", ".bin", "tsc");
@@ -96,6 +97,10 @@ export declare function internalError(err: unknown, fallback: string): never;
   // lib/audit/actor.ts reads the session; a check of the CRUD code alone has no lib/auth/session.ts.
   const sessionPath = fs.existsSync(path.join(dir, "lib", "auth", "session.ts")) ? {} : { "@/lib/auth/session": ["./auth-session.d.ts"] };
   fs.writeFileSync(path.join(stubs, "auth-session.d.ts"), `export declare function getSession(): Promise<{ username: string } | null>;\n`);
+  // lib/crud/field-writes.ts checks file references through lib/storage, which a check of the CRUD
+  // code alone doesn't generate.
+  const storagePath = fs.existsSync(path.join(dir, "lib", "storage", "index.ts")) ? {} : { "@/lib/storage": ["./lib-storage.d.ts"] };
+  fs.writeFileSync(path.join(stubs, "lib-storage.d.ts"), `export declare function getObjectStorage(): Storage.ObjectStorage;\n`);
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -119,6 +124,7 @@ export declare function internalError(err: unknown, fallback: string): never;
           "@/server/trpc/init": ["./trpc-init.d.ts"],
           "@/lib/auth": ["./lib-auth.d.ts"],
           ...sessionPath,
+          ...storagePath,
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
           "next/headers": ["./next-headers.d.ts"],
@@ -245,6 +251,10 @@ export declare class NextResponse extends Response {
     path.join(stubs, "lib-auth.d.ts"),
     `export declare function requireAuthResponse(): Promise<{ session: unknown; error?: undefined } | { session?: undefined; error: Response }>;\n`,
   );
+  // Data Import validation checks mapped file references through lib/crud/field-writes.ts, which
+  // reads lib/storage; a Better Auth panel generated without storage code has none.
+  const storagePath = fs.existsSync(path.join(dir, "lib", "storage", "index.ts")) ? {} : { "@/lib/storage": ["./lib-storage.d.ts"] };
+  fs.writeFileSync(path.join(stubs, "lib-storage.d.ts"), `export declare function getObjectStorage(): Storage.ObjectStorage;\n`);
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -263,6 +273,7 @@ export declare class NextResponse extends Response {
           "@/lib/db": ["./db.d.ts"],
           "@/lib/prisma": ["./prisma.d.ts"],
           "@prisma/client": ["./prisma-client.d.ts"],
+          ...storagePath,
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
           "next/headers": ["./next-headers.d.ts"],
@@ -353,6 +364,9 @@ export declare function internalError(err: unknown, fallback: string): never;
     path.join(stubs, "lib-auth.d.ts"),
     `export declare function requireAuthResponse(): Promise<{ session: unknown; error?: undefined } | { session?: undefined; error: Response }>;\n`,
   );
+  // An upload made from a record form's picker reads that field's limits from lib/crud, which the
+  // CRUD step generates; the real module (no field mapped) stands in for it.
+  fs.writeFileSync(path.join(stubs, "lib-crud-field-mappings.ts"), writeFieldMappings([]).toString());
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -370,6 +384,7 @@ export declare function internalError(err: unknown, fallback: string): never;
         paths: {
           "@/server/trpc/init": ["./trpc-init.d.ts"],
           "@/lib/auth": ["./lib-auth.d.ts"],
+          "@/lib/crud/field-mappings": ["./lib-crud-field-mappings.ts"],
           "@/*": ["../*"],
           "next/server": ["./next-server.d.ts"],
           "next/headers": ["./next-headers.d.ts"],

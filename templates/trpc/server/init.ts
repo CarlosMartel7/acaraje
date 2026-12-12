@@ -18,7 +18,15 @@ export async function createTRPCContext(opts: { req: Request; resHeaders: Header
   return { req: opts.req, resHeaders: opts.resHeaders };
 }
 
-const t = ${initTRPC}.context<Awaited<ReturnType<typeof createTRPCContext>>>().create();
+// A record write refused for its mapped fields (lib/crud/field-writes.ts's FieldValidationError)
+// carries one issue per field; they are passed on in the error's data so the form can show each at
+// its field, like the REST routes' fieldIssues.
+const t = ${initTRPC}.context<Awaited<ReturnType<typeof createTRPCContext>>>().create({
+  errorFormatter({ shape, error }) {
+    const fieldIssues = (error.cause as { fieldIssues?: unknown } | undefined)?.fieldIssues;
+    return Array.isArray(fieldIssues) ? { ...shape, data: { ...shape.data, fieldIssues } } : shape;
+  },
+});
 
 export const router = t.router;
 export const publicProcedure = t.procedure;

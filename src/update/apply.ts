@@ -76,7 +76,7 @@ export function stageGeneratedState(config: UpdateConfig, plan: UpdatePlan, stag
   const schema = plan.currentSchema;
   fs.mkdirSync(stagingDir, { recursive: true });
   createFolderStructure(config.panelName, schema, config.api, stagingDir);
-  generateCRUD(schema, config.orm, config.api, stagingDir);
+  generateCRUD(schema, config.orm, config.api, stagingDir, config.design.FIELDS.config.mappings);
   generateSeeder(schema, config.api, stagingDir);
   generateSchemaMetadata(schema, config.orm, stagingDir);
   if (config.api === "trpc") {

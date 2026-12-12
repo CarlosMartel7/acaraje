@@ -51,6 +51,26 @@ export async function serveDriveFile(key: string, options: { download?: boolean 
 }
 
 /**
+ * The headers \`serveDriveFile\` would send for the file at \`key\`, without its content (HEAD), or
+ * a 404 when there is none. Reads only the file's metadata, so a record form can show whether a
+ * referenced file exists, and its type and size, without downloading it.
+ */
+export async function describeDriveFile(key: string): Promise<Response> {
+  const info = await get${id}Storage().fileInfo(assertFileKey(key));
+  if (!info) return new Response(null, { status: 404 });
+  return new Response(null, {
+    headers: {
+      "Content-Type": info.contentType,
+      "Content-Length": String(info.size),
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+      ETag: \`"\${info.version.replace(/"/g, "")}"\`,
+      "Last-Modified": info.lastModified.toUTCString(),
+    },
+  });
+}
+
+/**
  * Where to open the file at \`key\`: its direct URL on a public store, otherwise the panel route,
  * which requires a signed-in session. Resolved from the path on each call, never stored.
  */

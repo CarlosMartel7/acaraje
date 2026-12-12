@@ -9,6 +9,8 @@ const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 const updateRecord = imp("updateRecord@@/lib/crud/kysely-writes");
+const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
+const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
 
 export const writeReadFoo = (db: string, table: string) => {
 
@@ -45,13 +47,22 @@ export async function PUT(
 
   try {
     const body = await req.json();
-    const sanitized = ${sanitizeInput}(body);
+    // Mapped fields (file references, colors) are validated; references the record already holds are kept.
+    const sanitized = {
+      ...${sanitizeInput}(body),
+      ...(await ${prepareMappedFields}("${table}", body, {
+        action: "update",
+        readCurrent: () => ${db}.selectFrom("${table}").selectAll().where("id", "=", id).executeTakeFirst(),
+      })),
+    };
     // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
     const record = await ${withAuditContext}(${db}, await ${panelAuditContext}("Update"), (trx) =>
       ${updateRecord}(trx, "${table}", id, sanitized),
     );
     return ${NextResponse}.json(record);
   } catch (err: any) {
+    // A mapped field's value was refused: nothing was written, and each problem names its field.
+    if (err instanceof ${FieldValidationError}) return ${NextResponse}.json({ error: err.message, fieldIssues: err.fieldIssues }, { status: err.status });
     // Nothing was changed; the message tells the user to retry in smaller batches.
     if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });
     return ${NextResponse}.json({ error: err.message }, { status: 500 });

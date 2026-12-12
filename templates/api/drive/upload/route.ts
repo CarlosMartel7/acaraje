@@ -4,6 +4,7 @@ const NextRequest = imp("NextRequest@next/server")
 const NextResponse = imp("NextResponse@next/server")
 const uploadDriveFile = imp("uploadDriveFile@@/lib/storage")
 const readUploadForm = imp("readUploadForm@@/lib/storage")
+const fieldUploadRestrictions = imp("fieldUploadRestrictions@@/lib/storage")
 const storageErrorStatus = imp("storageErrorStatus@@/lib/storage")
 const storageErrorMessage = imp("storageErrorMessage@@/lib/storage")
 
@@ -29,6 +30,8 @@ export async function POST(request: ${NextRequest}) {
       folderId,
       displayName: String(formData.get("displayName") ?? ""),
       replaceVersion: typeof replaceVersion === "string" && replaceVersion ? replaceVersion : undefined,
+      // Set by the record forms' picker: the mapped field's type and size limits apply.
+      restrictions: await ${fieldUploadRestrictions}(formData.get("field")),
     });
     if (result.status === "conflict") {
       return ${NextResponse}.json({ ...result, error: result.message }, { status: 409 });

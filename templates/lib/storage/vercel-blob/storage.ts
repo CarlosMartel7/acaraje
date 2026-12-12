@@ -145,6 +145,16 @@ export class VercelBlobStorage implements Storage.ObjectStorage {
     }
   }
 
+  async fileInfo(key: string): Promise<Storage.StoredFileInfo | null> {
+    try {
+      const meta = await blobRequest((abortSignal) => ${head}(key, { abortSignal }));
+      return { version: meta.etag, size: meta.size, lastModified: meta.uploadedAt, contentType: meta.contentType || "application/octet-stream" };
+    } catch (err) {
+      if (err instanceof ${BlobNotFoundError}) return null;
+      throw err;
+    }
+  }
+
   async openFile(key: string): Promise<Storage.OpenedFile | null> {
     let meta;
     try {

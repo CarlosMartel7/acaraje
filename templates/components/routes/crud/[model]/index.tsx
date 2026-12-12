@@ -57,6 +57,9 @@ const CRUD_DELETE_ALL_SENTINEL = imp("CRUD_DELETE_ALL_SENTINEL@./delete-modal")
 const FilterBar = imp("FilterBar@./filter-bar")
 const ExportDialog = imp("ExportDialog=./export-dialog")
 const AcarajeCalls_crud = imp("AcarajeCalls_crud=./[[api-calls]]")
+const FieldMapping = imp("t:FieldMapping@@/lib/crud/field-mappings")
+const readFileReferences = imp("readFileReferences@@/lib/crud/field-values")
+const referenceName = imp("referenceName@@/lib/crud/field-values")
 
 export const writeCrudListContent = () => code`
 /** Same locale options as drive view (\`folder-contents-table\`). */
@@ -76,6 +79,28 @@ function tryFormatAsDate(val: unknown): string | null {
     if (!isNaN(parsed.getTime())) return formatDateLike(parsed);
   }
   return null;
+}
+
+/** A mapped field's cell: file names (the first and how many more) or a color swatch. Nothing is
+ *  read from storage for the list; the record form previews the files. */
+function MappedCell({ mapping, value }: { mapping: ${FieldMapping}; value: unknown }) {
+  if (mapping.kind === "color") {
+    if (typeof value !== "string" || !value) return <span className="text-muted-foreground">—</span>;
+    return (
+      <span className="flex items-center gap-1.5">
+        <span className="h-3.5 w-3.5 shrink-0 rounded-sm border border-border" style={{ backgroundColor: value }} aria-hidden />
+        <span className="font-mono">{value}</span>
+      </span>
+    );
+  }
+  const references = ${readFileReferences}(value, mapping.multiple);
+  if (references.length === 0) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span title={references.join("\\n")}>
+      {${referenceName}(references[0])}
+      {references.length > 1 && <span className="text-muted-foreground"> +{references.length - 1}</span>}
+    </span>
+  );
 }
 
 function formatCell(val: any): string {
@@ -126,6 +151,7 @@ export default function CrudListContent() {
     handleDelete,
     data,
     columns,
+    fieldMappings,
     deleteIds,
     selectedIds,
     deleteLoading,
@@ -247,7 +273,7 @@ export default function CrudListContent() {
       cell: ({ row }) => (
         <div className="flex items-center gap-1.5 min-w-0">
           <span className={${cn}("min-w-0 truncate whitespace-nowrap", col.key === "id" ? "text-muted-foreground/60" : "text-foreground")}>
-            {formatCell(row.original[col.key])}
+            {fieldMappings[col.key] ? <MappedCell mapping={fieldMappings[col.key]} value={row.original[col.key]} /> : formatCell(row.original[col.key])}
           </span>
           <${Button}
             type="button"
@@ -367,7 +393,7 @@ export default function CrudListContent() {
     };
 
     return [selectColumn, ...dataColumns, actionsColumn];
-  }, [columns, model, duplication, duplicating, duplicateLoading]);
+  }, [columns, fieldMappings, model, duplication, duplicating, duplicateLoading]);
 
   const table = ${useTable}({
     features: tableFeatureSet,

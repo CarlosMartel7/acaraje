@@ -99,6 +99,9 @@ export default function DuplicateModal({
           isLoading={loading}
           submitLabel={count === 1 ? "Create 1 copy" : count > 1 ? \`Create \${count} copies\` : "Create copies"}
           validateValues={validateValues}
+          // Copies are written by the duplicate handlers, which don't check mapped file references:
+          // their values are prefilled and edited with the standard controls.
+          useFieldMappings={false}
           onSubmit={async (values) => {
             // A blank ordinary field means empty in a copy, not the column's default.
             if (copies.ok) await onSubmit(${withExplicitBlanks}(plan, values, source), copies.value);

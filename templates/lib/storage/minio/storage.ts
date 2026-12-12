@@ -81,6 +81,18 @@ export class MinioStorage implements Storage.ObjectStorage {
     }
   }
 
+  async fileInfo(key: string): Promise<Storage.StoredFileInfo | null> {
+    try {
+      const stat = await getMinioClient().statObject(this.bucket, key);
+      const contentType = (stat.metaData as Record<string, string | undefined>)["content-type"];
+      return { version: stat.etag, size: stat.size, lastModified: stat.lastModified, contentType: contentType || "application/octet-stream" };
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code === "NotFound" || code === "NoSuchKey") return null;
+      throw err;
+    }
+  }
+
   async openFile(key: string): Promise<Storage.OpenedFile | null> {
     // One GET, whose own headers describe its body. A metadata read followed by a download could
     // see two different revisions on a bucket without versioning.

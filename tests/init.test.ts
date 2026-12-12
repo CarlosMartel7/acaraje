@@ -174,6 +174,7 @@ describe("prisma + docker", () => {
       DATABASE: { config: { orm: "prisma", schemaPath: "/prisma" } },
       STORAGE: { enable: true, config: { provider: "minio" } },
       AUTH: { config: { mode: "env" } },
+      FIELDS: { config: { mappings: [] } },
     });
   });
 
@@ -338,6 +339,7 @@ describe("pure-sql + no docker", () => {
       DATABASE: { config: { orm: "pure-sql", provider: "sqlite", schemaPath: "/database" } },
       STORAGE: { enable: true, config: { provider: "gcs" } },
       AUTH: { config: { mode: "env" } },
+      FIELDS: { config: { mappings: [] } },
     });
   });
 
@@ -478,6 +480,7 @@ describe("design-driven installation (pure-sql + trpc from acaraje-design.json)"
       DATABASE: { config: { orm: "pure-sql", provider: "sqlite", schemaPath: "/database" } },
       STORAGE: { enable: true, config: { provider: "gcs" } },
       AUTH: { config: { mode: "env" } },
+      FIELDS: { config: { mappings: [] } },
     });
   });
 

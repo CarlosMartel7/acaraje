@@ -14,6 +14,7 @@ const ReplaceUnsupportedError = imp("ReplaceUnsupportedError@@/lib/storage")
 const isKnownStorageError = imp("isKnownStorageError@@/lib/storage")
 const getStorageInfo = imp("getStorageInfo@@/lib/storage")
 const uploadDriveFile = imp("uploadDriveFile@@/lib/storage")
+const fieldUploadRestrictions = imp("fieldUploadRestrictions@@/lib/storage")
 
 // Mirrors templates/api/drive/{folders,contents,delete,upload,storage-config}/route.ts — keep
 // them in sync.
@@ -126,6 +127,8 @@ export const driveRouter = ${router}({
           folderId,
           displayName: String(input.get("displayName") ?? ""),
           replaceVersion: typeof replaceVersion === "string" && replaceVersion ? replaceVersion : undefined,
+          // Set by the record forms' picker: the mapped field's type and size limits apply.
+          restrictions: await ${fieldUploadRestrictions}(input.get("field")),
         });
       } catch (err) {
         storageError(err, "Failed to upload file");

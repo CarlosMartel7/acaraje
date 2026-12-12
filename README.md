@@ -140,7 +140,7 @@ at runtime. Keep it in your project root, next to `package.json`.
 The file is made of UPPERCASE sections, and it is strict: an unknown section or key is an error,
 so a typo can't be silently ignored.
 
-- **Core sections** (`PANEL`, `DATABASE`, `AUTH`) always apply, so they only have a `config` object.
+- **Core sections** (`PANEL`, `DATABASE`, `AUTH`, `FIELDS`) always apply, so they only have a `config` object.
 - **Feature sections** (`STORAGE`, and later ones such as auditing) have `enable` and, when the
   feature owns a database table, `table` at the top level. Every other option goes under `config`.
 - **No secrets.** Admin credentials, storage keys and database URLs stay in the generated `.env`.
@@ -166,6 +166,7 @@ so a typo can't be silently ignored.
 | `AUTH` *(better-auth)* | `config.models.<model>.fields.<field>` | The field (Prisma) or column (SQL) holding each Better Auth field. `user.fields.displayUsername` may be `null` | Better Auth's own field names |
 | `AUTH` *(better-auth)* | `config.hashing.algorithm` | Password hashing. Only `scrypt`, Better Auth's default, is supported | `scrypt` |
 | `AUTH` *(better-auth, required)* | `config.access` | `{ "field": "<user field>", "allowedValues": ["…"] }`: only users whose field holds exactly one of these values can use the panel | — |
+| `FIELDS` | `config.mappings` | Fields that get a file picker or a color picker in the record forms, each named by `model` and `field`. See [Mapped form fields](#mapped-form-fields) | `[]` |
 
 #### Example `acaraje-design.json`
 
@@ -220,6 +221,94 @@ For pure SQL, `provider` is required, and the schema folder can be changed:
   },
   "STORAGE": { "enable": true, "config": { "provider": "gcs" } }
 }
+```
+
+#### Mapped form fields
+
+By default every field gets the standard control for its type. `FIELDS.config.mappings` opts
+individual fields into a dedicated control. Nothing is inferred from a field's name or type: only
+the fields you list change.
+
+```json
+{
+  "FIELDS": {
+    "config": {
+      "mappings": [
+        { "model": "Product", "field": "coverPath", "kind": "file", "media": "image", "allowExternalUrls": true },
+        { "model": "Product", "field": "galleryPaths", "kind": "file", "media": "image", "multiple": true, "maxItems": 6 },
+        { "model": "Product", "field": "specSheetPath", "kind": "file", "media": "document", "acceptedMimeTypes": ["application/pdf"] },
+        { "model": "Product", "field": "accentColor", "kind": "color", "format": "hex" }
+      ]
+    }
+  }
+}
+```
+
+| Key | Applies to | Values | Default |
+| --- | --- | --- | --- |
+| `model`, `field` *(required)* | every mapping | The model and field (Prisma) or table and column (SQL), spelled as in your schema | — |
+| `kind` *(required)* | every mapping | `file` (a Drive file picker) or `color` (a color picker) | — |
+| `media` *(required)* | `file` | `image` (selected files are previewed) or `document` (shown by filename, with a download link) | — |
+| `multiple` | `file` | `true` keeps an ordered list of files | `false` |
+| `acceptedMimeTypes` | `file` | MIME types or families (`application/pdf`, `image/*`). An `image` field accepts only `image/*` types | any type |
+| `maxSizeBytes` | `file` | Largest file accepted, in bytes | the panel's upload limit |
+| `maxItems` | `file`, `multiple: true` | Most files the field holds | no limit |
+| `allowExternalUrls` | `file` | Also accept an `http(s)` URL, stored as entered | `false` |
+| `format` | `color` | `hex` (`#RRGGBB`) | `hex` |
+
+A single file is stored as its storage path in a text field (`String` in Prisma, `TEXT`/`VARCHAR`
+in SQL), read exactly as written, so a name such as `[draft]cover.png` is fine. A `multiple` field stores an ordered JSON array of paths, so it needs a `Json` field in
+Prisma, or a `JSON`/`JSONB` column in SQL (a SQLite table may also use `TEXT`). A color is stored
+as text. A field can be mapped only once, and the record's id, foreign keys, enums, list fields and
+`createdAt`/`updatedAt` can't be mapped. Better Auth's models stay out of the panel, so they can't
+be mapped either.
+
+In the create and edit forms, a `file` field shows its selected files and a **Choose file** button.
+It opens a Drive picker: browse the folders and pick files. A `multiple` field can mix files
+from several folders, reorder them and remove some. The selection reaches the form only when you
+click **Apply**. **Cancel**, Escape or closing the picker keeps the field as it was. With
+`allowExternalUrls`, you can also paste an `http(s)` URL. Inside a folder, **Upload** stores new files there,
+checked against the field's accepted types and size limit. Each file shows its progress, and one
+notification sums up the batch. Uploaded files join the selection. They stay in Drive even if the
+record is never saved. A name that's already taken is never overwritten: use the existing file,
+or upload under another name. Retry re-sends only the failed files. Each selected file shows a preview. A stored image appears as a
+thumbnail, and a document shows its name, type, size and a download link. Both are served
+through the signed-in panel (`/api/drive/file`), whatever the provider or access mode. A stored
+file that's gone, or storage that can't be reached, is flagged at the file, and its reference is
+kept until you remove or replace it. An external URL's image is loaded by your browser only: the
+panel's server never fetches it. Removing, replacing or clearing a reference never deletes a
+stored file. In the record list, mapped fields show the file name (and how many more) or a color
+swatch. If storage can't be read, the picker
+says so and the rest of the form keeps working. A `color` field shows an inline color panel
+(saturation area, hue slider, hex input and preset swatches), which needs no storage. A problem
+the server reports on save is shown at its field, or at the item in a list. Copies made with
+**Duplicate** keep the standard controls for these fields.
+
+When a record is created or saved, REST and tRPC alike, the server checks each mapped value it
+receives before writing anything. A file path that is new or changed must exist in storage, have
+an accepted type (the content type it was stored with) and fit `maxSizeBytes`. A `multiple` field
+also respects `maxItems` and can't list a file twice. An external URL is stored as entered and
+never fetched. A URL with a user name or password, or a temporary signed link (S3/MinIO or GCS
+signatures), is refused. A path the record already holds is kept as it is, even if its file was
+deleted or storage is down, so editing other fields never fails because of it. Clearing a field
+stores `null` (an empty list for `multiple`) when the schema allows it. A required field can't be
+cleared. A color is stored as lowercase `#rrggbb`. A refused save answers `422` (`503` when
+storage couldn't be reached to check a file), with one entry per problem in `fieldIssues` (REST)
+or the error's `data.fieldIssues` (tRPC). Saving a record never writes, replaces or deletes a
+stored file.
+
+Data Import runs the same checks on every imported row, in the preview and again when the import is
+confirmed. A row with an invalid color, or a file that is missing or outside the field's limits, is
+rejected with the reason, and accepted rows are stored with normalized values (colors as lowercase
+`#rrggbb`). A `multiple` field takes a JSON list of paths, such as `["a.png","b.png"]` in a CSV
+cell, also when a SQLite table keeps it in `TEXT`. A file named on many rows is looked up once.
+
+`acaraje init` and `acaraje update-schema` check every mapping against the schema before they change
+anything. A mapping that doesn't fit (a field that was removed, renamed or given another type) stops
+the command with the model, the field and the reason, for example:
+
+```text
+FIELDS.config.mappings: Product.galleryPaths: an ordered list of files needs a Json field, but "galleryPaths" is String
 ```
 
 #### Creating the file for an existing project
