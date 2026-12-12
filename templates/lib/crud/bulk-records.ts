@@ -396,7 +396,8 @@ export interface BulkReviewed {
 }
 
 /** Why a reviewed record stops a confirmed attempt. */
-export type BulkConflictReason = "missing" | "not-matching" | "changed" | "collision" | "rejected";
+/** "skipped": the database applied no update to the record, though it still held the reviewed values (a trigger can do that). */
+export type BulkConflictReason = "missing" | "not-matching" | "changed" | "collision" | "rejected" | "skipped";
 
 export interface BulkConflict {
   id: string;
@@ -468,9 +469,11 @@ export interface BulkStore {
   /** Reads (and, where the database supports it, locks) the targeted rows. */
   reader: BulkReader;
   /**
-   * Writes \`values\` (canonical, see readBulkValue) to the record. \`guard\` is the record as read in
-   * this transaction (and the filter, for a filtered target): an adapter that can't lock rows
-   * writes only while the record still holds it, and returns false when it no longer does.
+   * Writes \`values\` (canonical, see readBulkValue) to the record, and returns whether the database
+   * updated it: false when the statement succeeded without updating the row (a trigger skipped
+   * it), which rolls the attempt back. \`guard\` is the record as read in this transaction (and the
+   * filter, for a filtered target): an adapter that can't lock rows writes only while the record
+   * still holds it, and also returns false when it no longer does.
    */
   update(id: string | number | bigint, values: Record<string, unknown>, guard: { row: Record<string, unknown>; where: BulkWhere }): Promise<boolean>;
   /** The transaction, as custom rules (BulkUpdateRules.checkRow) receive it. */
@@ -521,9 +524,10 @@ class RowWriteFailure extends Error {
     super("A bulk row write failed");
   }
 }
-class RowChangedDuringWrite extends Error {
+/** A write that updated no row: the record changed (a guarded write) or the database skipped it. */
+class RowNotWritten extends Error {
   constructor(readonly id: string) {
-    super("A bulk row changed during the write");
+    super("A bulk row write updated no row");
   }
 }
 
@@ -681,7 +685,7 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
         } catch (err) {
           throw new RowWriteFailure(p.id, err);
         }
-        if (!written) throw new RowChangedDuringWrite(p.id);
+        if (!written) throw new RowNotWritten(p.id);
       }
       const updated = changing.map((p) => p.id);
       const matching = pending.filter((p) => p.write.length === 0).map((p) => p.id);
@@ -707,7 +711,7 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
       console.error("Bulk update was refused", err.cause);
       return { status: "failed", message: "The database refused the update, so nothing was changed. Try again, or cancel." };
     }
-    if (err instanceof RowChangedDuringWrite) {
+    if (err instanceof RowNotWritten) {
       return { status: "conflict", conflicts: [await explainChangedRow(options.reader, config, err.id, filter, changesOf(err.id), reviewed)] };
     }
     throw err;
@@ -740,7 +744,10 @@ async function storedDifferences(
   return differences;
 }
 
-/** Why a guarded write found its record changed: read again, outside the rolled-back attempt. */
+/**
+ * Why a write updated no row: read again, outside the rolled-back attempt. A record that still
+ * holds the reviewed values and matches was skipped by the database itself.
+ */
 async function explainChangedRow(
   reader: BulkReader,
   config: ${ModelBulkConfig},
@@ -755,7 +762,9 @@ async function explainChangedRow(
   if (!row) return { id, reason: "missing", message: EXCLUSION_MESSAGES.missing };
   if (filter && (await reader.count({ ids, filter })) === 0) return { id, reason: "not-matching", message: EXCLUSION_MESSAGES["not-matching"] };
   const fields = changedFields(changes, reviewed.current[id], row);
-  return fields.length > 0 ? changedConflict(id, fields) : { id, reason: "changed", message: "Changed while the update was being written" };
+  return fields.length > 0
+    ? changedConflict(id, fields)
+    : { id, reason: "skipped", message: "The database didn't apply this record's update, though it still held the reviewed values (a trigger may have skipped it)" };
 }
 `;
 

@@ -6,8 +6,8 @@
  *   npm run test:bulk-db
  *
  * The panel's own handlers run against its database (tests/bulk-db/bulk-rig.ts): a filtered update
- * across many pages with a trigger rewriting the stored values, a batch the database refuses partway
- * (rolled back), a paused attempt (unique values, concurrent edits) fixed with a record's own value,
+ * across many pages with a trigger rewriting the stored values, a batch the database refuses or
+ * silently skips partway (rolled back), an update that stores the value the row already held, a paused attempt (unique values, concurrent edits) fixed with a record's own value,
  * Leave unchanged and an exclusion, the project's own update rules, midnight reconfirmation,
  * signed-out requests, and, on MySQL, a table that can't roll back.
  *
@@ -23,7 +23,7 @@ import { loadGeneratedModule, nextServerStub } from "../helpers/generated-module
 import { cleanupProjects } from "../helpers/generated-project";
 import { ok } from "../audit-db/panel-rig";
 import { DIALECTS, stopDatabases } from "../audit-db/databases";
-import { NORMALIZE_TRIGGER, Orm, REFUSE_SQL, openBulkRig, q, run } from "./bulk-rig";
+import { KEEP_SQL, NORMALIZE_TRIGGER, Orm, REFUSE_SQL, SKIP_SQL, openBulkRig, q, run } from "./bulk-rig";
 
 const ENABLED = process.env.npm_lifecycle_event === "test:bulk-db" || process.env.ACARAJE_BULK_DB === "1";
 const suite = ENABLED ? describe : describe.skip;
@@ -132,6 +132,27 @@ suite("Bulk Update in generated panels on real databases", () => {
           expect(["failed", "conflict"]).toContain(refused.status);
           expect(await column("name", [26, 27])).toEqual(["Employee 26", "Employee 27"]);
           await run(database, REFUSE_SQL[dialect].drop);
+
+          // A trigger silently skips the second record's update: the batch is rolled back and
+          // pauses on that record instead of reporting it updated (PR #37 audit, finding 1).
+          const skip = SKIP_SQL[dialect];
+          if (skip) {
+            await run(database, skip.create);
+            const frozen = { ...rename, overrides: { "27": [{ field: "name", action: "set", value: "frozen" }] } };
+            const skipped = await commit(frozen, await preview(frozen));
+            expect(skipped.status).toBe("conflict");
+            expect(skipped.conflicts.map((conflict: any) => [conflict.id, conflict.reason])).toEqual([["27", "skipped"]]);
+            expect(await column("name", [26, 27])).toEqual(["Employee 26", "Employee 27"]);
+            await run(database, skip.drop);
+          }
+
+          // The control: an update that runs but stores the value the row already held still
+          // counts as written, and the result shows the stored value.
+          await run(database, KEEP_SQL[dialect].create);
+          const keep = { target: { mode: "selected", ids: ["26"] }, changes: [{ field: "name", action: "set", value: "kept" }] };
+          const kept = await commit(keep, await preview(keep));
+          expect(kept).toMatchObject({ status: "updated", updated: ["26"], stored: [{ id: "26", fields: [{ field: "name", submitted: "kept", stored: "Employee 26" }] }] });
+          await run(database, KEEP_SQL[dialect].drop);
 
           // Two records would get the same unique email: the attempt pauses and writes nothing, and
           // one record's own value fixes it.

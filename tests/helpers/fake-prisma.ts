@@ -41,9 +41,10 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
     beforeCreate?: (model: string, data: Row) => void;
     /**
      * Runs before each updateMany with the rows it sees (a transaction's own); throw from it to
-     * fail an update part-way, or change a row to simulate a concurrent edit.
+     * fail an update part-way, change a row to simulate a concurrent edit, or return "skip" to
+     * leave the matching rows unwritten and count none, as a trigger that skips a row does.
      */
-    beforeUpdate?: (model: string, where: Record<string, unknown>, data: Row, rows: Row[]) => void;
+    beforeUpdate?: (model: string, where: Record<string, unknown>, data: Row, rows: Row[]) => void | "skip";
   } = {};
   const transactions: unknown[] = [];
   const raw: RawStatement[] = [];
@@ -127,7 +128,7 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
               ordered(tables()[name].filter((r) => matches(r, where)), orderBy).map((r) => pick(r, select)),
             count: async ({ where }: any = {}) => tables()[name].filter((r) => matches(r, where)).length,
             updateMany: async ({ where, data }: any) => {
-              hooks.beforeUpdate?.(name, where, data, tables()[name]);
+              if (hooks.beforeUpdate?.(name, where, data, tables()[name]) === "skip") return { count: 0 };
               const rows = tables()[name].filter((r) => matches(r, where));
               const uniques = options.uniques?.[name] ?? [];
               for (const row of rows) {

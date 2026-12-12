@@ -139,11 +139,13 @@ export async function commitKyselyBulkUpdate(db: ${Kysely}<any>, options: Kysely
           reader: kyselyBulkReader(trx, model, dialect, true),
           update: async (id, values) => {
             const row = Object.fromEntries(Object.entries(values).map(([field, value]) => [field, driverValue(kinds.get(field) ?? "", value, dialect)]));
-            await trx.updateTable(model).set(row).where("id", "=", driverId(id)).execute();
+            const result = await trx.updateTable(model).set(row).where("id", "=", driverId(id)).executeTakeFirst();
             // The row is locked (or, on SQLite, the database is) since it was read in this
-            // transaction, so it is still there as read. MySQL may count only rows whose stored
-            // value changed, so the affected count isn't a reliable check here.
-            return true;
+            // transaction, so it is still there: an update that counts no row was skipped by a
+            // trigger (SQLite's RAISE(IGNORE), a PostgreSQL BEFORE trigger returning NULL). MySQL's
+            // triggers can't skip a row, only fail it, and its count leaves out rows whose stored
+            // value didn't change, so it isn't checked there.
+            return dialect === "mysql" || Number(result.numUpdatedRows) === 1;
           },
         });
         await ${closeAuditContext}(trx, audited);

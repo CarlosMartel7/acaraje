@@ -101,6 +101,45 @@ export const REFUSE_SQL: Record<Dialect, { create: string[]; drop: string[] }> =
   },
 };
 
+/**
+ * Silently skips the update of a record renamed "frozen" (the statement succeeds, the row stays):
+ * a BEFORE trigger returning NULL on PostgreSQL, RAISE(IGNORE) on SQLite. MySQL's triggers can't
+ * skip a row, only fail it, so it has none.
+ */
+export const SKIP_SQL: Record<Dialect, { create: string[]; drop: string[] } | null> = {
+  postgresql: {
+    create: [
+      `CREATE FUNCTION skip_frozen() RETURNS trigger AS $$ BEGIN IF NEW."name" = 'frozen' THEN RETURN NULL; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`,
+      `CREATE TRIGGER skip_frozen BEFORE UPDATE ON "Employee" FOR EACH ROW EXECUTE FUNCTION skip_frozen()`,
+    ],
+    drop: [`DROP TRIGGER skip_frozen ON "Employee"`, "DROP FUNCTION skip_frozen()"],
+  },
+  mysql: null,
+  sqlite: {
+    create: [`CREATE TRIGGER skip_frozen BEFORE UPDATE ON "Employee" WHEN NEW."name" = 'frozen' BEGIN SELECT RAISE(IGNORE); END`],
+    drop: ["DROP TRIGGER skip_frozen"],
+  },
+};
+
+/** Keeps the old name when a record is renamed "kept": the update runs and stores the value it already held. */
+export const KEEP_SQL: Record<Dialect, { create: string[]; drop: string[] }> = {
+  postgresql: {
+    create: [
+      `CREATE FUNCTION keep_name() RETURNS trigger AS $$ BEGIN IF NEW."name" = 'kept' THEN NEW."name" := OLD."name"; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`,
+      `CREATE TRIGGER keep_name BEFORE UPDATE ON "Employee" FOR EACH ROW EXECUTE FUNCTION keep_name()`,
+    ],
+    drop: [`DROP TRIGGER keep_name ON "Employee"`, "DROP FUNCTION keep_name()"],
+  },
+  mysql: {
+    create: ["CREATE TRIGGER keep_name BEFORE UPDATE ON `Employee` FOR EACH ROW BEGIN IF NEW.name = 'kept' THEN SET NEW.name = OLD.name; END IF; END"],
+    drop: ["DROP TRIGGER keep_name"],
+  },
+  sqlite: {
+    create: [`CREATE TRIGGER keep_name AFTER UPDATE OF "name" ON "Employee" WHEN NEW."name" = 'kept' BEGIN UPDATE "Employee" SET "name" = OLD."name" WHERE "id" = NEW."id"; END`],
+    drop: ["DROP TRIGGER keep_name"],
+  },
+};
+
 /** The project's own rule, as a developer adds it to BULK_RULES: large raises need approval. */
 const RULES = `const BULK_RULES: BulkUpdateRules | null = {
   checkRow: async (_tx, { changes }) => (changes.salary !== undefined && Number(changes.salary) > 9000 ? "Salaries above 9000 need approval" : null),

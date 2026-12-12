@@ -880,7 +880,9 @@ nothing written, when a record:
 - changed since the review in a field the update writes (changes to other fields don't matter);
 - would hold the same unique value as another record of the update;
 - is refused by your own update rules (see below), or by a database constraint on its own
-  statement.
+  statement;
+- isn't updated by the database even though its statement succeeded: a trigger skipped it
+  (PostgreSQL and SQLite triggers can; MySQL's can only fail the statement).
 
 The update then names those records and leaves you to decide. When the database refuses the
 update without naming a record, the whole update fails, and nothing is changed. Records that
