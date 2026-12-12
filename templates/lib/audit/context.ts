@@ -44,6 +44,7 @@ function prismaStatements(dialect: Dialect) {
   const columns = ["tableName", "operation", "action", "actor", "source", "captureMode", "affectedCount", "payload"].map(c).join(", ");
   const pending = `${c("id")} > ${p(1)} AND ${c("affectedCount")} = 0 AND ${c("operation")} <> 'CONTEXT'`;
   const json = dialect === "postgresql" ? `${p(8)}::jsonb` : p(8);
+  const linkedColumns = `${columns}, ${c("originalEventId")}`;
   const variable = markerVariableStatements(dialect);
   return {
     insertMarker: `INSERT INTO ${t} (${columns}) VALUES ('', 'CONTEXT', ${p(1)}, ${p(2)}, ${p(3)}, '', 0, '{"version":1,"fields":[]}')`,
@@ -55,6 +56,8 @@ function prismaStatements(dialect: Dialect) {
     // only them (a range would also lock the gaps other transactions insert into, on MySQL).
     deletePending: `DELETE FROM ${t} WHERE ${c("id")} IN `,
     insertEvent: `INSERT INTO ${t} (${columns}) VALUES (${[1, 2, 3, 4, 5, 6, 7].map(p).join(", ")}, ${json})`,
+    // A reversal's event, linked to the event it reverses.
+    insertLinkedEvent: `INSERT INTO ${t} (${linkedColumns}) VALUES (${[1, 2, 3, 4, 5, 6, 7].map(p).join(", ")}, ${json}, ${p(9)})`,
     deleteMarker: `DELETE FROM ${t} WHERE ${c("id")} = ${p(1)}`,
   };
 }
@@ -74,6 +77,12 @@ export interface AuditContext {
   action: ${AuditAction};
   /** The verified account, or null when it isn't known. */
   actor: string | null;
+  /**
+   * A reversal's (Restore, Undo) link to the event it reverses, recorded on every event the
+   * transaction writes. Absent or null for every other change, and for a reversal whose original
+   * event isn't known (an Undo whose change wasn't captured).
+   */
+  originalEventId?: number | null;
 }
 
 /** An open context: what openAuditContext returns for closeAuditContext. */
@@ -310,10 +319,13 @@ export async function closeAuditContext(trx: ${Kysely}<any>, handle: AuditContex
   }
   const events = folder.events();
 
+  // originalEventId is written only by reversals, so other writes never depend on the column.
+  const { action, actor, originalEventId } = handle.context;
+  const link = originalEventId == null ? {} : { originalEventId };
   for (const event of events) {
     await trx
       .insertInto("AuditLogs")
-      .values({ ...event, action: handle.context.action, actor: handle.context.actor, source: ${AUDIT_SOURCE_PANEL} })
+      .values({ ...event, action, actor, source: ${AUDIT_SOURCE_PANEL}, ...link })
       .execute();
   }
   const marker = await trx.deleteFrom("AuditLogs").where("id", "=", handle.markerId).executeTakeFirst();
@@ -402,9 +414,12 @@ export async function closeAuditContext(tx: any, handle: AuditContextHandle | nu
   }
   const events = folder.events();
 
-  const { action, actor } = handle.context;
+  // originalEventId is written only by reversals, so other writes never depend on the column.
+  const { action, actor, originalEventId } = handle.context;
   for (const event of events) {
-    await tx.$executeRawUnsafe(SQL.insertEvent, event.tableName, event.operation, action, actor, ${AUDIT_SOURCE_PANEL}, event.captureMode, event.affectedCount, event.payload);
+    const values = [event.tableName, event.operation, action, actor, ${AUDIT_SOURCE_PANEL}, event.captureMode, event.affectedCount, event.payload];
+    if (originalEventId == null) await tx.$executeRawUnsafe(SQL.insertEvent, ...values);
+    else await tx.$executeRawUnsafe(SQL.insertLinkedEvent, ...values, originalEventId);
   }
   const marker = await tx.$executeRawUnsafe(SQL.deleteMarker, handle.markerId);
   if (Number(marker) !== 1) throw new AuditContextError("The audit context of this change couldn't be closed");

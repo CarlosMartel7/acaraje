@@ -35,7 +35,8 @@ function Meta({ label, value, unknown }: { label: string; value: string; unknown
   );
 }
 
-export function AuditEventDetail({ id, onClose }: { id: number; onClose: () => void }) {
+/** \`onOpenEvent\` opens another event in its place: the one a reversal reverses. */
+export function AuditEventDetail({ id, onClose, onOpenEvent }: { id: number; onClose: () => void; onOpenEvent: (id: number) => void }) {
   const [offset, setOffset] = ${useState}(0);
   const { data, isLoading, error } = ${useAuditEvent}(id, offset);
   const event = data?.event ?? null;
@@ -72,6 +73,16 @@ export function AuditEventDetail({ id, onClose }: { id: number; onClose: () => v
               <Meta label="Actor" value={${actorLabel}(event.actor)} unknown={!event.actor} />
               <Meta label="Source" value={${sourceLabel}(event.source)} unknown={!event.source} />
               <Meta label="Capture mode" value={event.captureMode} />
+              {event.originalEventId !== null && (
+                <div>
+                  <dt className="text-[11px] uppercase tracking-wide text-muted-foreground">Reverses</dt>
+                  <dd className="text-sm">
+                    <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => onOpenEvent(event.originalEventId!)}>
+                      Event #{event.originalEventId}
+                    </button>
+                  </dd>
+                </div>
+              )}
             </dl>
 
             {event.payloadError ? (
