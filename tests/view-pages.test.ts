@@ -306,11 +306,68 @@ describe("a failed read", () => {
         error: "The view CustomerDirectory couldn't be read.",
         failure: { kind: "query", message: "The view CustomerDirectory couldn't be read.", synchronize: false },
       });
-      expect(queries.some((query) => /sqlite_master|pragma_table_info/i.test(query))).toBe(false);
+      // Only the read itself ran (its rows and count, each checking it still reads a view), never a
+      // diagnostic catalog query of its own.
+      expect(queries).toHaveLength(2);
+      for (const query of queries) expect(query).toMatch(/^select .* from "CustomerDirectory" as "v" where .*EXISTS \(SELECT 1 AS found FROM sqlite_master/is);
+      expect(queries.some((query) => /pragma_table_info/i.test(query))).toBe(false);
       expect(logged).toHaveBeenCalled();
     } finally {
       logged.mockRestore();
     }
+  });
+});
+
+describe("a view replaced by a table of the same name", () => {
+  // The table has the view's name and columns, so a read that trusted the name alone would succeed
+  // and show every row of it, including rows the view never exposed.
+  const REPLACED = `${DDL}
+DROP VIEW "CustomerDirectory";
+CREATE TABLE "CustomerDirectory" AS SELECT "tier", "email", "joined" FROM "Customer";
+`;
+  const REFUSAL = "The view CustomerDirectory is no longer a view in the database. Run `npx acaraje update-schema` to synchronize the panel's views.";
+  let snapshot: SchemaMetadata.ViewSnapshot;
+  beforeAll(async () => {
+    snapshot = await snapshotOf(DDL);
+  });
+
+  test("REST on a deployed pure-SQL panel refuses its rows and still reads the views that are unchanged", async () => {
+    const dir = panel("pure-sql", snapshot);
+    const { db } = createSqliteKysely(REPLACED);
+    const rowsRoute = loadGeneratedModule(dir, "app/api/views/rows/route.ts", { "@/lib/db": { db }, "next/server": nextServerStub });
+    const get = (id: string) => rowsRoute.GET({ url: `http://panel/api/views/rows?view=${encodeURIComponent(id)}` });
+
+    const refused = await withNodeEnv<any>("production", () => get(ID.directory), dir);
+    expect(refused.status).toBe(500);
+    expect(refused.body).toEqual({ error: REFUSAL, failure: { kind: "drift", message: REFUSAL, synchronize: true } });
+
+    const unchanged = await withNodeEnv<any>("production", () => get(ID.counts), dir);
+    expect(unchanged.status).toBe(200);
+    expect(unchanged.body.records).toHaveLength(3);
+  });
+
+  test("tRPC on a deployed Prisma panel refuses its rows and still reads the views that are unchanged", async () => {
+    const dir = panel("prisma", snapshot, "trpc");
+    const { prisma, queries } = sqlitePrisma(REPLACED);
+    const router = loadGeneratedModule(dir, "server/trpc/routers/views.ts", {
+      "@/lib/prisma": { prisma },
+      "@/server/trpc/init": trpcRouterStub(),
+      "@trpc/server": { TRPCError: TRPCErrorStub },
+    }).viewsRouter;
+
+    await withNodeEnv("production", async () => {
+      await expect(router.rows.call({ id: ID.directory })).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR", message: REFUSAL });
+      expect((await router.rows.call({ id: ID.counts })).records).toHaveLength(3);
+    }, dir);
+    for (const query of queries) expect(query.trimStart()).toMatch(/^select\b/i);
+  });
+
+  test("a local panel gives the same answer", async () => {
+    const dir = panel("pure-sql", snapshot);
+    const { db } = createSqliteKysely(REPLACED);
+    const lib = loadGeneratedModule(dir, "lib/views/read.ts", { "@/lib/db": { db } });
+    const result = await withNodeEnv<any>("development", () => lib.readViewRows(ID.directory, {}), dir);
+    expect(result).toEqual({ ok: false, status: 500, error: REFUSAL, failure: { kind: "drift", message: REFUSAL, synchronize: true } });
   });
 });
 

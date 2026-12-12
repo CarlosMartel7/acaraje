@@ -282,11 +282,47 @@ function binDir(): string {
         process.chdir(panels[orm as keyof typeof panels]);
         expect((await reads[orm]({})).failure).toMatchObject({ kind: "drift", message: expect.stringContaining("is no longer in the database") });
       }
+
+      // A table with the view's name and columns, readable by the panel, is refused rather than read,
+      // deployed or not: it may hold rows the view never exposed.
+      psql(
+        "postgres",
+        `CREATE TABLE public."Order Labels" AS SELECT id, 'Order #' || id AS "Label", total FROM public.orders;
+         GRANT SELECT ON public."Order Labels" TO panel;`,
+      );
+      queries.length = 0;
+      for (const mode of ["production", "development"]) {
+        env.NODE_ENV = mode;
+        for (const orm of ["pure-sql", "prisma"]) {
+          process.chdir(panels[orm as keyof typeof panels]);
+          expect({ mode, orm, result: await reads[orm]({}) }).toEqual({
+            mode,
+            orm,
+            result: {
+              ok: false,
+              status: 500,
+              error: "The view public.Order Labels is no longer a view in the database. Run `npx acaraje update-schema` to synchronize the panel's views.",
+              failure: { kind: "drift", message: expect.stringContaining("is no longer a view"), synchronize: true },
+            },
+          });
+        }
+      }
+      for (const query of queries) expect(query.trimStart()).toMatch(/^select\b/i);
     } finally {
       env.NODE_ENV = previousEnv;
       process.chdir(previousCwd);
       await pool.end();
-      psql("postgres", `DROP VIEW IF EXISTS public."Order Labels"; DELETE FROM public.orders;`);
+      // The view, or the table that replaced it.
+      psql(
+        "postgres",
+        `DO $$ BEGIN
+           IF to_regclass('public."Order Labels"') IS NOT NULL THEN
+             EXECUTE CASE (SELECT relkind FROM pg_catalog.pg_class WHERE oid = to_regclass('public."Order Labels"'))
+               WHEN 'v' THEN 'DROP VIEW public."Order Labels"' ELSE 'DROP TABLE public."Order Labels"' END;
+           END IF;
+         END $$;
+         DELETE FROM public.orders;`,
+      );
     }
   });
 });

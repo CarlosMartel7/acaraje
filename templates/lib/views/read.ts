@@ -18,9 +18,13 @@ const localPanel = imp("localPanel@@/lib/views/exposure");
  * Read-only in every environment: the only statements it runs are SELECTs. Only the view's verified
  * columns are selected, filtered and sorted, validated by the same rules as model lists.
  *
+ * Every read also checks, in the same statements, that the object is still a view: a table (or
+ * anything else) created under the view's name since the last synchronization is refused, never read,
+ * since it may hold rows the view never exposed.
+ *
  * When a read fails, a panel started with next dev checks the catalog to explain why (the view was
  * dropped, its columns changed, or the database can't be reached) and says when to synchronize. A
- * deployed panel never inspects the catalog: it reports the failure and logs it on the server.
+ * deployed panel never runs those diagnostic queries: it reports the failure and logs it on the server.
  */
 export const writeViewRead = () => code`
 export const DEFAULT_PAGE_SIZE = 20;
@@ -55,6 +59,16 @@ function source(view: SchemaMetadata.View) {
   return ${sql}\`\${name}\`.as("v");
 }
 
+/** True while \`view\` is still installed as a view: part of every read, so nothing else is ever read in its place. */
+function stillAView(view: SchemaMetadata.View) {
+  return ${sql}<boolean>\`EXISTS (\${installedQuery(view)})\`;
+}
+
+// Drivers return EXISTS as a boolean (PostgreSQL) or as 1 and 0 (MySQL, SQLite), some as strings or bigints.
+function truthy(value: unknown): boolean {
+  return value === true || Number(value) === 1;
+}
+
 /** One page of a view's rows, ordered as viewOrdering decides, or why it couldn't be read. */
 export async function readViewRows(id: string, request: Views.RowsRequest): Promise<ViewRowsResult> {
   const found = ${findView}(id);
@@ -83,23 +97,30 @@ export async function readViewRows(id: string, request: Views.RowsRequest): Prom
       ${viewQueryBuilder}
         .selectFrom(source(found.view))
         .select(found.view.columns.map((column) => ${sql}\`\${${sql}.id(column.name)}\`.as(column.name)))
-        .where(applyWhere),
+        .where(applyWhere)
+        .where(stillAView(found.view)),
       orderBy,
       config.fieldKinds,
       ${VIEW_DIALECT},
     )
       .limit(pageSize)
       .offset((page - 1) * pageSize);
+    // One row whatever matches; \`installed\` says whether the object is still a view at all.
     const countQuery = ${viewQueryBuilder}
       .selectFrom(source(found.view))
-      .select((eb) => eb.fn.countAll<number | string | bigint>().as("count"))
-      .where(applyWhere);
+      .select((eb) => [eb.fn.countAll<number | string | bigint>().as("count"), stillAView(found.view).as("installed")])
+      .where(applyWhere)
+      .where(stillAView(found.view));
 
     const [rows, [counted]] = await Promise.all([
       ${runViewQuery}<Record<string, unknown>>(rowsQuery.compile()),
-      ${runViewQuery}<{ count: number | string | bigint }>(countQuery.compile()),
+      ${runViewQuery}<{ count: number | string | bigint; installed: unknown }>(countQuery.compile()),
     ]);
-    const total = Number(counted?.count ?? 0);
+    if (!truthy(counted?.installed)) {
+      const message = "The view " + label(found.view) + " is no longer a view in the database. " + SYNCHRONIZE;
+      return { ok: false, status: 500, error: message, failure: { kind: "drift", message, synchronize: true } };
+    }
+    const total = Number(counted.count ?? 0);
     return {
       ok: true,
       data: {
@@ -129,7 +150,7 @@ function redact(error: unknown): string {
   return withoutUrl.replace(/([a-z][a-z0-9+.-]*:\\/\\/)[^\\s/@]*@/gi, "$1[redacted]@");
 }
 
-/** Whether the view is installed: one row when it is. */
+/** Whether the view is installed as a view (not a table or anything else of that name): one row when it is. */
 function installedQuery(view: SchemaMetadata.View): ${RawBuilder}<{ found: unknown }> {
   switch (${VIEW_DIALECT}) {
     case "postgresql":

@@ -503,8 +503,11 @@ duplicate, delete, seed or import for a view, and nothing on the page writes to 
 - **When the database changes:** the pages read `lib/parsed-views.ts`, which only `acaraje init` and
   `acaraje update-schema` refresh. If reading a view fails while the panel runs with `next dev`, the
   page checks the database catalog to say why: the view was dropped or its columns changed (run
-  `npx acaraje update-schema`), or the database can't be reached. A deployed panel never reads the
-  catalog: it says the view couldn't be read and logs the error on the server.
+  `npx acaraje update-schema`), or the database can't be reached. A deployed panel doesn't run those
+  checks: it says the view couldn't be read and logs the error on the server. Every read, deployed or
+  not, also confirms that the name still belongs to a view: if a table (or anything else) was created
+  under it, the page refuses to read it and asks you to run `npx acaraje update-schema`, because a
+  table may hold rows the view never showed.
 
 **Removing a page:** in a panel started with `next dev`, **Remove page** on a view's page takes it
 out of the panel: the sidebar, Database Views, its address and its API reads (and exports) no longer
