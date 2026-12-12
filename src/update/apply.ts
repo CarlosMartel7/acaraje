@@ -3,6 +3,8 @@ import fs from "fs";
 import path from "path";
 import { createFolderStructure } from "../steps/generate-folders";
 import { generateCRUD } from "../steps/generate-crud";
+import { generateTriggers } from "../steps/generate-triggers";
+import { PARSED_TRIGGERS_FILE } from "../triggers/parsed-triggers";
 import { generateSeeder } from "../steps/generate-seeder";
 import { generateSchemaMetadata } from "../steps/generate-metadata";
 import { CATALOG_SCRIPT, inspectCatalog } from "../metadata/inspect";
@@ -13,7 +15,7 @@ import { NodeRunner } from "../shared/project-script";
 import writeCrudRouter from "../../templates/trpc/routers/crud/index";
 import { UpdateConfig } from "./config";
 import { readGeneratedSchema } from "./generated-state";
-import { UpdatePlan } from "./plan";
+import { UpdatePlan, panelDialect } from "./plan";
 import { diffSchemas } from "./schema-diff";
 
 // Generated output is never written straight into the panel. It is generated into a staging
@@ -71,14 +73,18 @@ export function newStagingDir(baseDir: string = process.cwd()): string {
 
 // Runs the schema-dependent generators against the staging folder. The tRPC crud router is then
 // rewritten for the models it must keep dispatching to, which includes removed models whose
-// protected handler stays in the panel.
-export function stageGeneratedState(config: UpdateConfig, plan: UpdatePlan, stagingDir: string): Staging {
+// protected handler stays in the panel. The trigger library is staged too, since the generated
+// Audit Logs code reads the trigger catalog through it, so a panel generated before it existed
+// still builds; the panel's lib/parsed-triggers.ts, its last verified catalog, is kept.
+export function stageGeneratedState(config: UpdateConfig, plan: UpdatePlan, stagingDir: string, baseDir: string = process.cwd()): Staging {
   const schema = plan.currentSchema;
   fs.mkdirSync(stagingDir, { recursive: true });
   createFolderStructure(config.panelName, schema, config.api, stagingDir);
   generateCRUD(schema, config.orm, config.api, stagingDir, config.design.FIELDS.config.mappings);
   generateSeeder(schema, config.api, stagingDir);
   generateSchemaMetadata(schema, config.orm, stagingDir);
+  generateTriggers(config.panelName, panelDialect(config, plan.parsedSchema), config.orm, stagingDir);
+  if (fs.existsSync(path.join(baseDir, PARSED_TRIGGERS_FILE))) fs.rmSync(path.join(stagingDir, PARSED_TRIGGERS_FILE));
   if (config.api === "trpc") {
     fs.writeFileSync(
       path.join(stagingDir, "server", "trpc", "routers", "crud", "index.ts"),

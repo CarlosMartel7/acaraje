@@ -5,7 +5,7 @@ import path from "path";
 import writeAuditContract from "../../templates/lib/audit/contract";
 import { writeAuditContext } from "../../templates/lib/audit/context";
 import { loadGeneratedModule } from "./generated-module";
-import { auditTriggerSql } from "../../src/audit/triggers";
+import { auditTriggerSql } from "./audit-triggers";
 import { DETAILED, PRODUCT, dropTriggers, events, insertProduct, prepare, products } from "./audit-capture";
 import type { Dialect, TestDatabase } from "../audit-db/databases";
 

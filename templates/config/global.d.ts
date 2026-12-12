@@ -247,6 +247,7 @@ declare namespace Schema {
   }
 }
 
+/** Triggers — installed database triggers, read from the catalog (lib/parsed-triggers.ts) */
 /** Dashboard — stats overview */
 declare namespace Dashboard {
   interface DashboardStats {
