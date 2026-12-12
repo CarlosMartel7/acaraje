@@ -157,7 +157,7 @@ describe("installed capture", () => {
     const text = (trigger: Triggers.InstalledTrigger) => (dialect === "postgresql" ? trigger.function!.definition! : trigger.definition!);
     const withText = (trigger: Triggers.InstalledTrigger, value: string): Triggers.InstalledTrigger =>
       dialect === "postgresql" ? { ...trigger, function: { ...trigger.function!, definition: value } } : { ...trigger, definition: value };
-    expect(triggers.map((trigger) => sql.auditTriggerIntegrity(text(trigger)))).toEqual(triggers.map(() => "generated"));
+    expect(triggers.map((trigger) => sql.auditTriggerIntegrity(text(trigger), dialect))).toEqual(triggers.map(() => "generated"));
 
     // A catalog laying the text out differently is still the generated SQL.
     const relaid = triggers.map((trigger) => withText(trigger, text(trigger).replace(/\n/g, "\n    ")));
@@ -171,9 +171,18 @@ describe("installed capture", () => {
       reason: expect.stringContaining("was changed after Acarajé generated it"),
     });
 
+    // Changing a quoted value changes the trigger, even when only its spacing differs.
+    const [spaced] = sql.auditTriggerSql(dialect, { table: "On  hold", columns: [{ name: "id", kind: "value" }], primaryKey: ["id"] }, {
+      ...DETAILED, operations: ["INSERT"], fields: ["id"],
+    }).create;
+    expect(spaced).toContain("'On  hold'");
+    expect(sql.auditTriggerIntegrity(spaced, dialect)).toBe("generated");
+    expect(sql.auditTriggerIntegrity(spaced.replace("'On  hold'", "'On hold'"), dialect)).toBe("modified");
+    expect(sql.auditTriggerIntegrity(spaced.replace('"checksum":"v2:', '"checksum":"'), dialect)).toBe("unknown");
+
     // Triggers recording no checksum: settings shown, not verified.
-    const unchecked = triggers.map((trigger) => withText(trigger, text(trigger).replace(/,"checksum":"[0-9a-f]{16}"/, "")));
-    expect(unchecked.map((trigger) => sql.auditTriggerIntegrity(text(trigger)))).toEqual(triggers.map(() => "unknown"));
+    const unchecked = triggers.map((trigger) => withText(trigger, text(trigger).replace(/,"checksum":"v2:[0-9a-f]{16}"/, "")));
+    expect(unchecked.map((trigger) => sql.auditTriggerIntegrity(text(trigger), dialect))).toEqual(triggers.map(() => "unknown"));
     expect(audit.readInstalledCapture(unchecked, dialect)).toMatchObject({ status: "configured", capture: DETAILED, verified: false });
   });
 

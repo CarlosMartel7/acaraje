@@ -1225,8 +1225,8 @@ installed triggers:
 
 - **SQL changed by hand:** if the checksum no longer matches, the triggers are kept as they are
   and shown as something the guided editor can't represent. You can still disable them.
-- **No checksum:** capture triggers generated before the checksum was recorded show their
-  settings marked as not verified. Saving a change regenerates them from the settings shown.
+- **Older or missing checksum:** older capture triggers show their settings marked as not verified.
+  The current checksum preserves whitespace in quoted values and identifiers. Saving a change regenerates them from the settings shown.
 
 ## Dashboard Technologies
 

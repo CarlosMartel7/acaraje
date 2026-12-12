@@ -5,6 +5,7 @@ import path from "path";
 import writeAuditContract from "../../templates/lib/audit/contract";
 import { writeAuditQueries } from "../../templates/lib/audit/queries";
 import writeAuditTriggers from "../../templates/lib/audit/triggers";
+import writeTriggerSql from "../../templates/lib/triggers/sql";
 import writeDuplication from "../../templates/lib/crud/duplication";
 import writeParsedSchema from "../../templates/lib/parsed-schema";
 import { SQL_DB_TYPES, sqlParser } from "../../src/steps/sql-parser";
@@ -60,6 +61,7 @@ export function auditTriggersModule(): AuditTriggersModule {
   for (const [file, write] of [
     ["lib/audit/contract.ts", writeAuditContract],
     ["lib/audit/triggers.ts", writeAuditTriggers],
+    ["lib/triggers/sql.ts", writeTriggerSql],
     ["lib/crud/duplication.ts", writeDuplication],
   ] as const) {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -92,6 +94,7 @@ export function writeAuditPanelLib(dir: string, dialect: AuditDialect, schemaSql
   for (const [file, text] of [
     ["lib/audit/contract.ts", writeAuditContract().toString()],
     ["lib/audit/triggers.ts", writeAuditTriggers().toString()],
+    ["lib/triggers/sql.ts", writeTriggerSql().toString()],
     ["lib/audit/queries.ts", writeAuditQueries(dialect).toString()],
     ["lib/crud/duplication.ts", writeDuplication().toString()],
     ["lib/parsed-schema.ts", writeParsedSchema(schema).toString()],

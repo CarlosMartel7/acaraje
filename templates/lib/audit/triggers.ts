@@ -5,6 +5,7 @@ import { managedTriggerMarker } from "../../../src/triggers/catalog";
 
 const AUDIT_LOG_TABLE = imp("AUDIT_LOG_TABLE@@/lib/audit/contract");
 const AUDIT_OPERATIONS = imp("AUDIT_OPERATIONS@@/lib/audit/contract");
+const tokenize = imp("tokenize@@/lib/triggers/sql");
 const AuditDialect = imp("t:AuditDialect@@/lib/audit/contract");
 const AuditOperation = imp("t:AuditOperation@@/lib/audit/contract");
 const CaptureMode = imp("t:CaptureMode@@/lib/audit/contract");
@@ -208,9 +209,9 @@ export function readAuditCaptureSettings(text: string | null): AuditCapture | nu
 
 // The checksum covers a capture trigger's text as this module wrote it, settings included: from the
 // ownership marker to the body's last END, with the settings comment written without the checksum,
-// and every run of whitespace read as one space, since a catalog may lay the text out differently.
+// and whitespace outside quoted SQL read as one space, since a catalog may lay it out differently.
 // On PostgreSQL it is the function's text, which pg_get_functiondef returns as written.
-function checksumOf(text: string): string | null {
+function checksumOf(text: string, dialect: ${AuditDialect}): string | null {
   const start = text.indexOf(OWNERSHIP_COMMENT);
   const end = text.lastIndexOf("END");
   const read = readSettingsComment(text);
@@ -219,13 +220,22 @@ function checksumOf(text: string): string | null {
   const span = settingsSpan(body);
   if (!span) return null;
   body = body.slice(0, span.start) + settingsComment(read.settings) + body.slice(span.end);
-  return createHash("sha256").update(body.split(/\\s+/).filter(Boolean).join(" ")).digest("hex").slice(0, 16);
+  const collapse = (text: string) => text.replace(/\\s+/g, " ");
+  let normalized = "";
+  let offset = 0;
+  for (const token of ${tokenize}(body, dialect)) {
+    if (token.kind !== "string" && token.kind !== "quoted" && token.kind !== "dollar") continue;
+    normalized += collapse(body.slice(offset, token.start)) + body.slice(token.start, token.end);
+    offset = token.end;
+  }
+  normalized += collapse(body.slice(offset));
+  return "v2:" + createHash("sha256").update(normalized.trim()).digest("hex").slice(0, 16);
 }
 
-function withChecksum(statement: string): string {
+function withChecksum(statement: string, dialect: ${AuditDialect}): string {
   const span = settingsSpan(statement);
   const read = readSettingsComment(statement);
-  const checksum = checksumOf(statement);
+  const checksum = checksumOf(statement, dialect);
   if (!span || !read || !checksum) return statement;
   return statement.slice(0, span.start) + settingsComment({ ...read.settings, checksum }) + statement.slice(span.end);
 }
@@ -233,12 +243,12 @@ function withChecksum(statement: string): string {
 /**
  * Whether a capture trigger's text (its definition, or its function's on PostgreSQL) is still what
  * this module wrote: "generated" when its body matches the checksum recorded with its settings,
- * "modified" when it doesn't (it was edited by hand), "unknown" when no checksum was recorded.
+ * "modified" when it doesn't (it was edited by hand), "unknown" when no current checksum was recorded.
  */
-export function auditTriggerIntegrity(text: string | null): "generated" | "modified" | "unknown" {
+export function auditTriggerIntegrity(text: string | null, dialect: ${AuditDialect}): "generated" | "modified" | "unknown" {
   const recorded = readSettingsComment(text)?.checksum ?? null;
-  if (!text || !recorded) return "unknown";
-  return checksumOf(text) === recorded ? "generated" : "modified";
+  if (!text || !recorded?.startsWith("v2:")) return "unknown";
+  return checksumOf(text, dialect) === recorded ? "generated" : "modified";
 }
 
 const SUFFIX: Record<${AuditOperation}, string> = { INSERT: "_insert", UPDATE: "_update", DELETE: "_delete" };
@@ -506,7 +516,7 @@ function sqlite(p: Plan): AuditTriggerSql {
 export function auditTriggerSql(dialect: ${AuditDialect}, table: AuditTable, capture: AuditCapture): AuditTriggerSql {
   const p = plan(dialect, table, capture);
   const sql = dialect === "postgresql" ? postgresql(p) : dialect === "mysql" ? mysql(p) : sqlite(p);
-  return { create: sql.create.map(withChecksum), drop: sql.drop };
+  return { create: sql.create.map((statement) => withChecksum(statement, dialect)), drop: sql.drop };
 }
 `;
 

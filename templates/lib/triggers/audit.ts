@@ -70,7 +70,7 @@ export function readInstalledCapture(triggers: Triggers.InstalledTrigger[], dial
     // A checksum that no longer matches means the SQL was edited by hand: its settings no longer
     // say what it does. Without a checksum (triggers written before it was recorded) the settings
     // are shown, but marked as not verified against the SQL.
-    const integrity = ${auditTriggerIntegrity}(text);
+    const integrity = ${auditTriggerIntegrity}(text, dialect);
     if (integrity === "modified") {
       return unreadable("The SQL of " + trigger.name + " was changed after Acarajé generated it, so its recorded settings may not describe what it does.");
     }
