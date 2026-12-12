@@ -821,6 +821,33 @@ again.
 A route protected in `acaraje-design.json` keeps its code, so a model whose `[id]` route (REST) or
 handlers (tRPC) are protected doesn't get duplication until you adopt the regenerated code.
 
+## Bulk Update
+
+Bulk Update applies the same changes to several records of a model at once.
+
+### What can be changed
+
+Records are addressed by their `id` column, the same one the record pages use. A model without a
+single `id` column that identifies one record (a composite primary key, say) can't be bulk
+updated, and the panel says why.
+
+Writable scalar and enum fields can be changed. The record's keys, relationships and foreign keys,
+values the database writes itself (computed and identity columns, `@updatedAt`), the
+`createdAt`/`updatedAt` timestamps, audit fields (`createdBy`, `deletedAt`, ...), credentials
+(passwords, hashes, tokens, secrets), file fields and unsupported types (JSON, binary) are left
+out. The server enforces this on every request, whatever the panel sends.
+
+For each field, a bulk change either leaves it unchanged, sets a value (an empty string is a
+value), or clears a nullable field to NULL. Values are read like Data Import's JSON values: whole
+numbers for integer fields, `true`/`false` for booleans, ISO 8601 for dates and date-times, one of
+the allowed values for enums, `#RRGGBB` for color fields. Date-only fields (SQL `DATE`, Prisma
+`@db.Date`) also offer **Current date**: the date it is in your browser's time zone when you
+review the update, resolved once for every record.
+
+One update changes at most 100 records. Set `ACARAJE_BULK_UPDATE_MAX_RECORDS` in the panel's `.env`
+to change that limit; every update runs in one transaction, so raise it only as far as your
+database's lock and request timeouts allow.
+
 ## Audit Logs
 
 Audit Logs records changes to the tables you choose, made from the panel or from anywhere else

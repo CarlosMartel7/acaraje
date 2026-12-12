@@ -19,6 +19,7 @@ import writeDuplication from '../../templates/lib/crud/duplication'
 import writeDuplicateRecords from '../../templates/lib/crud/duplicate-records'
 import writePrismaDuplication from '../../templates/lib/crud/prisma-duplication'
 import writeKyselyDuplication from '../../templates/lib/crud/kysely-duplication'
+import writeBulkUpdate from '../../templates/lib/crud/bulk-update'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
 import writeExportRequest from '../../templates/lib/export/request'
@@ -119,6 +120,9 @@ export function generateCRUD(
   // Record duplication policy, shared by the duplicate handlers and the table's duplicate controls.
   fs.writeFileSync(path.join(libCrudDir, "duplication.ts"), writeDuplication().toString())
   fs.writeFileSync(path.join(libCrudDir, "duplicate-records.ts"), writeDuplicateRecords().toString())
+  // Bulk Update policy (eligible fields, record identity, value checks, the per-attempt limit),
+  // shared by the bulk handlers and the table's Bulk Update panel.
+  fs.writeFileSync(path.join(libCrudDir, "bulk-update.ts"), writeBulkUpdate().toString())
   // Data export: which columns each model exports, derived from lib/parsed-schema.ts like the
   // filter schema, so `acaraje update schema` keeps them in step with the schema.
   const libExportDir = path.join(libDir, "export")
