@@ -7,7 +7,7 @@
  */
 import path from "path";
 
-import { auditTableFromModel, auditTriggerSql } from "../src/audit/triggers";
+import { auditTableFromModel, auditTriggerSql } from "./helpers/audit-triggers";
 import { auditLogSql } from "../src/shared/audit-log";
 import { sqlParser } from "../src/steps/sql-parser";
 import { ApiLayer } from "../src/shared/api-layer";

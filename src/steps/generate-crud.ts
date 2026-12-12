@@ -52,6 +52,7 @@ import writeImportInfoRoute from '../../templates/api/import/[model]/route'
 import writeAuditContract from '../../templates/lib/audit/contract'
 import { writeAuditActor, writeAuditContext } from '../../templates/lib/audit/context'
 import { writeAuditDatabase, writeAuditQueries } from '../../templates/lib/audit/queries'
+import writeAuditTriggers from '../../templates/lib/audit/triggers'
 import { writeAuditEventRoute, writeAuditListRoute } from '../../templates/api/audit/routes'
 import writeAuditRouter from '../../templates/trpc/routers/audit'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
@@ -220,7 +221,8 @@ function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir:
 
 // Audit Logs' server code, under lib/audit/: the event contract the panel reads and writes, the
 // audit context its writes carry to the triggers (for the project's client and database), the
-// actor of the current request, and the viewer's read-only queries. They are served by
+// actor of the current request, the viewer's read-only queries, and the SQL of the capture
+// triggers the Audit Triggers page proposes. They are served by
 // app/api/audit/** (REST) or server/trpc/routers/audit.ts (tRPC).
 function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-sql", api: ApiLayer, baseDir: string) {
   const auditDir = path.join(baseDir, "lib", "audit")
@@ -231,6 +233,7 @@ function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-
   fs.writeFileSync(path.join(auditDir, "actor.ts"), writeAuditActor().toString())
   fs.writeFileSync(path.join(auditDir, "queries.ts"), writeAuditQueries(dialect).toString())
   fs.writeFileSync(path.join(auditDir, "database.ts"), writeAuditDatabase(orm).toString())
+  fs.writeFileSync(path.join(auditDir, "triggers.ts"), writeAuditTriggers().toString())
 
   if (api === "trpc") {
     const routersDir = path.join(baseDir, "server", "trpc", "routers")

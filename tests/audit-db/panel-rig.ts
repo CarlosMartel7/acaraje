@@ -4,7 +4,7 @@ import path from "path";
 import { sql } from "kysely";
 
 import { auditLogPrismaModel, auditLogSql } from "../../src/shared/audit-log";
-import { AuditCapture, auditTableFromModel, auditTriggerSql } from "../../src/audit/triggers";
+import { AuditCapture, auditTableFromModel, auditTriggerSql } from "../helpers/audit-triggers";
 import { prismaParser } from "../../src/steps/prisma-parser";
 import { sqlParser } from "../../src/steps/sql-parser";
 import { ApiLayer } from "../../src/shared/api-layer";

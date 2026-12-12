@@ -1,11 +1,11 @@
 /**
- * Regression: Audit Logs' capture triggers (src/audit/triggers.ts) were recognised only by their
+ * Regression: Audit Logs' capture triggers (the panel's lib/audit/triggers.ts) were recognised only by their
  * acaraje_audit_ name, while Trigger Manager reads ownership only from the
  * `acaraje:managed-trigger` marker, never from a name. Without the marker every capture trigger
  * appeared on the general Triggers page, editable there, and the Audit Triggers page stayed empty.
  * The generated SQL must carry the marker where each dialect's catalog shows it.
  */
-import { AUDIT_OPERATIONS, auditTriggerSql } from "../../src/audit/triggers";
+import { AUDIT_OPERATIONS, auditTriggerSql } from "../helpers/audit-triggers";
 import { CATALOG_QUERIES, normalizeCatalog } from "../../src/triggers/catalog";
 import { DETAILED, PRODUCT } from "../helpers/audit-capture";
 

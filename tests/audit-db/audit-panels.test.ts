@@ -6,7 +6,7 @@
  *   npm run test:audit-db
  *
  * Every panel starts from its database's README AuditLogs template (the SQL as written, the
- * Prisma model through `prisma db push`) and capture triggers from src/audit/triggers.ts. The
+ * Prisma model through `prisma db push`) and capture triggers from the panel's lib/audit/triggers.ts. The
  * panel's own handlers run: writes, both duplication flows, bulk deletes, and the audit list and
  * detail, against a client with a single connection so connection reuse is exercised; then two
  * accounts write at once over a pool, and each event must name its own account.
