@@ -64,8 +64,19 @@ function Sql({ label, sql }: { label: string; sql: string | null }) {
   );
 }
 
-/** \`onChange\` is given only where trigger changes may be prepared (a general trigger, local development). */
-export function TriggerDetail({ id, onChange }: { id: string | null; onChange?: (change: ${TriggerChange}) => void }) {
+/**
+ * \`onChange\` is given only where general trigger changes may be prepared (local development), and
+ * \`onConfigureCapture\` only where a managed audit trigger's table capture may be configured.
+ */
+export function TriggerDetail({
+  id,
+  onChange,
+  onConfigureCapture,
+}: {
+  id: string | null;
+  onChange?: (change: ${TriggerChange}) => void;
+  onConfigureCapture?: (table: string) => void;
+}) {
   const { data: trigger, error, isLoading } = ${useTriggerDetail}(id);
 
   if (!id) {
@@ -105,6 +116,11 @@ export function TriggerDetail({ id, onChange }: { id: string | null; onChange?: 
             Remove
           </${Button}>
         </div>
+      )}
+      {onConfigureCapture && (
+        <${Button} type="button" size="sm" variant="outline" onClick={() => onConfigureCapture(trigger.table)}>
+          Configure capture of {trigger.table}
+        </${Button}>
       )}
 
       <div>

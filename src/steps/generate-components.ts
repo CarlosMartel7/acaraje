@@ -70,6 +70,7 @@ import writeDiagramCard from '../../templates/components/routes/schemas/diagram-
 import writeTriggersContent from '../../templates/components/routes/triggers/index'
 import writeTriggerDetail from '../../templates/components/routes/triggers/detail'
 import writeTriggerEditor from '../../templates/components/routes/triggers/editor'
+import writeAuditCaptureEditor from '../../templates/components/routes/triggers/audit-editor'
 
 import writeSeederApiCallsComponent from '../../templates/components/routes/seeder/[[api-calls]]'
 import writeSeederConfigPanelComponent from '../../templates/components/routes/seeder/config-panel'
@@ -160,6 +161,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/triggers/index.tsx': writeTriggersContent,
   'routes/triggers/detail.tsx': writeTriggerDetail,
   'routes/triggers/editor.tsx': writeTriggerEditor,
+  'routes/triggers/audit-editor.tsx': writeAuditCaptureEditor,
 
   'routes/seeder/[[api-calls]].tsx': writeSeederApiCallsComponent,
   'routes/seeder/config-panel.tsx': writeSeederConfigPanelComponent,
