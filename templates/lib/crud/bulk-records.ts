@@ -131,8 +131,8 @@ export interface BulkWhere {
 /** What each adapter provides to read the model's records. */
 export interface BulkReader {
   count(where: BulkWhere): Promise<number>;
-  /** The given columns of the matching records, ordered by id. */
-  read(where: BulkWhere, columns: string[]): Promise<Record<string, unknown>[]>;
+  /** The given columns of the matching records, ordered by id: at most \`limit\` of them, when given. */
+  read(where: BulkWhere, columns: string[], limit?: number): Promise<Record<string, unknown>[]>;
 }
 
 const LABEL_CANDIDATES = ["name", "title", "label", "email", "code", "slug"];
@@ -257,13 +257,17 @@ export async function readTarget(
   }
   const within = target.within ? idsOf(config, target.within) : null;
   if (within && within.length === 0) return { status: "invalid", issues: [{ message: "No records are left to update" }] };
+  // A retry's ids come from a review within the limit: a longer list is refused before any query.
+  const withinProblem = within ? ${bulkLimitProblem}(within.length, limit) : null;
+  if (within && withinProblem) return { status: "oversized", count: within.length, limit, message: withinProblem };
 
   const where: BulkWhere = { filter, ...(within ? { ids: within } : {}) };
   const count = await reader.count(where);
   const problem = ${bulkLimitProblem}(count, limit);
   if (problem) return { status: "oversized", count, limit, message: problem };
-  const rows = await reader.read(where, columns);
-  // Records can start matching between the count and the read.
+  // Records can start matching between the count and the read: the database returns at most one
+  // row past the limit, enough to tell an oversized target.
+  const rows = await reader.read(where, columns, limit + 1);
   const lateProblem = ${bulkLimitProblem}(rows.length, limit);
   if (lateProblem) return { status: "oversized", count: rows.length, limit, message: lateProblem };
 

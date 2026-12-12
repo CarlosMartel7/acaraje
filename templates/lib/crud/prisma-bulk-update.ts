@@ -55,11 +55,12 @@ export function prismaBulkWhere(where: ${BulkWhere}, caseInsensitive: boolean): 
 export function prismaBulkReader(client: any, delegate: string, caseInsensitive: boolean): ${BulkReader} {
   return {
     count: (where) => client[delegate].count({ where: prismaBulkWhere(where, caseInsensitive) }),
-    read: (where, columns) =>
+    read: (where, columns, limit) =>
       client[delegate].findMany({
         where: prismaBulkWhere(where, caseInsensitive),
         select: Object.fromEntries(columns.map((column) => [column, true])),
         orderBy: { id: "asc" },
+        ...(limit !== undefined ? { take: limit } : {}),
       }),
   };
 }

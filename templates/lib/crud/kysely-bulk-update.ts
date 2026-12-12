@@ -72,12 +72,13 @@ export function kyselyBulkReader(db: ${Kysely}<any>, table: string, dialect: Bul
         .executeTakeFirst();
       return Number(row?.count ?? 0);
     },
-    read: async (where, columns) => {
-      const query = db
+    read: async (where, columns, limit) => {
+      let query = db
         .selectFrom(table)
         .select(columns as any)
         .where((eb) => kyselyBulkCondition(eb, where, table, dialect))
         .orderBy("id");
+      if (limit !== undefined) query = query.limit(limit);
       return (await (lock && dialect !== "sqlite" ? query.forUpdate() : query).execute()) as Record<string, unknown>[];
     },
   };

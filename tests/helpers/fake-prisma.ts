@@ -127,8 +127,10 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
         .map((name) => [
           name,
           {
-            findMany: async ({ where, select, orderBy }: any = {}) =>
-              ordered(tables()[name].filter((r) => matches(r, where)), orderBy).map((r) => pick(r, select)),
+            findMany: async ({ where, select, orderBy, take }: any = {}) =>
+              ordered(tables()[name].filter((r) => matches(r, where)), orderBy)
+                .slice(0, take ?? undefined)
+                .map((r) => pick(r, select)),
             count: async ({ where }: any = {}) => tables()[name].filter((r) => matches(r, where)).length,
             updateMany: async ({ where, data }: any) => {
               if (hooks.beforeUpdate?.(name, where, data, tables()[name]) === "skip") return { count: 0 };

@@ -848,6 +848,10 @@ One update changes at most 100 records. Set `ACARAJE_BULK_UPDATE_MAX_RECORDS` in
 to change that limit; every update runs in one transaction, so raise it only as far as your
 database's lock and request timeouts allow.
 
+The limit bounds every read too: a filter is read at most one record past it (records can start
+matching while a review is read), and a retry's list of records is checked against it before the
+database is queried.
+
 ### In the panel
 
 The record table offers **Update N selected** next to Delete selected while records are checked
