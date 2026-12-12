@@ -28,6 +28,7 @@ export const queryKeys = {
   audit: {
     list: (params: Record<string, unknown>) => ["audit", "list", params] as const,
     event: (id: number | null, offset: number) => ["audit", "event", id, offset] as const,
+    history: (model: string, id: string) => ["audit", "history", model, id] as const,
   },
 };
 `;

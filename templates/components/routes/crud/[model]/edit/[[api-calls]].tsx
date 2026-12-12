@@ -6,6 +6,7 @@ const useRouter = imp("useRouter@next/navigation")
 const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
 const useCrudRecord = imp("useCrudRecord@@/query/hooks/use-crud")
 const useCrudUpdate = imp("useCrudUpdate@@/query/hooks/use-crud")
+const useInvalidateRecordHistory = imp("useInvalidateRecordHistory@@/query/hooks/use-audit")
 const notify = imp("notify@@/lib/notify")
 
 export const writeCrudEditApiCalls = () => code`
@@ -18,6 +19,7 @@ export default function AcarajeCalls_crud_edit() {
   const { data: schemaData } = ${useSchemas}();
   const { data: record, isError: recordIsError, error: recordError } = ${useCrudRecord}(model, id);
   const updateMutation = ${useCrudUpdate}(model, id);
+  const invalidateHistory = ${useInvalidateRecordHistory}();
 
   const modelDef = ${useMemo}(
     () => schemaData?.models?.find((m) => m.name.toLowerCase() === model.toLowerCase()) ?? null,
@@ -25,12 +27,14 @@ export default function AcarajeCalls_crud_edit() {
   );
 
   // The error's details stay above the form, where the user fixes them.
+  // A saved change is a new audit event: the History tab reads the record's history again.
   const handleSubmit = async (data: Record<string, any>) => {
     await ${notify}.track(updateMutation.mutateAsync(data), {
       loading: "Saving changes…",
       success: "Changes saved",
       error: { title: \`Couldn't save the \${model} record\`, description: "See the details above the form." },
     });
+    void invalidateHistory(model, id);
   };
 
   return {

@@ -8,8 +8,9 @@
  * Every panel starts from its database's README AuditLogs template (the SQL as written, the
  * Prisma model through `prisma db push`) and capture triggers from src/audit/triggers.ts. The
  * panel's own handlers run: writes, both duplication flows, bulk deletes, and the audit list and
- * detail, against a client with a single connection so connection reuse is exercised; then two
- * accounts write at once over a pool, and each event must name its own account.
+ * detail, against a client with a single connection so connection reuse is exercised; then a
+ * record's history through Record History's endpoint; then two accounts write at once over a
+ * pool, and each event must name its own account.
  */
 import { cleanupProjects } from "../helpers/generated-project";
 import { TEST_ACTOR } from "../helpers/generated-module";
@@ -165,6 +166,87 @@ suite("Audit Logs in generated panels on real databases", () => {
           const [latest] = (await list()).events;
           expect(latest).toMatchObject({ operation: "DELETE", action: "Delete", actor: TEST_ACTOR, affectedCount: 1 });
           expect((await allEvents()).length).toBe(before + 1);
+        } finally {
+          await rig.close();
+        }
+      });
+
+      test("shows a record's history: only its own changes, Summary participation, paging, refresh after save, links and access", async () => {
+        const rig = await openPanelRig(dialect, orm, api, 1);
+        const { database, panel } = rig;
+        const t = q(dialect, "Product");
+        const idsWhere = async (condition: string) =>
+          (await database.query(`SELECT ${q(dialect, "id")} AS ${q(dialect, "id")} FROM ${t} WHERE ${condition} ORDER BY ${q(dialect, "id")}`)).map((row) => Number(row.id));
+        const history = async (id: number | string, extra: Record<string, string> = {}) => ok(await panel.history({ model: "Product", id: String(id), ...extra }));
+        try {
+          ok(await panel.create({ name: "Lamp", status: "DRAFT" }));
+          const [lamp] = await idsWhere(`${q(dialect, "name")} = 'Lamp'`);
+          ok(await panel.create({ name: "Desk", status: "DRAFT" }));
+          const [desk] = await idsWhere(`${q(dialect, "name")} = 'Desk'`);
+          expect((await history(lamp)).events.map((event: any) => event.operation)).toEqual(["INSERT"]);
+
+          // A save shows up at the top of the next read, with the record's own before and after.
+          ok(await panel.update(lamp, { status: "SOLD" }));
+          const saved = await history(lamp);
+          expect(saved).toMatchObject({ setup: { state: "ready", capturedTables: ["Product"] }, identity: { table: "Product", key: { id: String(lamp) } }, unidentifiable: null });
+          expect(saved.events[0]).toMatchObject({ operation: "UPDATE", action: "Update", actor: TEST_ACTOR, source: "panel", fields: ["status"], changes: [{ before: { status: "DRAFT" }, after: { status: "SOLD" } }] });
+
+          // A Detailed bulk event (two copies in one INSERT): each copy's history holds only its values.
+          ok(await panel.duplicate(lamp, 2));
+          const copies = await idsWhere(`${q(dialect, "name")} = 'Lamp' AND ${q(dialect, "id")} <> ${lamp}`);
+          expect(copies).toHaveLength(2);
+          for (const copy of copies) {
+            const [created] = (await history(copy)).events;
+            expect(created).toMatchObject({ operation: "INSERT", action: "Duplicate", affectedCount: 2 });
+            expect(created.changes).toEqual([{ after: expect.objectContaining({ id: copy, name: "Lamp" }) }]);
+          }
+
+          // A Summary event with keys: participation and the batch's fields, no values.
+          await rig.setCapture({ ...DETAILED, mode: "Summary", summaryKeys: true });
+          ok(await panel.update(desk, { status: "RESERVED" }));
+          // Without keys: in the global log only.
+          await rig.setCapture({ ...DETAILED, mode: "Summary", summaryKeys: false });
+          ok(await panel.update(desk, { status: "SOLD" }));
+          await rig.setCapture(DETAILED);
+          const deskEvents = (await history(desk)).events;
+          expect(deskEvents.map((event: any) => [event.operation, event.captureMode])).toEqual([
+            ["UPDATE", "Summary"],
+            ["INSERT", "Detailed"],
+          ]);
+          expect(deskEvents[0]).toMatchObject({ changes: [], fields: [], batchFields: ["status"] });
+
+          // Paging with the returned cursor visits each event once, in order.
+          for (let i = 0; i < 3; i++) await database.query(`UPDATE ${t} SET ${q(dialect, "name")} = ? WHERE ${q(dialect, "id")} = ?`, [`Lamp ${i}`, lamp]);
+          const everything = (await history(lamp)).events.map((event: any) => event.id);
+          expect(everything).toHaveLength(5);
+          const paged: number[] = [];
+          let cursor: string | undefined;
+          do {
+            const page = await history(lamp, { limit: "2", ...(cursor ? { cursor } : {}) });
+            paged.push(...page.events.map((event: any) => event.id));
+            cursor = page.nextCursor === null ? undefined : String(page.nextCursor);
+          } while (cursor);
+          expect(paged).toEqual(everything);
+
+          // Each event links to its own, separately protected, detail.
+          const linked = ok(await panel.auditRead("event", { id: String(everything[0]) })).event;
+          expect(linked).toMatchObject({ id: everything[0], tableName: "Product" });
+
+          // A deleted record's events stay in the global log; a reused key starts a new history.
+          ok(await panel.remove(copies[0]));
+          expect((await listEvents(panel, { table: "Product", record: String(copies[0]) })).events.map((event: any) => event.operation)).toEqual(["DELETE", "INSERT"]);
+          await database.query(`INSERT INTO ${t} (${q(dialect, "id")}, ${q(dialect, "name")}) VALUES (?, ?)`, [copies[0], "Reused"]);
+          const reused = await history(copies[0]);
+          expect(reused.events.map((event: any) => event.operation)).toEqual(["INSERT"]);
+          expect(reused.previousRecord).toMatchObject({ eventId: expect.any(Number) });
+
+          // Only the panel's models and valid ids, and only for a signed-in session.
+          expect((await panel.history({ model: "AuditLogs", id: "1" })).status).toBe(404);
+          expect((await panel.history({ model: "Product", id: "lamp" })).status).toBe(400);
+          panel.session.signedIn = false;
+          expect((await panel.history({ model: "Product", id: String(lamp) })).status).toBe(401);
+          expect((await panel.auditRead("event", { id: String(everything[0]) })).status).toBe(401);
+          panel.session.signedIn = true;
         } finally {
           await rig.close();
         }

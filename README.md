@@ -913,6 +913,20 @@ made it, what was captured and, for events that store records, each record's val
 time (a captured `null` is shown apart from a field that wasn't captured). Unknown actors and
 sources are shown as unknown. The page only reads: retention and cleanup stay with you.
 
+A record's page also has a **History** tab beside its details: a timeline of that record's
+captured events, newest first, loaded when the tab opens and again when it is reopened, after a
+save, or with **Refresh**; **Load more** reads earlier events. Each item is titled from the
+record's own change ("Price updated", "Record created"), with the time in your time zone, who
+made it and where it came from (or that they are unknown), and each field's value before and
+after, labeled in words. A captured `null` reads differently from a value that wasn't captured,
+long values and long lists of fields expand on request, and values are formatted the way the
+table shows them. A record that took part in a Summary event shows that, with the fields the
+whole batch changed listed separately. Every item links to its full event in Audit Logs, and the
+tab links to all of the record's events there, which is also where the events of a deleted
+record remain. The tab says so when capture isn't set up, the `AuditLogs` table isn't
+compatible, the table isn't captured, the history can't be read, or the model's records can't be
+identified in events.
+
 The panel reads the log through read-only endpoints behind the panel session: `GET /api/audit`
 and `GET /api/audit/<id>` in a REST panel, `audit.list` and `audit.event` in a tRPC one. The list
 is newest first (the event id breaks ties) and paged with the `cursor` it returns. It can be
@@ -931,6 +945,33 @@ otherwise. A `ready` answer also lists `capturedTables`, the tables with capture
 installed; it is empty while nothing is being recorded. The list reads only event metadata and changed field names. A record lookup has no
 index of its own: it reads the payloads of the events the other filters leave, so on a large log
 combine it with a table or a period.
+
+A record's own history comes from `GET /api/audit/history?model=<Model>&id=<id>` (REST) or
+`audit.history` (tRPC), behind the same session. It names the record the way its page does, and
+the panel turns that into the table and primary key the triggers store (an integer id in its
+canonical form, so `042` is record `42`). It returns only the events of that table whose stored
+records have exactly that key, newest first and paged with `cursor` (20 events by default, at
+most 50), and each event is cut down to that record on the server: a Detailed bulk event returns
+only this record's values, never another record's, and a Summary event with keys only says that
+the record took part, with the fields its whole batch changed listed apart. Summary events
+without keys never appear. Credential values and field names are withheld, and field names are
+the ones recorded with the event, even for fields no longer in the schema. Only the panel's
+models are answered: another name is not found.
+
+The history shows what the captured events can tell apart. A key can belong to more than one
+record over time: a record can be deleted and its key used again, or its key changed and the old
+one given to a new record, which leaves no deletion behind. So the history starts at the
+record's own beginning, the newest of these for its key: its creation (an `INSERT`), the update
+that moved it into the key, or a `DELETE` after which the key was used again (the history then
+starts after it). When older events with the key exist, they belong to an earlier record: the
+answer leaves them out and names where this record's history begins (`previousRecord`, with its
+`boundary`: `creation`, `key-change` or `deletion`), and they stay in the global log. A key that
+no captured event created, moved into or deleted shows every event with it. An update that
+changed the record's key (when the key column is captured) is marked with the old key
+(`keyChangedFrom`); older events are stored under that key and aren't followed. A model whose
+records audit events can't identify (no primary key, a composite one, or a key column the
+triggers never store) answers why (`unidentifiable`) instead of events. On MySQL this needs
+8.0.17 or later (`JSON_OVERLAPS`).
 
 ## Dashboard Technologies
 
