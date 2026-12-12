@@ -61,7 +61,7 @@ export function sameFunction(a: ${QualifiedName}, b: ${QualifiedName}): boolean 
 }
 
 /** Does an installed trigger have the identity a statement declares? */
-function matches(trigger: Triggers.InstalledTrigger, name: Triggers.ProposalTriggerName, dialect: Triggers.Dialect): boolean {
+export function matches(trigger: Triggers.InstalledTrigger, name: Triggers.ProposalTriggerName, dialect: Triggers.Dialect): boolean {
   // PostgreSQL names triggers per table; MySQL per database; SQLite per database file.
   if (trigger.name !== name.name) return false;
   if (dialect === "postgresql" && trigger.table !== name.table) return false;
