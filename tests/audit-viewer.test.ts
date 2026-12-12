@@ -75,11 +75,14 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a %s panel", (api) => {
     }
   });
 
-  test("tells a compatible table apart from active capture, naming the captured tables", () => {
+  test("tells a compatible table apart from active capture, naming the captured tables and when the catalog was read", () => {
     const viewer = read("components/routes/audit/index.tsx");
-    expect(viewer).toContain('data?.setup.state === "ready" && <CaptureStatus tables={data.setup.capturedTables} />');
+    expect(viewer).toContain('data?.setup.state === "ready" && <CaptureStatus capture={data.setup.capture} />');
     expect(viewer).toContain("No table is being captured");
-    expect(viewer).toContain("Capturing changes to {joinNames(tables)}.");
+    expect(viewer).toContain("Capturing changes to {joinNames(capture.tables)}. {readAt}");
+    expect(viewer).toContain('"As of the trigger catalog read on " + formatOccurredAt(capture.inspectedAt)');
+    expect(viewer).toContain("Which tables are captured is unknown");
+    expect(viewer).toContain("npx acaraje triggers sync");
     expect(viewer).toContain("Nothing is recorded until a table has capture triggers.");
     expect(viewer).not.toContain("Capture is set up");
   });

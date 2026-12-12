@@ -2,6 +2,7 @@ import { Command, Option } from "commander"
 import AcarajeInit from "./commands/init"
 import AcarajeUpdateSchema, { UpdateSchemaOptions } from "./commands/update-schema"
 import AcarajeDesign, { DesignOptions } from "./commands/design"
+import AcarajeTriggers, { TriggersOptions, TriggersSyncCommand } from "./commands/triggers"
 import { API_LAYERS, ApiLayer } from "./shared/api-layer"
 
 const program = new Command()
@@ -46,5 +47,26 @@ update
   .description(`${UPDATE_SCHEMA_DESCRIPTION} (same as \`acaraje update-schema\`)`)
   .option("--dry-run", DRY_RUN_DESCRIPTION)
   .action(async (opts: UpdateSchemaOptions) => AcarajeUpdateSchema(opts))
+
+// Trigger changes reviewed in the panel's Triggers and Audit Triggers pages.
+const triggers = program
+  .command("triggers")
+  .description("Prepare and apply trigger changes reviewed in the panel")
+
+triggers
+  .command("prepare <id>")
+  .description("Check a saved proposal, write its migration file, then offer to apply it to the database")
+  .option("--prepare-only", "Write the migration file without offering to apply it")
+  .action(async (id: string, opts: TriggersOptions) => AcarajeTriggers("prepare", id, opts))
+
+triggers
+  .command("apply <id>")
+  .description("Apply a prepared proposal to the database, after checking it still applies and asking for confirmation")
+  .action(async (id: string) => AcarajeTriggers("apply", id))
+
+triggers
+  .command("sync")
+  .description("Read the installed triggers again after SQL changed outside the panel, and report what changed")
+  .action(async () => TriggersSyncCommand())
 
 program.parse()

@@ -14,6 +14,7 @@ import writeUseRelationsHook from '../../templates/query/hooks/use-relations'
 import writeUseRoutinesHook from '../../templates/query/hooks/use-routines'
 import writeUseViewsHook from '../../templates/query/hooks/use-views'
 import writeUseSeedHook from '../../templates/query/hooks/use-seed'
+import writeUseTriggersHook from '../../templates/query/hooks/use-triggers'
 import writeUseAuditHook from '../../templates/query/hooks/use-audit'
 
 import writeTrpcInit from '../../templates/trpc/server/init'
@@ -29,6 +30,7 @@ import writeTrpcUseRelationsHook from '../../templates/trpc/hooks/use-relations'
 import writeTrpcUseRoutinesHook from '../../templates/trpc/hooks/use-routines'
 import writeTrpcUseViewsHook from '../../templates/trpc/hooks/use-views'
 import writeTrpcUseSeedHook from '../../templates/trpc/hooks/use-seed'
+import writeTrpcUseTriggersHook from '../../templates/trpc/hooks/use-triggers'
 import writeTrpcUseAuditHook from '../../templates/trpc/hooks/use-audit'
 
 type FileMap = Record<string, () => { toString(): string }>
@@ -60,6 +62,7 @@ const QUERY_HOOKS_FILES: Record<ApiLayer, FileMap> = {
     'use-routines.ts': writeUseRoutinesHook,
     'use-views.ts': writeUseViewsHook,
     'use-seed.ts': writeUseSeedHook,
+    'use-triggers.ts': writeUseTriggersHook,
     'use-audit.ts': writeUseAuditHook,
   },
   trpc: {
@@ -71,6 +74,7 @@ const QUERY_HOOKS_FILES: Record<ApiLayer, FileMap> = {
     'use-routines.ts': writeTrpcUseRoutinesHook,
     'use-views.ts': writeTrpcUseViewsHook,
     'use-seed.ts': writeTrpcUseSeedHook,
+    'use-triggers.ts': writeTrpcUseTriggersHook,
     'use-audit.ts': writeTrpcUseAuditHook,
   },
 }
