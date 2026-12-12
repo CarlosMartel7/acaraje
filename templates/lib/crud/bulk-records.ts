@@ -448,18 +448,53 @@ export interface BulkStoredDifference {
 }
 
 /**
- * The enabled triggers that run when a row of \`table\` is updated, from the last verified catalog
- * (managed audit triggers only record changes, so they are left out). Any timing counts: a BEFORE
- * trigger rewrites the new row, and an AFTER trigger (the only kind SQLite can use for it) updates
- * it again. Empty when the catalog isn't
- * verified, has none, or can't tell the table apart (a table of that name in several schemas):
- * the cause of a stored difference is named only when the catalog establishes it.
+ * The table an update wrote, as its database identifies it: the schema it resolved to (null on
+ * SQLite, whose catalog has none) and its name, compared the way the database compares table names.
  */
-export function updateTriggersOn(table: string, state: Triggers.ParsedTriggers = ${parsedTriggers}): string[] {
-  if (state.status !== "verified") return [];
-  const onTable = state.catalog.triggers.filter((t) => t.table.toLowerCase() === table.toLowerCase());
-  if (new Set(onTable.map((t) => t.schema ?? "")).size > 1) return [];
-  return onTable
+export interface BulkTableIdentity {
+  schema: string | null;
+  name: string;
+  caseInsensitive: boolean;
+}
+
+/**
+ * Reads an adapter's identity query (see BULK_TABLE_IDENTITY_SQL) into the table's identity: null
+ * when the database didn't resolve the table, or for a database without a trigger catalog.
+ */
+export function bulkTableIdentity(dialect: string, name: string, rows: Record<string, unknown>[]): BulkTableIdentity | null {
+  if (dialect === "sqlite") return { schema: null, name, caseInsensitive: true };
+  const row = rows[0];
+  if (!row || typeof row.db_schema !== "string") return null;
+  // MySQL compares table names case-insensitively unless lower_case_table_names is 0.
+  if (dialect === "mysql") return { schema: row.db_schema, name, caseInsensitive: Number(row.lower_names) !== 0 };
+  if (dialect === "postgresql") return { schema: row.db_schema, name, caseInsensitive: false };
+  return null;
+}
+
+/**
+ * What each database answers to identify a table, for bulkTableIdentity (with the table's name as
+ * the one parameter on PostgreSQL). PostgreSQL resolves the name the way the panel's own queries
+ * do, through the connection's search path; MySQL's catalog covers only the current database.
+ */
+export const BULK_TABLE_IDENTITY_SQL = {
+  postgresql:
+    "SELECT n.nspname AS db_schema FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass(quote_ident($1))",
+  mysql: "SELECT DATABASE() AS db_schema, @@lower_case_table_names AS lower_names",
+} as const;
+
+/**
+ * The enabled triggers that run when the identified table is updated, from the last verified
+ * catalog (managed audit triggers only record changes, so they are left out). Any timing counts: a
+ * BEFORE trigger rewrites the new row, and an AFTER trigger (the only kind SQLite can use for it)
+ * updates it again. A trigger counts only on the same schema and table, the name compared by the
+ * database's rules. Empty when the catalog isn't verified, has none, or the table couldn't be
+ * identified: the cause of a stored difference is named only when it is established.
+ */
+export function updateTriggersOn(table: BulkTableIdentity | null, state: Triggers.ParsedTriggers = ${parsedTriggers}): string[] {
+  if (!table || state.status !== "verified") return [];
+  const sameName = (name: string) => (table.caseInsensitive ? name.toLowerCase() === table.name.toLowerCase() : name === table.name);
+  return state.catalog.triggers
+    .filter((t) => (t.schema ?? null) === table.schema && sameName(t.table))
     .filter((t) => t.enabled !== false && t.events.includes("UPDATE"))
     .filter((t) => !(t.ownership.managed && t.ownership.kind === "audit"))
     .map((t) => t.name);
@@ -478,6 +513,8 @@ export interface BulkStore {
   update(id: string | number | bigint, values: Record<string, unknown>, guard: { row: Record<string, unknown>; where: BulkWhere }): Promise<boolean>;
   /** The transaction, as custom rules (BulkUpdateRules.checkRow) receive it. */
   tx: unknown;
+  /** Identifies the model's table in this transaction, to name its triggers (see bulkTableIdentity). */
+  table(): Promise<BulkTableIdentity | null>;
 }
 
 export interface BulkCommitOptions {
@@ -487,8 +524,6 @@ export interface BulkCommitOptions {
   rules: BulkUpdateRules | null;
   /** Reads outside the transaction, to explain a guarded write that found its record changed. */
   reader: BulkReader;
-  /** The model's table (its @@map name on Prisma), whose triggers explain stored differences. */
-  table: string;
   /** Why this database can't run the attempt atomically, or null when it can. */
   unsupported?(): Promise<string | null>;
   /** Runs the work in one database transaction, rolled back if it throws. */
@@ -690,7 +725,7 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
       const updated = changing.map((p) => p.id);
       const matching = pending.filter((p) => p.write.length === 0).map((p) => p.id);
       const stored = await storedDifferences(config, store.reader, changing);
-      const triggers = stored.length > 0 ? updateTriggersOn(options.table) : [];
+      const triggers = stored.length > 0 ? updateTriggersOn(await store.table()) : [];
       return {
         status: "updated",
         model: config.model,

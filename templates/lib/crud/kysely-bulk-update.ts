@@ -14,6 +14,9 @@ const commitBulkUpdate = imp("commitBulkUpdate@@/lib/crud/bulk-records");
 const bulkModel = imp("bulkModel@@/lib/crud/bulk-records");
 const BulkCommitResult = imp("t:BulkCommitResult@@/lib/crud/bulk-records");
 const BulkUpdateRules = imp("t:BulkUpdateRules@@/lib/crud/bulk-records");
+const BulkTableIdentity = imp("t:BulkTableIdentity@@/lib/crud/bulk-records");
+const bulkTableIdentity = imp("bulkTableIdentity@@/lib/crud/bulk-records");
+const BULK_TABLE_IDENTITY_SQL = imp("BULK_TABLE_IDENTITY_SQL@@/lib/crud/bulk-records");
 const describeKyselyError = imp("describeKyselyError@@/lib/crud/kysely-duplication");
 const AuditContext = imp("t:AuditContext@@/lib/audit/context");
 const prepareAuditContext = imp("prepareAuditContext@@/lib/audit/context");
@@ -102,6 +105,21 @@ function driverValue(kind: string, value: unknown, dialect: BulkDialect): unknow
   return value;
 }
 
+/** The model's table as this database identifies it, for naming its triggers. */
+async function kyselyTableIdentity(db: ${Kysely}<any>, table: string, dialect: BulkDialect): Promise<${BulkTableIdentity} | null> {
+  if (dialect === "sqlite") return ${bulkTableIdentity}(dialect, table, []);
+  let query;
+  if (dialect === "postgresql") {
+    // The shared text, with the table's name bound where it takes its one parameter.
+    const [before, after] = ${BULK_TABLE_IDENTITY_SQL}.postgresql.split("$1");
+    query = ${sql}<Record<string, unknown>>\`\${${sql}.raw(before)}\${table}\${${sql}.raw(after)}\`;
+  } else {
+    query = ${sql}<Record<string, unknown>>\`\${${sql}.raw(${BULK_TABLE_IDENTITY_SQL}.mysql)}\`;
+  }
+  const { rows } = await query.execute(db);
+  return ${bulkTableIdentity}(dialect, table, rows);
+}
+
 /** Why the table can't run an attempt atomically: on MySQL, a storage engine without transactions. */
 async function unsupportedTable(db: ${Kysely}<any>, table: string, dialect: BulkDialect): Promise<string | null> {
   if (dialect !== "mysql") return null;
@@ -128,7 +146,6 @@ export async function commitKyselyBulkUpdate(db: ${Kysely}<any>, options: Kysely
     limit: options.limit,
     rules: options.rules,
     reader: kyselyBulkReader(db, model, dialect),
-    table: model,
     unsupported: () => unsupportedTable(db, model, dialect),
     transaction: async (work) => {
       const prepared = await ${prepareAuditContext}(db, options.audit);
@@ -137,6 +154,7 @@ export async function commitKyselyBulkUpdate(db: ${Kysely}<any>, options: Kysely
         const outcome = await work({
           tx: trx,
           reader: kyselyBulkReader(trx, model, dialect, true),
+          table: () => kyselyTableIdentity(trx, model, dialect),
           update: async (id, values) => {
             const row = Object.fromEntries(Object.entries(values).map(([field, value]) => [field, driverValue(kinds.get(field) ?? "", value, dialect)]));
             const result = await trx.updateTable(model).set(row).where("id", "=", driverId(id)).executeTakeFirst();

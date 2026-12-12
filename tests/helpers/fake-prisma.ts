@@ -29,6 +29,7 @@ const LEDGER = "acarajeImportBatch";
  * - `tables()`: the committed rows.
  * - `hooks.beforeCreate`: runs before each create; throw from it to fail an insert part-way.
  * - `hooks.beforeUpdate`: runs before each updateMany (see its type).
+ * - `hooks.queryRaw`: answers raw queries the test recognizes (see its type).
  * - `transactions`: the options each $transaction call was given.
  * - `raw`: every raw statement. The database has no AuditLogs table, so Audit Logs' presence check
  *   answers 0 and no context marker is written.
@@ -45,13 +46,15 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
      * leave the matching rows unwritten and count none, as a trigger that skips a row does.
      */
     beforeUpdate?: (model: string, where: Record<string, unknown>, data: Row, rows: Row[]) => void | "skip";
+    /** Answers a raw query ($queryRawUnsafe) the test recognizes; undefined leaves the default answer. */
+    queryRaw?: (sql: string, params: unknown[]) => unknown[] | undefined;
   } = {};
   const transactions: unknown[] = [];
   const raw: RawStatement[] = [];
   const rawClient = (inTransaction: boolean) => ({
     $queryRawUnsafe: async (sql: string, ...params: unknown[]) => {
       raw.push({ sql, params, inTransaction });
-      return [{ present: 0 }];
+      return hooks.queryRaw?.(sql, params) ?? [{ present: 0 }];
     },
     $executeRawUnsafe: async (sql: string, ...params: unknown[]) => {
       raw.push({ sql, params, inTransaction });

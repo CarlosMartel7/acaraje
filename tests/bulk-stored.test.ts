@@ -146,13 +146,29 @@ describe("which triggers are named", () => {
       trigger({ name: "acaraje_audit", ownership: { managed: true, kind: "audit", version: 1, evidence: "comment" } }),
       trigger({ name: "elsewhere", table: "Payroll" }),
     ]);
-    expect(records.updateTriggersOn("employee", catalog)).toEqual(["before_trim", "after_upper"]);
-    expect(records.updateTriggersOn("Employee", NOT_INSPECTED)).toEqual([]);
+    // SQLite compares table names case-insensitively and has no schemas.
+    const sqliteTable = records.bulkTableIdentity("sqlite", "employee", []);
+    expect(records.updateTriggersOn(sqliteTable, catalog)).toEqual(["before_trim", "after_upper"]);
+    expect(records.updateTriggersOn(sqliteTable, NOT_INSPECTED)).toEqual([]);
   });
 
-  test("none when tables of that name in several schemas make the table ambiguous", () => {
-    const catalog = verified([trigger({ schema: "public" }), trigger({ schema: "archive", name: "other" })]);
-    expect(records.updateTriggersOn("Employee", catalog)).toEqual([]);
+  test("on the identified table only: its schema, and its name by the database's rules", () => {
+    const catalog = verified([
+      trigger({ name: "public_exact", schema: "public" }),
+      trigger({ name: "public_lower", schema: "public", table: "employee" }),
+      trigger({ name: "archive_exact", schema: "archive" }),
+    ]);
+    const postgres = records.bulkTableIdentity("postgresql", "Employee", [{ db_schema: "public" }]);
+    expect(records.updateTriggersOn(postgres, catalog)).toEqual(["public_exact"]);
+    // MySQL: case-insensitive names unless lower_case_table_names is 0.
+    expect(records.updateTriggersOn(records.bulkTableIdentity("mysql", "Employee", [{ db_schema: "public", lower_names: 1 }]), catalog)).toEqual([
+      "public_exact",
+      "public_lower",
+    ]);
+    expect(records.updateTriggersOn(records.bulkTableIdentity("mysql", "Employee", [{ db_schema: "public", lower_names: 0 }]), catalog)).toEqual(["public_exact"]);
+    // A table the database didn't resolve names nothing.
+    expect(records.bulkTableIdentity("postgresql", "Employee", [])).toBeNull();
+    expect(records.updateTriggersOn(null, catalog)).toEqual([]);
   });
 });
 

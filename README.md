@@ -904,7 +904,11 @@ The updated records are read back inside the same transaction. When the database
 other than the one submitted (a trigger rewrote it, or the column's type changed it), the result
 lists those records with the stored and submitted values side by side; they still count as updated.
 The result names the table's triggers as the likely cause only when the last verified trigger catalog
-lists enabled triggers that run on update for that table. Otherwise it gives no cause.
+lists enabled triggers that run on update for that table. The table is the one the database wrote,
+as the database identifies it inside the update: on PostgreSQL its schema and exact name (`Employee`
+and `employee` are different tables), on MySQL the current database (names compared as its
+`lower_case_table_names` setting does), and on SQLite its name in any case. Otherwise, or when the
+table can't be identified, it gives no cause.
 
 The confirm button is disabled while the update is being sent, so one confirmation sends one
 request. If the response is lost (the connection drops, or the server fails without answering), the

@@ -9,6 +9,8 @@ const commitBulkUpdate = imp("commitBulkUpdate@@/lib/crud/bulk-records");
 const bulkModel = imp("bulkModel@@/lib/crud/bulk-records");
 const BulkCommitResult = imp("t:BulkCommitResult@@/lib/crud/bulk-records");
 const BulkUpdateRules = imp("t:BulkUpdateRules@@/lib/crud/bulk-records");
+const bulkTableIdentity = imp("bulkTableIdentity@@/lib/crud/bulk-records");
+const BULK_TABLE_IDENTITY_SQL = imp("BULK_TABLE_IDENTITY_SQL@@/lib/crud/bulk-records");
 const describePrismaError = imp("describePrismaError@@/lib/crud/prisma-duplication");
 const auditedTransaction = imp("auditedTransaction@@/lib/audit/context");
 const AuditContext = imp("t:AuditContext@@/lib/audit/context");
@@ -99,7 +101,6 @@ export function commitPrismaBulkUpdate(prisma: any, options: PrismaBulkCommitOpt
     limit: options.limit,
     rules: options.rules,
     reader: prismaBulkReader(prisma, delegate, caseInsensitive),
-    table: options.table,
     unsupported: async () => {
       if (options.provider !== "mysql") return null;
       const rows: { engine: string | null }[] = await prisma.$queryRawUnsafe(
@@ -120,6 +121,13 @@ export function commitPrismaBulkUpdate(prisma: any, options: PrismaBulkCommitOpt
           work({
             tx,
             reader: prismaBulkReader(tx, delegate, caseInsensitive),
+            // The mapped table as the database identifies it (in this transaction), to name its triggers.
+            table: async () => {
+              const { provider, table } = options;
+              if (provider === "postgresql") return ${bulkTableIdentity}(provider, table, await tx.$queryRawUnsafe(${BULK_TABLE_IDENTITY_SQL}.postgresql, table));
+              if (provider === "mysql") return ${bulkTableIdentity}(provider, table, await tx.$queryRawUnsafe(${BULK_TABLE_IDENTITY_SQL}.mysql));
+              return ${bulkTableIdentity}(provider, table, []);
+            },
             update: async (id, values, guard) => {
               const held = Object.fromEntries(Object.keys(values).map((field) => [field, guard.row[field]]));
               const data = Object.fromEntries(Object.entries(values).map(([field, value]) => [field, prismaValue(kinds.get(field) ?? "", value)]));
