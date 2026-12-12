@@ -33,6 +33,7 @@ const VIEW_FILES = [
   "components/routes/crud/[model]/edit/index.tsx",
   "components/routes/crud/[model]/edit/[[api-calls]].tsx",
   "components/routes/crud/[model]/edit/record-history.tsx",
+  "components/routes/crud/[model]/edit/revert-edit.tsx",
   "app/acaraje/audit/page.tsx",
   "query/hooks/use-audit.ts",
 ];
@@ -66,6 +67,31 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a %s panel", (api) => {
     expect(hooks).toContain("staleTime: 0");
     const calls = read("components/routes/crud/[model]/edit/[[api-calls]].tsx");
     expect(calls).toMatch(/await notify\.track\(updateMutation\.mutateAsync\(data\)[\s\S]*?\);\s*void invalidateHistory\(model, id\);/);
+  });
+
+  test("offers Revert only on edits the server marked revertible, reviews current and restored values, and asks again after a change", () => {
+    const view = read("components/routes/crud/[model]/edit/record-history.tsx");
+    expect(view).toContain("event.revertible && onRevert");
+    expect(view).toMatch(/\{reverting && \(?\s*<RevertEditDialog\s+model=\{model\}\s+id=\{id\}\s+event=\{reverting\}/);
+    const dialog = read("components/routes/crud/[model]/edit/revert-edit.tsx");
+    for (const text of ["Revert this edit?", "Current value", "Restored value", "Revert edit", "Cancel", "This record changed since you opened this review"]) {
+      expect(dialog).toContain(text);
+    }
+    // A stale review is read again for a fresh confirmation; success says so without another action.
+    expect(dialog).toMatch(/reasonOf\(err\) === "changed"[\s\S]*?await preview\.refetch\(\)/);
+    expect(dialog).toMatch(/notify\.success\(\{\s*title: "Edit reverted",/);
+    expect(dialog).not.toContain("action:");
+
+    const hooks = read("query/hooks/use-audit.ts");
+    if (api === "rest") {
+      expect(hooks).toContain('"/api/audit/history/restore?"');
+      expect(hooks).toContain('fetch("/api/audit/history/restore", {');
+      expect(hooks).toContain("queryKeys.crud.all(model)");
+    } else {
+      expect(hooks).toContain("trpc.audit.restorePreview.queryOptions(");
+      expect(hooks).toMatch(/trpcClient\.audit\.restore\.mutate\(\{\s*model,\s*id,\s*event: eventId,\s*version,?\s*\}\)/);
+      expect(hooks).toContain("?.data?.reason");
+    }
   });
 
   test("tells apart an unidentifiable model, unconfigured capture, an incompatible table, a failed query, an uncaptured table and no events", () => {
