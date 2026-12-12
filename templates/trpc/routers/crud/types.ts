@@ -2,6 +2,7 @@ import { code, imp } from "ts-poet";
 
 const DuplicateOutcome = imp("t:DuplicateOutcome@@/lib/crud/duplicate-records");
 const BulkPreviewResult = imp("t:BulkPreviewResult@@/lib/crud/bulk-records");
+const BulkCommitResult = imp("t:BulkCommitResult@@/lib/crud/bulk-records");
 
 // Written to server/trpc/routers/crud/types.ts. Every generated server/trpc/routers/crud/models/
 // <Model>.ts implements this — the prisma and kysely flavors only differ in how they do it.
@@ -29,6 +30,8 @@ export interface CrudHandlers {
   /** Bulk Update's read-only review (lib/crud/bulk-records.ts). Optional so a protected handler
    *  file written before Bulk Update existed still satisfies it. */
   bulkPreview?(request: unknown): Promise<${BulkPreviewResult}>;
+  /** Bulk Update's confirmed write of a reviewed change, all or nothing. Optional like bulkPreview. */
+  bulkUpdate?(request: unknown): Promise<${BulkCommitResult}>;
 }
 `;
 

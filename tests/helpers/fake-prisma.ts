@@ -28,6 +28,7 @@ const LEDGER = "acarajeImportBatch";
  * - `created`: every committed create outside the ledger, in order.
  * - `tables()`: the committed rows.
  * - `hooks.beforeCreate`: runs before each create; throw from it to fail an insert part-way.
+ * - `hooks.beforeUpdate`: runs before each updateMany (see its type).
  * - `transactions`: the options each $transaction call was given.
  * - `raw`: every raw statement. The database has no AuditLogs table, so Audit Logs' presence check
  *   answers 0 and no context marker is written.
@@ -38,8 +39,11 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
   const created: { model: string; data: Row }[] = [];
   const hooks: {
     beforeCreate?: (model: string, data: Row) => void;
-    /** Runs before each updateMany; throw from it to fail an update part-way. */
-    beforeUpdate?: (model: string, where: Record<string, unknown>, data: Row) => void;
+    /**
+     * Runs before each updateMany with the rows it sees (a transaction's own); throw from it to
+     * fail an update part-way, or change a row to simulate a concurrent edit.
+     */
+    beforeUpdate?: (model: string, where: Record<string, unknown>, data: Row, rows: Row[]) => void;
   } = {};
   const transactions: unknown[] = [];
   const raw: RawStatement[] = [];
@@ -123,7 +127,7 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
               ordered(tables()[name].filter((r) => matches(r, where)), orderBy).map((r) => pick(r, select)),
             count: async ({ where }: any = {}) => tables()[name].filter((r) => matches(r, where)).length,
             updateMany: async ({ where, data }: any) => {
-              hooks.beforeUpdate?.(name, where, data);
+              hooks.beforeUpdate?.(name, where, data, tables()[name]);
               const rows = tables()[name].filter((r) => matches(r, where));
               const uniques = options.uniques?.[name] ?? [];
               for (const row of rows) {

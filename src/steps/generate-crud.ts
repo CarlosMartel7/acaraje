@@ -96,6 +96,9 @@ export function generateCRUD(
   baseDir: string = process.cwd(),
   // FIELDS.config.mappings from acaraje-design.json, already checked against `schema`.
   fieldMappings: FieldMapping[] = [],
+  // PANEL.config.routes.protected: routes update-schema keeps, whose custom rules generated code
+  // must not bypass (see bulkRulesPending).
+  protectedRoutes: string[] = [],
 ): void {
   if (orm !== "prisma" && orm !== "pure-sql") {
     throw new Error(`CRUD generation for orm "${orm}" is not implemented yet`);
@@ -208,8 +211,8 @@ export function generateCRUD(
 
     const { indexCode, idCode, optionsCode } =
       orm === "prisma"
-        ? generatePrismaRoutes(schema, currModel)
-        : generateKyselyRoutes(schema, currModel);
+        ? generatePrismaRoutes(schema, currModel, bulkRulesPending(currModel.name, protectedRoutes))
+        : generateKyselyRoutes(schema, currModel, bulkRulesPending(currModel.name, protectedRoutes));
 
     fs.mkdirSync(modelDir, { recursive: true })
     fs.mkdirSync(idDir, { recursive: true })
@@ -318,7 +321,15 @@ function sqlDialect(schema: PrismaSchema.ParsedSchema): S.SqlDialect {
   return schema.datasource!.provider as S.SqlDialect
 }
 
-function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: PrismaSchema.PrismaModel) {
+// A REST model whose record route ([id], its single-record update) is protected while its
+// collection route isn't: the regenerated Bulk Update handler stays off until the developer adds
+// the record route's custom rules to it (BULK_RULES). On tRPC one protected file holds every
+// handler of the model, so it never gets a Bulk Update its own code didn't opt into.
+function bulkRulesPending(model: string, protectedRoutes: string[]): boolean {
+  return protectedRoutes.includes(`${model}/[id]`) && !protectedRoutes.includes(model)
+}
+
+function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: PrismaSchema.PrismaModel, rulesPending: boolean) {
   // Prisma's `mode: "insensitive"` is supported on PostgreSQL/MongoDB but not in sqlite
   const caseInsensitive = schema.datasource?.provider !== "sqlite";
 
@@ -336,7 +347,7 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
 
     ${P.writeDeleteFoo(prisma, idKind)}
 
-    ${P.writeBulkUpdateFoo(currModel.name, modelVar, caseInsensitive)}
+    ${P.writeBulkUpdateFoo(currModel.name, modelVar, caseInsensitive, currModel.mapName ?? currModel.name, schema.datasource?.provider ?? "unknown", rulesPending)}
   `
 
   const idCode = code`
@@ -360,7 +371,7 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
   return { indexCode, idCode, optionsCode }
 }
 
-function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: PrismaSchema.PrismaModel) {
+function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: PrismaSchema.PrismaModel, rulesPending: boolean) {
   // Raw SQL's `ilike` is only understood by PostgreSQL — MySQL and SQLite fall back to `like`.
   const caseInsensitive = schema.datasource?.provider === "postgresql";
 
@@ -376,7 +387,7 @@ function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
 
     ${S.writeDeleteFoo(db, table)}
 
-    ${S.writeBulkUpdateFoo(db, table, sqlDialect(schema))}
+    ${S.writeBulkUpdateFoo(db, table, sqlDialect(schema), rulesPending)}
   `
 
   const idCode = code`

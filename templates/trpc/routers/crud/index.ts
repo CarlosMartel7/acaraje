@@ -68,15 +68,15 @@ const bulkInput = modelInput.extend({ target: ${z}.unknown(), changes: ${z}.unkn
 
 /** The model's handlers, when they implement Bulk Update; a protected handler file written before
  *  it existed doesn't. */
-function bulkHandlers(model: string): Required<Pick<${CrudHandlers}, "bulkPreview">> {
+function bulkHandlers(model: string): Required<Pick<${CrudHandlers}, "bulkPreview" | "bulkUpdate">> {
   const handlers = handlersFor(model);
-  if (!handlers.bulkPreview) {
+  if (!handlers.bulkPreview || !handlers.bulkUpdate) {
     throw new ${TRPCError}({
       code: "PRECONDITION_FAILED",
       message: \`Bulk Update isn't available for \${model}: its protected handlers predate Bulk Update\`,
     });
   }
-  return handlers as Required<Pick<${CrudHandlers}, "bulkPreview">>;
+  return handlers as Required<Pick<${CrudHandlers}, "bulkPreview" | "bulkUpdate">>;
 }
 
 export const crudRouter = ${router}({
@@ -152,6 +152,14 @@ export const crudRouter = ${router}({
     .mutation(({ input }) => {
       const { model, ...request } = input;
       return bulkHandlers(model).bulkPreview(request);
+    }),
+
+  /** Bulk Update's confirmed write of a reviewed change (see lib/crud/bulk-records.ts). */
+  bulkUpdate: ${protectedProcedure}
+    .input(bulkInput.extend({ reviewed: ${z}.unknown() }))
+    .mutation(({ input }) => {
+      const { model, ...request } = input;
+      return bulkHandlers(model).bulkUpdate(request);
     }),
 });
 `

@@ -848,6 +848,54 @@ One update changes at most 100 records. Set `ACARAJE_BULK_UPDATE_MAX_RECORDS` in
 to change that limit; every update runs in one transaction, so raise it only as far as your
 database's lock and request timeouts allow.
 
+### Review, then confirm
+
+Every update starts with a review: the exact records it targets (your selection, or every record
+the filter matches, across pages), their current values for the fields it writes, the proposed
+values, and how many records would change, already match or are excluded. Nothing is written
+until you confirm, and a confirmed update applies to exactly the reviewed records.
+
+A confirmed update runs in one transaction, recorded in Audit Logs as an Update. Inside it, each
+reviewed record is read again (and locked, on PostgreSQL and MySQL). The update stops, with
+nothing written, when a record:
+
+- no longer exists, or no longer matches the filter (records that started matching after the
+  review are never included);
+- changed since the review in a field the update writes (changes to other fields don't matter);
+- would hold the same unique value as another record of the update;
+- is refused by your own update rules (see below), or by a database constraint on its own
+  statement.
+
+The update then names those records and leaves you to decide. When the database refuses the
+update without naming a record, the whole update fails, and nothing is changed. Records that
+already hold every value are skipped, so their timestamps and triggers aren't touched. If the
+update uses **Current date** and local midnight passes before you confirm, it asks you to confirm
+the new date first.
+
+On MySQL, Bulk Update needs tables that can roll back a failed update (InnoDB). On a table using
+another storage engine, it is unavailable and says why.
+
+### Your own update rules
+
+The panel's own checks (eligible fields, value types, the limit) always apply. To add rules of
+your own, fill in `BULK_RULES` in the model's bulk handler (`app/api/crud/<Model>/route.ts`, or
+`server/trpc/routers/crud/models/<Model>.ts` with tRPC) and protect that route in
+`acaraje-design.json`. Its `checkRow` runs inside the update's transaction for every record the
+update would change, before anything is written, and can refuse a record with a message:
+
+```ts
+const BULK_RULES: BulkUpdateRules | null = {
+  checkRow: (tx, { id, before, changes }) =>
+    Number(changes.salary) > 10_000 ? "Salaries over 10,000 need a director's approval" : null,
+};
+```
+
+With REST, a model whose record route (`Product/[id]`) is protected but whose collection route
+(`Product`) isn't may enforce rules of its own in its single-record update, which Bulk Update
+would bypass. Its regenerated collection route sets `BULK_RULES` to `null`, which keeps Bulk
+Update off for the model until you add those rules there. A protected route written before Bulk
+Update existed doesn't offer it until you adopt the regenerated code.
+
 ## Audit Logs
 
 Audit Logs records changes to the tables you choose, made from the panel or from anywhere else

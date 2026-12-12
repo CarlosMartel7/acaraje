@@ -9,6 +9,16 @@ const BulkPreviewResult = imp("t:BulkPreviewResult@@/lib/crud/bulk-records");
 const BulkReader = imp("t:BulkReader@@/lib/crud/bulk-records");
 const BulkWhere = imp("t:BulkWhere@@/lib/crud/bulk-records");
 const buildKyselyFilter = imp("buildKyselyFilter@@/lib/crud/kysely-filters");
+const sql = imp("sql@kysely");
+const commitBulkUpdate = imp("commitBulkUpdate@@/lib/crud/bulk-records");
+const bulkModel = imp("bulkModel@@/lib/crud/bulk-records");
+const BulkCommitResult = imp("t:BulkCommitResult@@/lib/crud/bulk-records");
+const BulkUpdateRules = imp("t:BulkUpdateRules@@/lib/crud/bulk-records");
+const describeKyselyError = imp("describeKyselyError@@/lib/crud/kysely-duplication");
+const AuditContext = imp("t:AuditContext@@/lib/audit/context");
+const prepareAuditContext = imp("prepareAuditContext@@/lib/audit/context");
+const openAuditContext = imp("openAuditContext@@/lib/audit/context");
+const closeAuditContext = imp("closeAuditContext@@/lib/audit/context");
 
 // Written to lib/crud/kysely-bulk-update.ts for orm "pure-sql": the Bulk Update workflow
 // (lib/crud/bulk-records.ts) over Kysely.
@@ -22,6 +32,13 @@ export interface KyselyBulkOptions {
   /** The most records one attempt may change. */
   limit: number;
   dialect: BulkDialect;
+  /** The model's custom update rules, or null while they still have to be integrated. */
+  rules: ${BulkUpdateRules} | null;
+}
+
+export interface KyselyBulkCommitOptions extends KyselyBulkOptions {
+  /** Carried to the audit triggers: who updates, as an Update. */
+  audit: ${AuditContext};
 }
 
 /** An id as the drivers bind it: a bigint id travels as its digits. */
@@ -37,8 +54,12 @@ export function kyselyBulkCondition(eb: ${ExpressionBuilder}<any, any>, where: $
   return eb.and(conditions);
 }
 
-/** Reads the table's records through \`db\` (the client, or a transaction). */
-export function kyselyBulkReader(db: ${Kysely}<any>, table: string, dialect: BulkDialect): ${BulkReader} {
+/**
+ * Reads the table's records through \`db\` (the client, or a transaction). With \`lock\`, the rows
+ * read are locked until the transaction ends (FOR UPDATE), on PostgreSQL and MySQL; SQLite locks
+ * the whole database for a writing transaction instead.
+ */
+export function kyselyBulkReader(db: ${Kysely}<any>, table: string, dialect: BulkDialect, lock = false): ${BulkReader} {
   return {
     count: async (where) => {
       const row = await db
@@ -48,13 +69,14 @@ export function kyselyBulkReader(db: ${Kysely}<any>, table: string, dialect: Bul
         .executeTakeFirst();
       return Number(row?.count ?? 0);
     },
-    read: async (where, columns) =>
-      (await db
+    read: async (where, columns) => {
+      const query = db
         .selectFrom(table)
         .select(columns as any)
         .where((eb) => kyselyBulkCondition(eb, where, table, dialect))
-        .orderBy("id")
-        .execute()) as Record<string, unknown>[],
+        .orderBy("id");
+      return (await (lock && dialect !== "sqlite" ? query.forUpdate() : query).execute()) as Record<string, unknown>[];
+    },
   };
 }
 
@@ -65,6 +87,69 @@ export function previewKyselyBulkUpdate(db: ${Kysely}<any>, options: KyselyBulkO
     request: options.request,
     limit: options.limit,
     reader: kyselyBulkReader(db, options.model, options.dialect),
+    rules: options.rules,
+  });
+}
+
+/**
+ * A canonical bulk value (see readBulkValue) as the driver binds it: SQLite takes booleans as 1/0,
+ * MySQL's DATETIME takes "YYYY-MM-DD HH:MM:SS" (UTC, like every date the panel writes).
+ */
+function driverValue(kind: string, value: unknown, dialect: BulkDialect): unknown {
+  if (value === null) return null;
+  if (dialect === "sqlite" && kind === "boolean") return value ? 1 : 0;
+  if (dialect === "mysql" && kind === "datetime") return (value as string).replace("T", " ").replace(/Z$/, "");
+  return value;
+}
+
+/** Why the table can't run an attempt atomically: on MySQL, a storage engine without transactions. */
+async function unsupportedTable(db: ${Kysely}<any>, table: string, dialect: BulkDialect): Promise<string | null> {
+  if (dialect !== "mysql") return null;
+  const { rows } = await ${sql}<{ engine: string | null }>\`SELECT ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = \${table}\`.execute(db);
+  const engine = rows[0]?.engine;
+  return engine && engine.toUpperCase() !== "INNODB"
+    ? "Bulk Update needs a transactional table, and " + table + " uses the " + engine + " storage engine, which can't roll back a failed update"
+    : null;
+}
+
+/**
+ * Commits a reviewed bulk change in one transaction (see lib/crud/bulk-records.ts). The reviewed
+ * rows are read with FOR UPDATE where the database has it, so they can't change before they are
+ * written; each is then updated by id.
+ */
+export async function commitKyselyBulkUpdate(db: ${Kysely}<any>, options: KyselyBulkCommitOptions): Promise<${BulkCommitResult}> {
+  const { dialect, model } = options;
+  const config = ${bulkModel}(model);
+  const kinds = new Map(config.available ? config.fields.map((f) => [f.name, f.kind]) : []);
+
+  return ${commitBulkUpdate}({
+    model,
+    request: options.request,
+    limit: options.limit,
+    rules: options.rules,
+    reader: kyselyBulkReader(db, model, dialect),
+    unsupported: () => unsupportedTable(db, model, dialect),
+    transaction: async (work) => {
+      const prepared = await ${prepareAuditContext}(db, options.audit);
+      return db.transaction().execute(async (trx) => {
+        const audited = await ${openAuditContext}(trx, prepared);
+        const outcome = await work({
+          tx: trx,
+          reader: kyselyBulkReader(trx, model, dialect, true),
+          update: async (id, values) => {
+            const row = Object.fromEntries(Object.entries(values).map(([field, value]) => [field, driverValue(kinds.get(field) ?? "", value, dialect)]));
+            await trx.updateTable(model).set(row).where("id", "=", driverId(id)).execute();
+            // The row is locked (or, on SQLite, the database is) since it was read in this
+            // transaction, so it is still there as read. MySQL may count only rows whose stored
+            // value changed, so the affected count isn't a reliable check here.
+            return true;
+          },
+        });
+        await ${closeAuditContext}(trx, audited);
+        return outcome;
+      });
+    },
+    describeError: ${describeKyselyError},
   });
 }
 `;

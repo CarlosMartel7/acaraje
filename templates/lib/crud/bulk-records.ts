@@ -7,6 +7,8 @@ const parseBulkIds = imp("parseBulkIds@@/lib/crud/bulk-update");
 const bulkIdKey = imp("bulkIdKey@@/lib/crud/bulk-update");
 const bulkLimitProblem = imp("bulkLimitProblem@@/lib/crud/bulk-update");
 const effectiveChanges = imp("effectiveChanges@@/lib/crud/bulk-update");
+const sameBulkValue = imp("sameBulkValue@@/lib/crud/bulk-update");
+const bulkValueKey = imp("bulkValueKey@@/lib/crud/bulk-update");
 const plainBulkValue = imp("plainBulkValue@@/lib/crud/bulk-update");
 const resolveBulkToday = imp("resolveBulkToday@@/lib/crud/bulk-update");
 const usesToday = imp("usesToday@@/lib/crud/bulk-update");
@@ -15,6 +17,7 @@ const BulkAssignment = imp("t:BulkAssignment@@/lib/crud/bulk-update");
 const BulkChange = imp("t:BulkChange@@/lib/crud/bulk-update");
 const BulkFieldIssue = imp("t:BulkFieldIssue@@/lib/crud/bulk-update");
 const ModelBulkConfig = imp("t:ModelBulkConfig@@/lib/crud/bulk-update");
+const BulkField = imp("t:BulkField@@/lib/crud/bulk-update");
 const resolveListQuery = imp("resolveListQuery@@/lib/crud/resolve-filters");
 const ResolvedGroup = imp("t:ResolvedGroup@@/lib/crud/resolve-filters");
 const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
@@ -291,6 +294,8 @@ export function proposedChanges(changes: ${BulkChange}[]): BulkProposedChange[] 
 export interface BulkPreviewOptions {
   model: string;
   request: unknown;
+  /** The model's custom update rules; null while they still have to be integrated (see BulkUpdateRules). */
+  rules: BulkUpdateRules | null;
   /** The most records one attempt may change (lib/crud/bulk-update.ts readBulkUpdateLimit). */
   limit: number;
   reader: BulkReader;
@@ -307,6 +312,7 @@ export interface BulkPreviewOptions {
 export async function previewBulkUpdate(options: BulkPreviewOptions): Promise<BulkPreviewResult> {
   const config = bulkModel(options.model);
   if (!config.available) return { status: "unavailable", reason: config.reason };
+  if (!options.rules) return { status: "unavailable", reason: rulesPendingReason(config.model) };
   const request = parseBulkRequest(options.request);
   const today = attemptToday(request, options.now);
   const patch = ${parseBulkPatch}(config, request.changes, today);
@@ -333,6 +339,337 @@ export async function previewBulkUpdate(options: BulkPreviewOptions): Promise<Bu
     },
   };
 }
+
+/**
+ * A model's own update rules, which Bulk Update runs inside its transaction. A generated handler
+ * passes an empty set (the panel's own checks are always applied). A model whose single-record
+ * update handler was customized (its protected route or handler file) passes null until the same
+ * rules are added here, and Bulk Update stays unavailable for it until then.
+ */
+export interface BulkUpdateRules<Tx = any> {
+  /**
+   * Called for each record the attempt would change, inside the transaction and before anything is
+   * written: \`before\` holds the record's current values of the written fields, \`changes\` the
+   * values it would get. Return a message to refuse the record (nothing is written), or null.
+   */
+  checkRow?(tx: Tx, row: { id: string; before: Record<string, unknown>; changes: Record<string, unknown> }): Promise<string | null> | string | null;
+}
+
+export function rulesPendingReason(model: string): string {
+  return "Bulk Update is off for " + model + " until its custom update rules are added to its bulk handler (BULK_RULES)";
+}
+
+/** What a confirmed attempt carries back from its review: the fixed ids and the values it showed. */
+export interface BulkReviewed {
+  ids: string[];
+  /** The Current date the review showed, when the change uses it. */
+  today?: string;
+  /** Per reviewed id, the written fields' values the review showed (BulkReviewRow.current). */
+  current: Record<string, Record<string, unknown>>;
+}
+
+/** Why a reviewed record stops a confirmed attempt. */
+export type BulkConflictReason = "missing" | "not-matching" | "changed" | "collision" | "rejected";
+
+export interface BulkConflict {
+  id: string;
+  reason: BulkConflictReason;
+  message: string;
+  /** For "changed": each written field that changed since the review, with the latest value and the proposed one. */
+  fields?: { field: string; reviewed: unknown; latest: unknown; proposed: unknown }[];
+  /** For "collision": the other reviewed records that would hold the same unique value. */
+  with?: string[];
+}
+
+export type BulkCommitResult =
+  | {
+      status: "updated";
+      model: string;
+      today?: string;
+      /** Records whose update committed, in review order. */
+      updated: string[];
+      /** Records that already held every value, so nothing was written to them. */
+      matching: string[];
+      counts: { updated: number; match: number };
+    }
+  /** Nothing was written: these reviewed records need the admin's decision. */
+  | { status: "conflict"; conflicts: BulkConflict[] }
+  /** Nothing was written: the database refused the update without naming a record. */
+  | { status: "failed"; message: string }
+  /** Nothing was written: local midnight passed since the review, so Current date changed. */
+  | { status: "date-changed"; reviewed: string | null; today: string }
+  | Exclude<BulkPreviewResult, { status: "ready" }>;
+
+/** What each adapter does inside a confirmed attempt's transaction. */
+export interface BulkStore {
+  /** Reads (and, where the database supports it, locks) the targeted rows. */
+  reader: BulkReader;
+  /**
+   * Writes \`values\` (canonical, see readBulkValue) to the record. \`guard\` is the record as read in
+   * this transaction (and the filter, for a filtered target): an adapter that can't lock rows
+   * writes only while the record still holds it, and returns false when it no longer does.
+   */
+  update(id: string | number | bigint, values: Record<string, unknown>, guard: { row: Record<string, unknown>; where: BulkWhere }): Promise<boolean>;
+  /** The transaction, as custom rules (BulkUpdateRules.checkRow) receive it. */
+  tx: unknown;
+}
+
+export interface BulkCommitOptions {
+  model: string;
+  request: unknown;
+  limit: number;
+  rules: BulkUpdateRules | null;
+  /** Reads outside the transaction, to explain a guarded write that found its record changed. */
+  reader: BulkReader;
+  /** Why this database can't run the attempt atomically, or null when it can. */
+  unsupported?(): Promise<string | null>;
+  /** Runs the work in one database transaction, rolled back if it throws. */
+  transaction<T>(work: (store: BulkStore) => Promise<T>): Promise<T>;
+  /** The adapter's reading of a constraint error. */
+  describeError(err: unknown): { kind: "unique" | "reference"; detail?: string } | null;
+  now?: Date;
+}
+
+/** Reads the reviewed part of a commit request. */
+export function parseBulkReviewed(input: unknown): BulkReviewed {
+  const body = isObject(input) ? input : {};
+  const reviewed = isObject(body.reviewed) ? body.reviewed : null;
+  if (!reviewed || !isObject(reviewed.current)) {
+    throw new BulkUpdateError(400, "A confirmed update needs the review it confirms: reviewed { ids, current }");
+  }
+  if (reviewed.today !== undefined && typeof reviewed.today !== "string") throw new BulkUpdateError(400, "reviewed.today must be a date");
+  const current: Record<string, Record<string, unknown>> = {};
+  for (const [id, values] of Object.entries(reviewed.current)) {
+    if (!isObject(values)) throw new BulkUpdateError(400, "reviewed.current must hold each record's reviewed values");
+    current[id] = values;
+  }
+  return {
+    ids: stringIds(reviewed.ids, "reviewed.ids"),
+    ...(typeof reviewed.today === "string" ? { today: reviewed.today } : {}),
+    current,
+  };
+}
+
+// Thrown inside the transaction to roll it back with what stopped it.
+class RowWriteFailure extends Error {
+  constructor(readonly id: string, readonly cause: unknown) {
+    super("A bulk row write failed");
+  }
+}
+class RowChangedDuringWrite extends Error {
+  constructor(readonly id: string) {
+    super("A bulk row changed during the write");
+  }
+}
+
+function changedFields(
+  changes: ${BulkChange}[],
+  reviewed: Record<string, unknown>,
+  row: Record<string, unknown>,
+): NonNullable<BulkConflict["fields"]> {
+  return changes
+    .filter((change) => !${sameBulkValue}(change.field, reviewed[change.field.name], row[change.field.name]))
+    .map((change) => ({
+      field: change.field.name,
+      reviewed: ${plainBulkValue}(change.field, reviewed[change.field.name]),
+      latest: ${plainBulkValue}(change.field, row[change.field.name]),
+      proposed: ${plainBulkValue}(change.field, change.value),
+    }));
+}
+
+function changedConflict(id: string, fields: NonNullable<BulkConflict["fields"]>): BulkConflict {
+  return { id, reason: "changed", message: "Changed since the review: " + fields.map((f) => f.field).join(", "), fields };
+}
+
+const EXCLUSION_MESSAGES: Record<BulkExclusionReason, string> = {
+  missing: "No longer exists",
+  "not-matching": "No longer matches the filter",
+};
+
+/**
+ * Records of the batch that would end up holding the same value of a single-column unique field:
+ * every one of them is involved, including one that already holds it. NULLs never collide.
+ */
+function collisions(rows: Record<string, unknown>[], changes: ${BulkChange}[]): BulkConflict[] {
+  const conflicts = new Map<string, BulkConflict>();
+  for (const change of changes) {
+    if (!change.field.unique || change.value === null) continue;
+    const holders = new Map<string, string[]>();
+    for (const row of rows) {
+      // Every record ends up holding the shared value, the ones that already hold it included.
+      const key = ${bulkValueKey}(change.field, change.value);
+      const id = ${bulkIdKey}(row[${BULK_ID_FIELD}]);
+      holders.set(key, [...(holders.get(key) ?? []), id]);
+    }
+    for (const ids of holders.values()) {
+      if (ids.length < 2) continue;
+      for (const id of ids) {
+        const others = ids.filter((other) => other !== id);
+        const existing = conflicts.get(id);
+        conflicts.set(id, {
+          id,
+          reason: "collision",
+          message: (existing ? existing.message + "; " : "") + change.field.label + " must be unique, and records " + others.join(", ") + " would get the same value",
+          with: [...new Set([...(existing?.with ?? []), ...others])],
+        });
+      }
+    }
+  }
+  return [...conflicts.values()];
+}
+
+function constraintMessage(described: { kind: "unique" | "reference"; detail?: string }, fields: ${BulkField}[]): string {
+  const labels = described.detail
+    ?.split(",")
+    .map((column) => fields.find((f) => f.name === column.trim())?.label ?? column.trim())
+    .join(", ");
+  return described.kind === "unique"
+    ? "Another record already has this " + (labels ?? "unique value")
+    : "Refers to a record that doesn't exist" + (labels ? " (" + labels + ")" : "");
+}
+
+/**
+ * Commits a reviewed bulk change, all or nothing, in one transaction. Inside it the reviewed
+ * records are read again (locked where the database can): a record that is gone, stopped matching
+ * the filter, or whose written fields changed since the review stops the attempt, as do unique
+ * values the batch would share and the model's own rules. Records that already hold every value
+ * are skipped, so their timestamps and triggers stay untouched. A record the database refuses is
+ * named when its own statement failed; otherwise the attempt fails as a whole. Nothing is ever
+ * written to find out which record a failure belongs to.
+ */
+export async function commitBulkUpdate(options: BulkCommitOptions): Promise<BulkCommitResult> {
+  const config = bulkModel(options.model);
+  if (!config.available) return { status: "unavailable", reason: config.reason };
+  if (!options.rules) return { status: "unavailable", reason: rulesPendingReason(config.model) };
+  const rules = options.rules;
+  const request = parseBulkRequest(options.request);
+  const reviewed = parseBulkReviewed(options.request);
+
+  const today = attemptToday(request, options.now);
+  if (${usesToday}(request.changes) && today && today !== (reviewed.today ?? null)) {
+    return { status: "date-changed", reviewed: reviewed.today ?? null, today };
+  }
+  const patch = ${parseBulkPatch}(config, request.changes, today);
+  if (!patch.ok) return { status: "invalid", issues: patch.issues };
+  const changes = patch.changes;
+
+  if (reviewed.ids.length === 0) return { status: "invalid", issues: [{ message: "No records are left to update" }] };
+  for (const id of reviewed.ids) {
+    const values = reviewed.current[id];
+    const missing = changes.find((change) => !values || !(change.field.name in values));
+    if (missing) throw new BulkUpdateError(400, "Review the change again: the review doesn't show " + missing.field.label + " for record " + id);
+  }
+
+  const unsupported = await options.unsupported?.();
+  if (unsupported) return { status: "unavailable", reason: unsupported };
+
+  // The reviewed ids are the whole target; a filtered attempt also keeps only those still matching.
+  const target: BulkTarget =
+    request.target.mode === "selected"
+      ? { mode: "selected", ids: reviewed.ids }
+      : { mode: "filter", filters: request.target.filters, within: reviewed.ids };
+  const filter = target.mode === "filter" ? resolveTargetFilter(config.model, target.filters) : null;
+  const columns = reviewColumns(config.model, changes);
+
+  try {
+    return await options.transaction(async (store): Promise<BulkCommitResult> => {
+      const read = await readTarget(config, target, store.reader, columns, options.limit);
+      if ("status" in read) return read;
+
+      const conflicts: BulkConflict[] = read.excluded.map((e) => ({ id: e.id, reason: e.reason, message: EXCLUSION_MESSAGES[e.reason] }));
+      for (const row of read.rows) {
+        const id = ${bulkIdKey}(row[${BULK_ID_FIELD}]);
+        const fields = changedFields(changes, reviewed.current[id], row);
+        if (fields.length > 0) conflicts.push(changedConflict(id, fields));
+      }
+      if (conflicts.length > 0) return { status: "conflict", conflicts };
+
+      const pending = read.rows.map((row) => ({ row, id: ${bulkIdKey}(row[${BULK_ID_FIELD}]), write: ${effectiveChanges}(changes, row) }));
+      const changing = pending.filter((p) => p.write.length > 0);
+      conflicts.push(...collisions(read.rows, changes));
+      for (const p of changing) {
+        const before = Object.fromEntries(p.write.map((c) => [c.field.name, ${plainBulkValue}(c.field, p.row[c.field.name])]));
+        const after = Object.fromEntries(p.write.map((c) => [c.field.name, ${plainBulkValue}(c.field, c.value)]));
+        const refusal = await rules.checkRow?.(store.tx, { id: p.id, before, changes: after });
+        if (refusal) conflicts.push({ id: p.id, reason: "rejected", message: refusal });
+      }
+      if (conflicts.length > 0) return { status: "conflict", conflicts };
+
+      const where: BulkWhere = { filter };
+      for (const p of changing) {
+        const values = Object.fromEntries(p.write.map((c) => [c.field.name, c.value]));
+        let written: boolean;
+        try {
+          written = await store.update(p.row[${BULK_ID_FIELD}] as string | number | bigint, values, { row: p.row, where });
+        } catch (err) {
+          throw new RowWriteFailure(p.id, err);
+        }
+        if (!written) throw new RowChangedDuringWrite(p.id);
+      }
+      const updated = changing.map((p) => p.id);
+      const matching = pending.filter((p) => p.write.length === 0).map((p) => p.id);
+      return {
+        status: "updated",
+        model: config.model,
+        ...(today ? { today } : {}),
+        updated,
+        matching,
+        counts: { updated: updated.length, match: matching.length },
+      };
+    });
+  } catch (err) {
+    if (err instanceof RowWriteFailure) {
+      const described = options.describeError(err.cause);
+      if (described) return { status: "conflict", conflicts: [{ id: err.id, reason: "rejected", message: constraintMessage(described, changes.map((c) => c.field)) }] };
+      // The driver's message can carry hosts, credentials or row values, so it stays in the server log.
+      console.error("Bulk update was refused", err.cause);
+      return { status: "failed", message: "The database refused the update, so nothing was changed. Try again, or cancel." };
+    }
+    if (err instanceof RowChangedDuringWrite) return { status: "conflict", conflicts: [await explainChangedRow(options.reader, config, err.id, filter, changes, reviewed)] };
+    throw err;
+  }
+}
+
+/** Why a guarded write found its record changed: read again, outside the rolled-back attempt. */
+async function explainChangedRow(
+  reader: BulkReader,
+  config: ${ModelBulkConfig},
+  id: string,
+  filter: ${ResolvedGroup} | null,
+  changes: ${BulkChange}[],
+  reviewed: BulkReviewed,
+): Promise<BulkConflict> {
+  const ids = idsOf(config, [id]);
+  const columns = [${BULK_ID_FIELD}, ...changes.map((c) => c.field.name)];
+  const [row] = await reader.read({ ids }, columns);
+  if (!row) return { id, reason: "missing", message: EXCLUSION_MESSAGES.missing };
+  if (filter && (await reader.count({ ids, filter })) === 0) return { id, reason: "not-matching", message: EXCLUSION_MESSAGES["not-matching"] };
+  const fields = changedFields(changes, reviewed.current[id], row);
+  return fields.length > 0 ? changedConflict(id, fields) : { id, reason: "changed", message: "Changed while the update was being written" };
+}
+`;
+
+const BulkUpdateRulesType = imp("t:BulkUpdateRules@@/lib/crud/bulk-records");
+
+/**
+ * The BULK_RULES declaration of a model's bulk handler: the project's own update rules, which
+ * Bulk Update runs inside its transaction. \`pending\` when the model's single-record update handler
+ * is protected (customized): Bulk Update then stays off for the model until those rules are added
+ * here, so it can't bypass them.
+ */
+export const writeBulkRulesDeclaration = (pending: boolean) =>
+  pending
+    ? code`
+// This model's record route is protected in acaraje-design.json, so its update handler may enforce
+// rules of its own. Bulk Update stays off for the model until the same rules are added here, e.g.
+//   const BULK_RULES: BulkUpdateRules | null = { checkRow: (tx, { id, before, changes }) => null };
+// and this file is protected too.
+const BULK_RULES: ${BulkUpdateRulesType} | null = null;
+`
+    : code`
+// Bulk Update's hook for this model's own update rules (see BulkUpdateRules): checkRow runs inside
+// the attempt's transaction for every record it would change, and can refuse one.
+const BULK_RULES: ${BulkUpdateRulesType} | null = {};
 `;
 
 export default writeBulkRecords;
