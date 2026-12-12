@@ -8,6 +8,7 @@ import writeSchemaDiagramLib from '../../templates/lib/schema-diagram'
 import writeSchemaDiagramLayoutLib from '../../templates/lib/schema-diagram-layout'
 import writeNotify from '../../templates/lib/notify'
 import writeAcarajeRoutes from '../../templates/lib/acaraje-routes'
+import writeViewPaths from '../../templates/lib/views/paths'
 
 import writeConnectionBadgeComponent from '../../templates/components/connection-badge'
 import writeSidebarComponent from '../../templates/components/sidebar'
@@ -31,6 +32,7 @@ import writeCrudNewApiCalls from '../../templates/components/routes/crud/[model]
 import writeCrudNewContent from '../../templates/components/routes/crud/[model]/new/index'
 import writeCrudEditApiCalls from '../../templates/components/routes/crud/[model]/edit/[[api-calls]]'
 import writeCrudEditContent from '../../templates/components/routes/crud/[model]/edit/index'
+import writeRecordHistory from '../../templates/components/routes/crud/[model]/edit/record-history'
 
 import writeDashboardApiCalls from '../../templates/components/routes/dashboard/[[api-calls]]'
 import writeDashboardContent from '../../templates/components/routes/dashboard/index'
@@ -58,6 +60,8 @@ import writeRelationsConstants from '../../templates/components/routes/relations
 import writeRoutinesApiCalls from '../../templates/components/routes/routines/[[api-calls]]'
 import writeRoutinesContent from '../../templates/components/routes/routines/index'
 import writeRoutineDetail from '../../templates/components/routes/routines/detail'
+import writeViewsContent from '../../templates/components/routes/views/index'
+import writeViewRowsContent from '../../templates/components/routes/views/view-rows'
 import writeSchemasApiCalls from '../../templates/components/routes/schemas/[[api-calls]]'
 import writeSchemaEnumsTab from '../../templates/components/routes/schemas/enums'
 import writeSchemasContent from '../../templates/components/routes/schemas/index'
@@ -117,6 +121,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/new/index.tsx': writeCrudNewContent,
   'routes/crud/[model]/edit/[[api-calls]].tsx': writeCrudEditApiCalls,
   'routes/crud/[model]/edit/index.tsx': writeCrudEditContent,
+  'routes/crud/[model]/edit/record-history.tsx': writeRecordHistory,
   'routes/crud/fields/file-field.tsx': writeFileField,
   'routes/crud/fields/file-picker-dialog.tsx': writeFilePickerDialog,
   'routes/crud/fields/color-field.tsx': writeColorField,
@@ -153,6 +158,8 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/routines/[[api-calls]].tsx': writeRoutinesApiCalls,
   'routes/routines/detail.tsx': writeRoutineDetail,
   'routes/routines/index.tsx': writeRoutinesContent,
+  'routes/views/index.tsx': writeViewsContent,
+  'routes/views/view-rows.tsx': writeViewRowsContent,
 
   'routes/schemas/[[api-calls]].tsx': writeSchemasApiCalls,
   'routes/schemas/enums.tsx': writeSchemaEnumsTab,
@@ -224,4 +231,7 @@ export function generateComponents(
   // acarajePath must resolve under the same app/<projectName>/... folder the pages actually get
   // generated under (see generate-front-end.ts) — never hardcoded to "acaraje".
   fs.writeFileSync(path.join(libDir, "acaraje-routes.ts"), writeAcarajeRoutes(sanitizeProjectName(name)).toString())
+  // The Database Views pages' URLs, used by the sidebar and the views pages.
+  fs.mkdirSync(path.join(libDir, "views"), { recursive: true })
+  fs.writeFileSync(path.join(libDir, "views", "paths.ts"), writeViewPaths().toString())
 }

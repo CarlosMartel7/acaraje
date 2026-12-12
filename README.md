@@ -36,6 +36,8 @@ The generated app comes with:
   **Relations** (foreign keys with their columns and actions) and **Functions & Procedures**
   (PostgreSQL and MySQL routines, with their definitions where the database shows them), each
   compared with the database's own catalog (see [Schema metadata](#schema-metadata)).
+- **Database Views** — read-only pages over the views installed in your database, with the same
+  search, filters and sorting as model tables (see [Database Views](#database-views)).
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
 - A **drive** page to browse, upload, open, download and delete files in MinIO, Google Cloud
   Storage or Vercel Blob (see [Drive and file storage](#drive-and-file-storage)).
@@ -567,6 +569,48 @@ Routine definitions are saved in the panel's source and shown to every signed-in
 panel's role access only to routines whose bodies they may read. Other databases are not
 inspected: their declarations stay unverified.
 
+### Database Views
+
+**Database Views** (in the sidebar, under the models) lists every view the last catalog read found,
+and opens each one as a read-only table: search, filters, sorting and pagination work as on a model's
+table, on the server, and only on the columns the catalog verified. There is no create, edit,
+duplicate, delete, seed or import for a view, and nothing on the page writes to the database.
+
+- **Which views:** the same rules as the [schema metadata](#schema-metadata) catalog read. On
+  PostgreSQL, ordinary views in the connection's search path that the panel's role owns or may
+  `SELECT` from (materialized views and views installed by extensions aren't listed); on MySQL, the
+  connection's database; on SQLite, the database file. A view declared in `schema.sql` never becomes
+  a model.
+- **Columns:** a column can be filtered and sorted when its type is text, a number, a boolean or a
+  date and time. Other types (arrays, `uuid` on PostgreSQL, times of day, and columns the database
+  gives no type, such as SQLite's `COUNT(*)`) are shown but can't be filtered or sorted. SQLite
+  dates can't be filtered in Prisma panels, which store them in a different format.
+- **Row order:** a view has no key, so rows are ordered by the column you sort by, then by every
+  other sortable column in the view's order, and the page says so. Pages are read with an offset:
+  rows that change while you page through may repeat or be skipped, and rows equal in every sortable
+  column may swap places.
+- **When the database changes:** the pages read `lib/parsed-views.ts`, which only `acaraje init` and
+  `acaraje update-schema` refresh. If reading a view fails while the panel runs with `next dev`, the
+  page checks the database catalog to say why: the view was dropped or its columns changed (run
+  `npx acaraje update-schema`), or the database can't be reached. A deployed panel doesn't run those
+  checks: it says the view couldn't be read and logs the error on the server. Every read, deployed or
+  not, also confirms that the name still belongs to a view: if a table (or anything else) was created
+  under it, the page refuses to read it and asks you to run `npx acaraje update-schema`, because a
+  table may hold rows the view never showed.
+
+**Removing a page:** in a panel started with `next dev`, **Remove page** on a view's page takes it
+out of the panel: the sidebar, Database Views, its address and its API reads (and exports) no longer
+reach it, while the view stays in the database. Removed pages are listed under **Removed pages** on
+Database Views, with **Restore page**. The choices are saved in `acaraje.views.json` in your project
+root (`{ "removed": [view ids] }`). Commit it: a deployed panel uses the file it was built with and
+can't change it. `acaraje update-schema` never rewrites the file, so a removed page stays removed
+after synchronizing, also when its view is dropped and created again. If the file doesn't hold a
+list of ids, every view's page is hidden until it is fixed.
+
+A view's definition and the tables it reads are collected with the catalog, but the pages don't
+show them, and only the definitions the panel's role may see (on PostgreSQL, views it owns) are
+saved in the panel's source.
+
 ### Data Export
 
 Each model's CRUD table has an **Export** button. It downloads every record matching the table's
@@ -1002,6 +1046,20 @@ made it, what was captured and, for events that store records, each record's val
 time (a captured `null` is shown apart from a field that wasn't captured). Unknown actors and
 sources are shown as unknown. The page only reads: retention and cleanup stay with you.
 
+A record's page also has a **History** tab beside its details: a timeline of that record's
+captured events, newest first, loaded when the tab opens and again when it is reopened, after a
+save, or with **Refresh**; **Load more** reads earlier events. Each item is titled from the
+record's own change ("Price updated", "Record created"), with the time in your time zone, who
+made it and where it came from (or that they are unknown), and each field's value before and
+after, labeled in words. A captured `null` reads differently from a value that wasn't captured,
+long values and long lists of fields expand on request, and values are formatted the way the
+table shows them. A record that took part in a Summary event shows that, with the fields the
+whole batch changed listed separately. Every item links to its full event in Audit Logs, and the
+tab links to all of the record's events there, which is also where the events of a deleted
+record remain. The tab says so when capture isn't set up, the `AuditLogs` table isn't
+compatible, the table isn't captured, the history can't be read, or the model's records can't be
+identified in events.
+
 The panel reads the log through read-only endpoints behind the panel session: `GET /api/audit`
 and `GET /api/audit/<id>` in a REST panel, `audit.list` and `audit.event` in a tRPC one. The list
 is newest first (the event id breaks ties) and paged with the `cursor` it returns. It can be
@@ -1020,6 +1078,33 @@ otherwise. A `ready` answer also lists `capturedTables`, the tables with capture
 installed; it is empty while nothing is being recorded. The list reads only event metadata and changed field names. A record lookup has no
 index of its own: it reads the payloads of the events the other filters leave, so on a large log
 combine it with a table or a period.
+
+A record's own history comes from `GET /api/audit/history?model=<Model>&id=<id>` (REST) or
+`audit.history` (tRPC), behind the same session. It names the record the way its page does, and
+the panel turns that into the table and primary key the triggers store (an integer id in its
+canonical form, so `042` is record `42`). It returns only the events of that table whose stored
+records have exactly that key, newest first and paged with `cursor` (20 events by default, at
+most 50), and each event is cut down to that record on the server: a Detailed bulk event returns
+only this record's values, never another record's, and a Summary event with keys only says that
+the record took part, with the fields its whole batch changed listed apart. Summary events
+without keys never appear. Credential values and field names are withheld, and field names are
+the ones recorded with the event, even for fields no longer in the schema. Only the panel's
+models are answered: another name is not found.
+
+The history shows what the captured events can tell apart. A key can belong to more than one
+record over time: a record can be deleted and its key used again, or its key changed and the old
+one given to a new record, which leaves no deletion behind. So the history starts at the
+record's own beginning, the newest of these for its key: its creation (an `INSERT`), the update
+that moved it into the key, or a `DELETE` after which the key was used again (the history then
+starts after it). When older events with the key exist, they belong to an earlier record: the
+answer leaves them out and names where this record's history begins (`previousRecord`, with its
+`boundary`: `creation`, `key-change` or `deletion`), and they stay in the global log. A key that
+no captured event created, moved into or deleted shows every event with it. An update that
+changed the record's key (when the key column is captured) is marked with the old key
+(`keyChangedFrom`); older events are stored under that key and aren't followed. A model whose
+records audit events can't identify (no primary key, a composite one, or a key column the
+triggers never store) answers why (`unidentifiable`) instead of events. On MySQL this needs
+8.0.17 or later (`JSON_OVERLAPS`).
 
 ## Dashboard Technologies
 

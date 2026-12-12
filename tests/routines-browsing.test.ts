@@ -117,7 +117,7 @@ describe("lib/routines.ts", () => {
     expect(routinesLib(panel(unavailable)).routineList()).toEqual(unavailable);
     expect(routinesLib(panel(unavailable)).routineDetail("x")).toBeNull();
 
-    const sqlite = verified({ dialect: "sqlite", tables: [], routines: null, unavailable: [{ section: "routines", kind: "unsupported", reason: "SQLite has no stored routines." }] });
+    const sqlite = verified({ dialect: "sqlite", tables: [], routines: null, views: null, unavailable: [{ section: "routines", kind: "unsupported", reason: "SQLite has no stored routines." }] });
     expect(routinesLib(panel(sqlite)).routineList()).toMatchObject({ routines: null, unavailable: [{ section: "routines", kind: "unsupported" }] });
   });
 });

@@ -315,7 +315,7 @@ describe("MySQL + Kysely + tRPC", () => {
 
     const products = tableOf(dir, "products");
     expect(products.checks).toEqual([expect.objectContaining({ status: "unverified", declared: expect.objectContaining({ name: "price_positive" }) })]);
-    expect(readMetadataSet(dir).schemaMetadata!.unavailable).toEqual([
+    expect(readMetadataSet(dir).schemaMetadata!.unavailable.filter((entry) => !entry.section.startsWith("view"))).toEqual([
       expect.objectContaining({ section: "checks", kind: "unsupported" }),
       expect.objectContaining({ section: "routine-definitions", kind: "inaccessible" }),
     ]);
@@ -405,11 +405,15 @@ describe("runtime browsing", () => {
     // and has the contract's columns, and which tables have capture triggers, change outside any
     // update-schema run, so lib/audit checks them live (README, Audit Logs).
     const AUDIT_RUNTIME_CHECKS = ["lib/audit/context.ts", "lib/audit/queries.ts"];
+    // Database Views explain a failed read from the catalog, only in a panel started with next dev
+    // (tests/view-pages.test.ts shows a deployed panel never does).
+    const VIEW_FAILURE_DIAGNOSIS = ["lib/views/read.ts"];
 
-    test(`no page or endpoint reads the catalog, other than Audit Logs' setup checks (${api})`, () => {
+    test(`no page or endpoint reads the catalog, other than Audit Logs' setup checks and local view diagnosis (${api})`, () => {
       expect(runtimeFiles.length).toBeGreaterThan(20);
       const readers = runtimeFiles.filter((file) => /information_schema|pg_catalog|sqlite_master|pragma_|acaraje-catalog/i.test(fs.readFileSync(file, "utf-8")));
-      expect(readers.map((file) => path.relative(dir, file)).filter((file) => !AUDIT_RUNTIME_CHECKS.includes(file))).toEqual([]);
+      const allowed = [...AUDIT_RUNTIME_CHECKS, ...VIEW_FAILURE_DIAGNOSIS];
+      expect(readers.map((file) => path.relative(dir, file)).filter((file) => !allowed.includes(file))).toEqual([]);
     });
 
     test(`the metadata endpoints are read-only and need a session (${api})`, () => {

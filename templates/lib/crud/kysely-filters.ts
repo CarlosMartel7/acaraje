@@ -13,8 +13,9 @@ const ResolvedNode = imp("t:ResolvedNode@@/lib/crud/resolve-filters");
 const ResolvedRelation = imp("t:ResolvedRelation@@/lib/crud/resolve-filters");
 const ResolvedSort = imp("t:ResolvedSort@@/lib/crud/resolve-filters");
 
-// Written to lib/crud/kysely-filters.ts for orm "pure-sql" only: the Kysely adapter for the
-// shared rules in lib/crud/resolve-filters.ts. Mirrors prisma-filters.ts — keep them in sync.
+// Written to lib/crud/kysely-filters.ts: the Kysely adapter for the shared rules in
+// lib/crud/resolve-filters.ts. Pure-SQL panels' lists use it, and so do every panel's Database Views
+// pages (lib/views/read.ts), whichever the ORM. Mirrors prisma-filters.ts — keep them in sync.
 const writeKyselyFilters = () => code`
 /**
  * Compiles a query resolved by lib/crud/resolve-filters.ts into Kysely 'where' / 'orderBy'
@@ -47,8 +48,10 @@ interface Scope {
   depth: number;
 }
 
+// A whole identifier, never split on ".": a column name may hold one (a view's unaliased
+// "COUNT(o.id)" in MySQL, say).
 function ref(scope: Scope, field: string) {
-  return ${sql}.ref(scope.alias ? scope.alias + "." + field : field);
+  return scope.alias ? ${sql}.id(scope.alias, field) : ${sql}.id(field);
 }
 
 /** 'field' (i)like 'pattern', where 'pattern' was built from escapeLike() pieces. */

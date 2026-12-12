@@ -11,6 +11,7 @@ const readAuditEvent = imp("readAuditEvent@@/lib/audit/contract");
 const readAuditMetadata = imp("readAuditMetadata@@/lib/audit/contract");
 const AuditEventMetadata = imp("t:AuditEventMetadata@@/lib/audit/contract");
 const AuditRecordChange = imp("t:AuditRecordChange@@/lib/audit/contract");
+const AuditRecordKey = imp("t:AuditRecordKey@@/lib/audit/contract");
 const isCredentialField = imp("isCredentialField@@/lib/crud/duplication");
 
 type Dialect = "postgresql" | "mysql" | "sqlite";
@@ -57,6 +58,22 @@ function fragments(dialect: Dialect) {
     mysql: `COALESCE(JSON_CONTAINS(JSON_EXTRACT(${p}, '$.records[*].key.*'), JSON_QUOTE(?)), 0) = 1`,
     sqlite: `CASE WHEN json_valid(${p}) THEN CASE WHEN json_type(${p}, '$.records') = 'array' THEN EXISTS (SELECT 1 FROM json_each(${p}, '$.records') AS r, json_each(CASE WHEN r.type = 'object' THEN CASE WHEN json_type(r.value, '$.key') = 'object' THEN r.value END END, '$.key') AS k WHERE k.value = ?) ELSE 0 END ELSE 0 END`,
   }[dialect];
+  // Whether one of the event's records has exactly this key: the parameter is the key's JSON, its
+  // columns in primary-key order (SQLite compares the JSON text, PostgreSQL and MySQL the values).
+  const recordKey = {
+    postgresql: `EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${p}->'records') = 'array' THEN ${p}->'records' ELSE '[]'::jsonb END) AS r(value) WHERE r.value->'key' = ?::jsonb)`,
+    mysql: `COALESCE(JSON_OVERLAPS(JSON_EXTRACT(${p}, '$.records[*].key'), JSON_ARRAY(CAST(? AS JSON))), 0) = 1`,
+    sqlite: `CASE WHEN json_valid(${p}) THEN CASE WHEN json_type(${p}, '$.records') = 'array' THEN EXISTS (SELECT 1 FROM json_each(${p}, '$.records') AS r WHERE r.type = 'object' AND json_type(r.value, '$.key') = 'object' AND json_extract(r.value, '$.key') = json(?)) ELSE 0 END ELSE 0 END`,
+  }[dialect];
+  // Whether one of the event's records with exactly this key moved into it: an update stores the
+  // record under its new key, with the key column's old value in before. Parameters: the key's
+  // JSON, the key column (on MySQL and SQLite as the JSON path keyColumnPath gives, read from the
+  // whole stored record), and the key's text, which the old value must differ from.
+  const recordKeyMovedIn = {
+    postgresql: `EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${p}->'records') = 'array' THEN ${p}->'records' ELSE '[]'::jsonb END) AS r(value) WHERE r.value->'key' = ?::jsonb AND jsonb_typeof(r.value->'before') = 'object' AND (r.value->'before'->>(?::text)) <> ?)`,
+    mysql: `EXISTS (SELECT 1 FROM JSON_TABLE(${p}, '$.records[*]' COLUMNS (k JSON PATH '$.key', v JSON PATH '$')) AS r WHERE r.k = CAST(? AS JSON) AND JSON_TYPE(JSON_EXTRACT(r.v, ?)) NOT IN ('NULL', 'OBJECT', 'ARRAY') AND JSON_UNQUOTE(JSON_EXTRACT(r.v, ?)) <> ?)`,
+    sqlite: `CASE WHEN json_valid(${p}) THEN CASE WHEN json_type(${p}, '$.records') = 'array' THEN EXISTS (SELECT 1 FROM json_each(${p}, '$.records') AS r WHERE r.type = 'object' AND json_type(r.value, '$.key') = 'object' AND json_extract(r.value, '$.key') = json(?) AND json_type(r.value, ?) NOT IN ('null', 'object', 'array') AND CAST(json_extract(r.value, ?) AS TEXT) <> ?) ELSE 0 END ELSE 0 END`,
+  }[dialect];
   const at = `(SELECT ${occurredAt} FROM ${t} WHERE ${c("id")} = ?)`;
   // The capture triggers' names start with the prefix; its underscores are escaped for LIKE.
   const triggerName = `'${AUDIT_TRIGGER_PREFIX.replace(/_/g, "\\_")}%'`;
@@ -73,6 +90,8 @@ function fragments(dialect: Dialect) {
       sqlite: `SELECT DISTINCT tbl_name AS "name" FROM sqlite_master WHERE type = 'trigger' AND name LIKE ${triggerName} ESCAPE '\\' ORDER BY 1`,
     }[dialect],
     list: `SELECT ${metadata}, ${fields} AS ${c("fields")} FROM ${t}`,
+    // Record History reads whole payloads, a short page at a time, to project one record's changes.
+    history: `SELECT ${metadata}, ${c("payload")} FROM ${t}`,
     detail: `SELECT ${metadata}, ${c("payload")} FROM ${t} WHERE ${c("id")} = ? AND ${c("operation")} <> 'CONTEXT'`,
     event: `${c("operation")} <> 'CONTEXT'`,
     table: `${c("tableName")} = ?`,
@@ -82,8 +101,13 @@ function fragments(dialect: Dialect) {
     since,
     until,
     record,
+    recordKey,
+    recordKeyMovedIn,
     // After the cursor event in newest-first order (occurredAt, then id, descending).
     after: `(${occurredAt} < ${at} OR (${occurredAt} = ${at} AND ${c("id")} < ?))`,
+    // Before it in that order: newer than the event; fromEvent includes the event itself.
+    newer: `(${occurredAt} > ${at} OR (${occurredAt} = ${at} AND ${c("id")} > ?))`,
+    fromEvent: `(${occurredAt} > ${at} OR (${occurredAt} = ${at} AND ${c("id")} >= ?))`,
     order: ` ORDER BY ${occurredAt} DESC, ${c("id")} DESC LIMIT `,
   };
 }
@@ -261,6 +285,174 @@ export async function readAuditEventDetail(query: AuditQuery, input: AuditEventI
       }
     : null;
   return { setup, event: { ...metadata, fields: payload.payload.fields, payloadError: null, records } };
+}
+
+/** How many events a Record History page holds by default. */
+export const RECORD_HISTORY_PAGE = 20;
+
+/**
+ * Which record's history to read, and which page. \`model\` and \`id\` are the record page's own
+ * (the URL's); \`cursor\` is the id of the last event of the previous page.
+ */
+export const recordHistoryInput = ${z}.object({
+  model: ${z}.string().trim().min(1).max(255),
+  id: ${z}.string().min(1).max(1000),
+  // Null on the first page: tRPC's infinite queries send their initial cursor as null.
+  cursor: ${z}.coerce.number().int().positive().nullish(),
+  limit: ${z}.coerce.number().int().min(1).max(50).default(RECORD_HISTORY_PAGE),
+});
+export type RecordHistoryInput = ${z}.infer<typeof recordHistoryInput>;
+
+/** Who a record is in audit events: its table and canonical key. */
+export interface RecordHistoryIdentity {
+  table: string;
+  key: ${AuditRecordKey};
+}
+
+/**
+ * One event of a record's history, projected to that record on the server.
+ *   Detailed: \`changes\` holds the record's own captured values (usually one change; more when one
+ *     panel transaction changed the record more than once). \`fields\` names the fields they hold.
+ *   Summary: the event stores only the record's key. \`changes\` is empty, and \`batchFields\` lists
+ *     the fields the event changed across its whole batch, not necessarily in this record.
+ * \`keyChangedFrom\` is the record's previous key when this event changed it: older events are
+ * stored under that key and aren't part of this history.
+ */
+export interface RecordHistoryItem extends ${AuditEventMetadata} {
+  fields: string[];
+  changes: { before?: Record<string, unknown>; after?: Record<string, unknown> }[];
+  batchFields: string[] | null;
+  keyChangedFrom: string | null;
+  /** Set when the payload can't be read: no values or fields are shown. */
+  payloadError: string | null;
+}
+
+/**
+ * Where a record's history begins, when events of an earlier record with the same key exist:
+ *   deletion    the key's newest DELETE, after which the key was used again; the history starts
+ *               after it.
+ *   creation    the record's own creation (the key's newest INSERT); older events with the key
+ *               belong to an earlier record, such as one whose key was changed away.
+ *   key-change  the update that moved this record into the key; older events with the key belong
+ *               to the record that had it before.
+ * \`eventId\` is that event. A creation or key change is named only when older events exist.
+ */
+export interface RecordHistoryStart {
+  eventId: number;
+  occurredAt: string;
+  boundary: "deletion" | "creation" | "key-change";
+}
+
+/**
+ * A record's history. \`identity\` is null, with \`unidentifiable\` saying why, when the model's
+ * records can't be found in audit events. \`previousRecord\` says where the record's own history
+ * begins when older events with its key belong to an earlier record; those stay in the global log.
+ */
+export interface RecordHistoryResult {
+  setup: AuditSetup;
+  identity: RecordHistoryIdentity | null;
+  unidentifiable: string | null;
+  events: RecordHistoryItem[];
+  /** Pass as \`cursor\` for the next page; null on the last one. */
+  nextCursor: number | null;
+  previousRecord: RecordHistoryStart | null;
+}
+
+const sameKey = (a: Record<string, unknown>, b: ${AuditRecordKey}): boolean => {
+  const names = Object.keys(b);
+  return Object.keys(a).length === names.length && names.every((name) => a[name] === b[name]);
+};
+
+// The record's own part of one event: its matching records' values, credentials withheld, and the
+// field names they hold (in the event's order, then any others), never another record's.
+function projectRecordEvent(row: Record<string, unknown>, key: ${AuditRecordKey}): RecordHistoryItem {
+  const { payload, ...metadata } = ${readAuditEvent}(row);
+  const empty = { fields: [], changes: [], batchFields: null, keyChangedFrom: null };
+  if (!payload.ok) return { ...metadata, ...empty, payloadError: payload.reason };
+  const eventFields = payload.payload.fields.filter((name) => !${isCredentialField}({ name }));
+  // A Summary event stored only the key: the record took part, and the field names are the batch's.
+  if (metadata.captureMode === "Summary") return { ...metadata, ...empty, batchFields: eventFields, payloadError: null };
+  const own = (payload.payload.records ?? []).filter((record) => sameKey(record.key, key));
+  const changes = own.map((record) => ({
+    ...(record.before ? { before: withoutCredentials(record.before) } : {}),
+    ...(record.after ? { after: withoutCredentials(record.after) } : {}),
+  }));
+  const captured = new Set(changes.flatMap((change) => [...Object.keys(change.before ?? {}), ...Object.keys(change.after ?? {})]));
+  const fields = [...eventFields.filter((name) => captured.has(name)), ...[...captured].filter((name) => !eventFields.includes(name))];
+  // An update that changed the key itself is stored under the new key, its old value in before.
+  const [column] = Object.keys(key);
+  const previous = changes.map((change) => change.before?.[column]).find((value) => value !== undefined && value !== null && String(value) !== key[column]);
+  return { ...metadata, fields, changes, batchFields: null, keyChangedFrom: previous === undefined ? null : String(previous), payloadError: null };
+}
+
+/**
+ * The JSON path of a key column inside a stored record's before values (MySQL, SQLite), its name
+ * quoted as a path member.
+ */
+const keyColumnPath = (column: string): string => '$.before."' + column.replace(/\\\\/g, "\\\\\\\\").replace(/"/g, '\\\\"') + '"';
+
+/**
+ * The newest events of one record, a page at a time: the events of \`identity.table\` that store
+ * exactly \`identity.key\` (Detailed events and Summary events with keys), newest first with the
+ * event id breaking ties, from the record's own beginning (see RecordHistoryStart). A key no event
+ * created, moved into or deleted shows every event with it. Each event is projected to the record
+ * before it leaves the server.
+ */
+export async function readRecordHistory(
+  query: AuditQuery,
+  identity: RecordHistoryIdentity,
+  page: { cursor?: number | null; limit: number },
+): Promise<Omit<RecordHistoryResult, "unidentifiable">> {
+  const setup = await readAuditSetup(query);
+  const none = { setup, identity, events: [], nextCursor: null, previousRecord: null };
+  if (setup.state !== "ready") return none;
+
+  const keyJson = JSON.stringify(identity.key);
+  const [column] = Object.keys(identity.key);
+  const base = [SQL.event, SQL.table, SQL.recordKey];
+  const baseParams: unknown[] = [identity.table, keyJson];
+  const newest = async (conditions: string[], params: unknown[]) => {
+    const [row] = await query(numbered(SQL.list + " WHERE " + conditions.join(" AND ") + SQL.order + "1"), params);
+    return row ? ${readAuditMetadata}(row) : null;
+  };
+
+  // Where this record's own events begin: the newest of the key's deletion (exclusive), its
+  // creation and a move into it (both inclusive). A key changed away leaves no deletion behind, so
+  // a creation or a move-in is what tells a new record apart from the one that had the key.
+  const movedInParams = ${dialect === "postgresql" ? "[keyJson, column, identity.key[column]]" : "[keyJson, keyColumnPath(column), keyColumnPath(column), identity.key[column]]"};
+  const candidates = [
+    { boundary: "deletion" as const, event: await newest([...base, SQL.operation], [...baseParams, "DELETE"]) },
+    { boundary: "creation" as const, event: await newest([...base, SQL.operation], [...baseParams, "INSERT"]) },
+    { boundary: "key-change" as const, event: await newest([SQL.event, SQL.table, SQL.recordKeyMovedIn], [identity.table, ...movedInParams]) },
+  ];
+  // occurredAt is ISO 8601 UTC in one format, so text order is time order; the id breaks ties.
+  const start = candidates
+    .filter((candidate) => candidate.event !== null)
+    .map((candidate) => ({ boundary: candidate.boundary, eventId: candidate.event!.id, occurredAt: candidate.event!.occurredAt }))
+    .reduce<RecordHistoryStart | null>(
+      (latest, candidate) =>
+        !latest || candidate.occurredAt > latest.occurredAt || (candidate.occurredAt === latest.occurredAt && candidate.eventId > latest.eventId) ? candidate : latest,
+      null,
+    );
+
+  const where = [...base];
+  const params = [...baseParams];
+  let previousRecord: RecordHistoryStart | null = null;
+  if (start) {
+    where.push(start.boundary === "deletion" ? SQL.newer : SQL.fromEvent);
+    params.push(start.eventId, start.eventId, start.eventId);
+    // A deletion always ends an earlier record; a creation or a move-in does only when older
+    // events with the key exist.
+    const older = start.boundary === "deletion" ? null : await newest([...base, SQL.after], [...baseParams, start.eventId, start.eventId, start.eventId]);
+    if (start.boundary === "deletion" || older) previousRecord = start;
+  }
+  if (page.cursor) {
+    where.push(SQL.after);
+    params.push(page.cursor, page.cursor, page.cursor);
+  }
+  const rows = await query(numbered(SQL.history + " WHERE " + where.join(" AND ") + SQL.order + (page.limit + 1)), params);
+  const events = rows.slice(0, page.limit).map((row) => projectRecordEvent(row, identity.key));
+  return { ...none, events, nextCursor: rows.length > page.limit ? events[events.length - 1].id : null, previousRecord };
 }
 `;
 

@@ -18,7 +18,8 @@
     "test:better-auth": "jest --runInBand tests/better-auth-e2e",
     "test:blob": "jest --runInBand tests/vercel-blob-e2e",
     "test:audit-db": "jest --runInBand tests/audit-db",
-    "test:postgres": "jest --runInBand tests/postgres-catalog"
+    "test:postgres": "jest --runInBand tests/postgres-catalog",
+    "test:mysql": "jest --runInBand tests/mysql-catalog"
   },
   "keywords": [],
   "author": "",

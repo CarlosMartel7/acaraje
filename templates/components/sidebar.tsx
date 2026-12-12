@@ -13,6 +13,7 @@ const Cloud = imp("Cloud@lucide-react")
 const Upload = imp("Upload@lucide-react")
 const FolderOpen = imp("FolderOpen@lucide-react")
 const ScrollText = imp("ScrollText@lucide-react")
+const Eye = imp("Eye@lucide-react")
 const ChevronDown = imp("ChevronDown@lucide-react")
 const Shrimp = imp("Shrimp@lucide-react")
 const LucideIcon = imp("t:LucideIcon@lucide-react")
@@ -21,6 +22,9 @@ const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
 const useRelations = imp("useRelations@@/query/hooks/use-relations")
 const useStats = imp("useStats@@/query/hooks/use-stats")
+const useViews = imp("useViews@@/query/hooks/use-views")
+const viewHref = imp("viewHref@@/lib/views/paths")
+const viewLabel = imp("viewLabel@@/lib/views/paths")
 
 export const writeSidebarComponent = () => code`
 const navItemClassName = (isActive: boolean) =>
@@ -138,6 +142,8 @@ export function Sidebar() {
   const pathname = ${usePathname}();
   const { data: schemaData } = ${useSchemas}();
   const { data: relationsData } = ${useRelations}();
+  const { data: viewsData } = ${useViews}();
+  const views = viewsData?.status === "verified" ? viewsData.views ?? [] : [];
 
   const models = schemaData?.models?.map((m) => m.name) ?? [];
   const provider = schemaData?.datasource?.provider ?? "postgresql";
@@ -167,6 +173,12 @@ export function Sidebar() {
             {models.map((model) => {
               const href = ${acarajePath}(\`/crud/\${model}\`);
               return <SubLink key={model} href={href} label={model} isActive={isWithin(pathname, href)} />;
+            })}
+          </NavGroup>
+          <NavGroup href={${acarajePath}("/views")} label="Database Views" icon={${Eye}} pathname={pathname}>
+            {views.map((view) => {
+              const href = ${viewHref}(view.id);
+              return <SubLink key={view.id} href={href} label={${viewLabel}(view)} isActive={isWithin(pathname, href) || isWithin(decodeURI(pathname), decodeURI(href))} />;
             })}
           </NavGroup>
           <NavLink href={${acarajePath}("/seeder")} label="Seeder" icon={${Sprout}} pathname={pathname} />

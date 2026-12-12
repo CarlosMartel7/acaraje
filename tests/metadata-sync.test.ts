@@ -1,6 +1,6 @@
 /**
- * Synchronizing the schema metadata set (lib/parsed-schema.ts's schemaMetadata and
- * lib/parsed-routines.ts): declarations are reconciled with one catalog read and published only
+ * Synchronizing the schema metadata set (lib/parsed-schema.ts's schemaMetadata,
+ * lib/parsed-routines.ts and lib/parsed-views.ts): declarations are reconciled with one catalog read and published only
  * when both sources were read. SQL-only changes appear, confirmed removals disappear, a failed read
  * keeps a verified set intact, a failure while publishing restores the previous files, and a panel
  * that never had catalog access shows its declarations as unverified.
@@ -10,7 +10,7 @@ import path from "path";
 
 import { normalizeCatalog } from "../src/metadata/catalog";
 import { CATALOG_SCRIPT } from "../src/metadata/inspect";
-import { PARSED_ROUTINES_FILE, PARSED_SCHEMA_PATH, publishMetadataSet, readMetadataSet } from "../src/metadata/metadata-files";
+import { PARSED_ROUTINES_FILE, PARSED_SCHEMA_PATH, PARSED_VIEWS_FILE, publishMetadataSet, readMetadataSet } from "../src/metadata/metadata-files";
 import { normalizeExpression, normalizeType, reconcileTables } from "../src/metadata/reconcile";
 import { unverifiedSet, verifiedSet } from "../src/metadata/snapshot";
 import { synchronizeMetadata } from "../src/metadata/sync";
@@ -40,6 +40,14 @@ CREATE TABLE "Order" (
 CREATE INDEX "Order_customer" ON "Order" ("customerId");
 `;
 
+// Installed by hand: the schema file doesn't declare it, the catalog lists it.
+const VIEW = `
+CREATE VIEW "CustomerSpend" AS SELECT c."email", SUM(o."total") AS "spent" FROM "Customer" c
+  LEFT JOIN "Order" o ON o."customerId" = c."id" GROUP BY c."email";
+`;
+
+const METADATA_FILES = [PARSED_SCHEMA_PATH, PARSED_ROUTINES_FILE, PARSED_VIEWS_FILE];
+
 const runnerFor = (stdout: string): NodeRunner => jest.fn(() => ({ exitCode: 0, stdout, stderr: "" }));
 const failingRunner: NodeRunner = () => ({ exitCode: 1, stdout: "", stderr: "Error: SQLITE_CANTOPEN: unable to open database file" });
 
@@ -64,7 +72,7 @@ function stageUpdate(dir: string, run: NodeRunner, now = new Date("2026-12-07T16
 
 /** Applies the staged metadata files to the panel, as a successful update does. */
 function applyStaged(dir: string, staging: ReturnType<typeof stageUpdate>["staging"]) {
-  for (const file of [PARSED_SCHEMA_PATH, PARSED_ROUTINES_FILE]) {
+  for (const file of METADATA_FILES) {
     const content = staging.files.get(file.split(path.sep).join("/"))!;
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     fs.writeFileSync(path.join(dir, file), content);
@@ -78,8 +86,8 @@ describe("update-schema synchronization on SQLite", () => {
   let withSqlOnlyIndex: string;
 
   beforeAll(async () => {
-    installed = await sqliteCatalogOutput(SCHEMA);
-    withSqlOnlyIndex = await sqliteCatalogOutput(`${SCHEMA}\nCREATE INDEX "Customer_email" ON "Customer" ("email");`);
+    installed = await sqliteCatalogOutput(`${SCHEMA}${VIEW}`);
+    withSqlOnlyIndex = await sqliteCatalogOutput(`${SCHEMA}${VIEW}\nCREATE INDEX "Customer_email" ON "Customer" ("email");`);
   });
 
   test("a panel generated before metadata existed is inspected with the staged script and gets a verified set", () => {
@@ -91,12 +99,39 @@ describe("update-schema synchronization on SQLite", () => {
     expect(args[1]).toContain(path.join(".acaraje-update-staging"));
     expect(args[1]).toMatch(/scripts[\\/]acaraje-catalog\.ts$/);
     expect(options.cwd).toBe(dir);
-    expect(operations.writes).toEqual(expect.arrayContaining(["lib/parsed-schema.ts", "lib/parsed-routines.ts", "scripts/acaraje-catalog.ts"]));
+    expect(operations.writes).toEqual(
+      expect.arrayContaining(["lib/parsed-schema.ts", "lib/parsed-routines.ts", "lib/parsed-views.ts", "scripts/acaraje-catalog.ts"]),
+    );
     applyStaged(dir, staging);
 
     const set = readMetadataSet(dir);
     expect(set.schemaMetadata?.verification).toEqual({ status: "verified", verifiedAt: "2026-12-07T16:00:00.000Z", dialect: "sqlite" });
     expect(set.routines).toMatchObject({ status: "verified", routines: null });
+    // The installed view, keyless like every view, with the details SQLite can't give marked as such.
+    expect(set.views).toEqual({
+      status: "verified",
+      verifiedAt: "2026-12-07T16:00:00.000Z",
+      dialect: "sqlite",
+      views: [
+        {
+          id: "/CustomerSpend",
+          schema: null,
+          name: "CustomerSpend",
+          columns: [
+            { name: "email", type: "TEXT", nullable: null },
+            { name: "spent", type: null, nullable: null },
+          ],
+          definition: expect.stringContaining('CREATE VIEW "CustomerSpend"'),
+          dependsOn: null,
+        },
+      ],
+      unavailable: [
+        { section: "view-dependencies", kind: "unsupported", reason: expect.any(String) },
+        { section: "view-keys", kind: "unsupported", reason: expect.any(String) },
+      ],
+    });
+    // The view is no table: Models doesn't list it.
+    expect(set.schemaMetadata!.tables.map((t) => t.name)).toEqual(["Customer", "Order"]);
     const order = set.schemaMetadata!.tables.find((t) => t.name === "Order")!;
     expect(order.status).toBe("match");
     expect(order.foreignKeys[0]).toMatchObject({ status: "match", declared: { onDelete: "CASCADE" }, verified: { onDelete: "CASCADE" } });
@@ -130,7 +165,7 @@ describe("update-schema synchronization on SQLite", () => {
   });
 
   test("a failed catalog read keeps the verified set and stages nothing", () => {
-    const before = [PARSED_SCHEMA_PATH, PARSED_ROUTINES_FILE].map((file) => fs.readFileSync(path.join(dir, file), "utf-8"));
+    const before = METADATA_FILES.map((file) => fs.readFileSync(path.join(dir, file), "utf-8"));
     const { sync, staging } = stageUpdate(dir, failingRunner);
     expect(sync).toEqual({
       ok: false,
@@ -138,7 +173,8 @@ describe("update-schema synchronization on SQLite", () => {
     });
     // update-schema stops here, before planning or applying anything.
     cleanupStaging(staging);
-    expect([PARSED_SCHEMA_PATH, PARSED_ROUTINES_FILE].map((file) => fs.readFileSync(path.join(dir, file), "utf-8"))).toEqual(before);
+    expect(METADATA_FILES.map((file) => fs.readFileSync(path.join(dir, file), "utf-8"))).toEqual(before);
+    expect(readMetadataSet(dir).views).toMatchObject({ status: "verified", views: [expect.objectContaining({ name: "CustomerSpend" })] });
   });
 });
 
@@ -151,10 +187,11 @@ test("a panel that never read its catalog keeps unverified declarations when the
   const set = readMetadataSet(dir);
   expect(set.schemaMetadata?.verification).toMatchObject({ status: "unverified" });
   expect(set.routines).toMatchObject({ status: "unavailable" });
+  expect(set.views).toMatchObject({ status: "unavailable", reason: expect.stringContaining("couldn't be read") });
   for (const table of set.schemaMetadata!.tables) expect(table.status).toBe("unverified");
 });
 
-test("first generation records declarations as unverified and routines as unavailable", () => {
+test("first generation records declarations as unverified, and routines and views as unavailable", () => {
   const dir = generatedProject({ orm: "pure-sql", schema: SCHEMA });
   const schema = sqlParser(path.join(dir, "database", "schema.sql"), "Sqlite");
   generateSchemaMetadata(schema, "pure-sql", dir);
@@ -166,26 +203,50 @@ test("first generation records declarations as unverified and routines as unavai
     ["Order", "unverified"],
   ]);
   expect(set.routines).toEqual({ status: "unavailable", reason: "The database catalog hasn't been read yet." });
+  expect(set.views).toEqual({ status: "unavailable", reason: "The database catalog hasn't been read yet." });
+});
+
+test("a database that can't list its views still verifies its tables, with the views marked unreadable", () => {
+  const schema = sqlParser(path.join(__dirname, "sampleDBs", "schema.sqlite.sql"), "Sqlite");
+  const context = { orm: "pure-sql" as const, schema, fullSchema: schema };
+  const catalog = normalizeCatalog("sqlite", {
+    objects: { rows: [] },
+    columns: { rows: [] },
+    foreignKeys: { rows: [] },
+    indexes: { rows: [] },
+    views: { rows: [] },
+    viewColumns: { error: "no such table: main.Gone" },
+  });
+  if (!catalog.ok) throw new Error(catalog.error);
+  const set = verifiedSet(context, catalog.catalog, { now: new Date("2026-12-09T10:00:00.000Z") });
+  expect(set.schemaMetadata.verification).toMatchObject({ status: "verified" });
+  expect(set.views).toMatchObject({
+    status: "verified",
+    views: null,
+    unavailable: expect.arrayContaining([{ section: "views", kind: "inaccessible", reason: "no such table: main.Gone" }]),
+  });
+  // Routine sections stay with routines, view sections with views.
+  expect(set.routines.status === "verified" && set.routines.unavailable.map((entry) => entry.section)).toEqual(["routines"]);
 });
 
 describe("publishing the set", () => {
   const schema = sqlParser(path.join(__dirname, "sampleDBs", "schema.sqlite.sql"), "Sqlite");
   const context = { orm: "pure-sql" as const, schema, fullSchema: schema };
 
-  test("a failure while moving the second file puts the first one back", () => {
+  test("a failure while moving a later file puts the earlier ones back", () => {
     const dir = generatedProject({ orm: "pure-sql" });
     publishMetadataSet(schema, unverifiedSet(context), dir);
-    const before = [PARSED_SCHEMA_PATH, PARSED_ROUTINES_FILE].map((file) => fs.readFileSync(path.join(dir, file), "utf-8"));
+    const before = METADATA_FILES.map((file) => fs.readFileSync(path.join(dir, file), "utf-8"));
 
-    const catalog = { dialect: "sqlite" as const, tables: [], routines: null, unavailable: [] };
+    const catalog = { dialect: "sqlite" as const, tables: [], routines: null, views: [], unavailable: [] };
     let renames = 0;
     const result = publishMetadataSet(schema, verifiedSet(context, catalog), dir, (from, to) => {
-      if (++renames === 2) throw new Error("EACCES");
+      if (++renames === 3) throw new Error("EACCES");
       fs.renameSync(from, to);
     });
 
     expect(result).toEqual({ ok: false, message: expect.stringContaining("EACCES") });
-    expect([PARSED_SCHEMA_PATH, PARSED_ROUTINES_FILE].map((file) => fs.readFileSync(path.join(dir, file), "utf-8"))).toEqual(before);
+    expect(METADATA_FILES.map((file) => fs.readFileSync(path.join(dir, file), "utf-8"))).toEqual(before);
     expect(fs.readdirSync(path.join(dir, "lib")).filter((file) => file.endsWith(".acaraje-tmp"))).toEqual([]);
   });
 });
@@ -251,7 +312,7 @@ describe("reconciling declarations with the catalog", () => {
     onDelete,
     onUpdate: null,
   });
-  const catalog = (tables: SchemaMetadata.Table[]): SchemaMetadata.Catalog => ({ dialect: "postgresql", tables, routines: [], unavailable: [] });
+  const catalog = (tables: SchemaMetadata.Table[]): SchemaMetadata.Catalog => ({ dialect: "postgresql", tables, routines: [], views: [], unavailable: [] });
 
   test("shows both values of a confirmed difference and keeps composite keys grouped", () => {
     const [orders] = reconcileTables(

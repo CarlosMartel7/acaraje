@@ -34,6 +34,8 @@ import writeExportRead from '../../templates/lib/export/read'
 import writeExportRoute from '../../templates/api/export/[model]/route'
 import writeRecordIds, { recordIdKind } from '../../templates/lib/crud/record-ids'
 import writeKyselyWrites from '../../templates/lib/crud/kysely-writes'
+import writeViewDatabase from '../../templates/lib/views/database'
+import { catalogDialect } from '../metadata/dialect'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -55,7 +57,8 @@ import writeImportInfoRoute from '../../templates/api/import/[model]/route'
 import writeAuditContract from '../../templates/lib/audit/contract'
 import { writeAuditActor, writeAuditContext } from '../../templates/lib/audit/context'
 import { writeAuditDatabase, writeAuditQueries } from '../../templates/lib/audit/queries'
-import { writeAuditEventRoute, writeAuditListRoute } from '../../templates/api/audit/routes'
+import { writeAuditEventRoute, writeAuditListRoute, writeRecordHistoryRoute } from '../../templates/api/audit/routes'
+import writeAuditRecordHistory from '../../templates/lib/audit/record-history'
 import writeAuditRouter from '../../templates/trpc/routers/audit'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
 import writeCrudRouter from '../../templates/trpc/routers/crud/index'
@@ -141,6 +144,17 @@ export function generateCRUD(
   // Converts ids to each model's id type: used by the Prisma REST routes, and by duplication
   // (lib/crud/duplicate-records.ts), which both ORMs share.
   fs.writeFileSync(path.join(libCrudDir, "record-ids.ts"), writeRecordIds().toString())
+  // The Kysely filter adapter: pure-SQL lists, and every panel's Database Views pages (Kysely ships
+  // in every panel; Prisma panels run the queries it builds through $queryRawUnsafe).
+  fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
+  // How the Database Views pages reach the database, with the project's own client. A provider
+  // without a catalog dialect (init rejects it right after generating) never lists a view, so the
+  // PostgreSQL fallback the other dialect-specific files use only keeps the module compiling.
+  fs.mkdirSync(path.join(libDir, "views"), { recursive: true })
+  fs.writeFileSync(
+    path.join(libDir, "views", "database.ts"),
+    writeViewDatabase(orm, catalogDialect(schema.datasource?.provider) ?? "postgresql").toString(),
+  )
   if (orm === "prisma") {
     generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
@@ -154,7 +168,6 @@ export function generateCRUD(
     generateDatabaseClient("pure-sql", dbProvider, baseDir)
     // Creating and updating a record, answered with the record as stored on this database.
     fs.writeFileSync(path.join(libCrudDir, "kysely-writes.ts"), writeKyselyWrites(dbProvider).toString())
-    fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
@@ -244,6 +257,8 @@ function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-
   fs.writeFileSync(path.join(auditDir, "actor.ts"), writeAuditActor().toString())
   fs.writeFileSync(path.join(auditDir, "queries.ts"), writeAuditQueries(dialect).toString())
   fs.writeFileSync(path.join(auditDir, "database.ts"), writeAuditDatabase(orm).toString())
+  // Record History: each model's audit identity, from this schema, and the record lookup.
+  fs.writeFileSync(path.join(auditDir, "record-history.ts"), writeAuditRecordHistory(schema).toString())
 
   if (api === "trpc") {
     const routersDir = path.join(baseDir, "server", "trpc", "routers")
@@ -255,6 +270,8 @@ function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-
   fs.mkdirSync(path.join(routeDir, "[id]"), { recursive: true })
   fs.writeFileSync(path.join(routeDir, "route.ts"), writeAuditListRoute().toString())
   fs.writeFileSync(path.join(routeDir, "[id]", "route.ts"), writeAuditEventRoute().toString())
+  fs.mkdirSync(path.join(routeDir, "history"), { recursive: true })
+  fs.writeFileSync(path.join(routeDir, "history", "route.ts"), writeRecordHistoryRoute().toString())
 }
 
 // One crud router (server/trpc/routers/crud/index.ts) dispatching on input.model to per-model

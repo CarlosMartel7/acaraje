@@ -61,7 +61,7 @@ const AT: Record<Dialect, string> = {
   sqlite: "strftime('%Y-%m-%dT%H:%M:%fZ', ? / 1000.0, 'unixepoch')",
 };
 
-interface EventRow {
+export interface EventRow {
   at: string;
   table?: string;
   operation?: string;
@@ -74,7 +74,7 @@ interface EventRow {
 }
 
 /** Writes one event the way any source of the contract would. */
-async function insertEvent(db: TestDatabase, event: EventRow): Promise<void> {
+export async function insertEvent(db: TestDatabase, event: EventRow): Promise<void> {
   const columns = ["occurredAt", "tableName", "operation", "action", "actor", "source", "captureMode", "affectedCount", "payload"];
   const payload = event.payload ?? { version: 1, fields: [] };
   await db.query(
@@ -93,7 +93,7 @@ async function insertEvent(db: TestDatabase, event: EventRow): Promise<void> {
   );
 }
 
-async function createAuditLogs(db: TestDatabase): Promise<void> {
+export async function createAuditLogs(db: TestDatabase): Promise<void> {
   await db.exec(auditLogSql(db.dialect));
 }
 
