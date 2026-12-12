@@ -5,6 +5,7 @@ const getEnumValues = imp("getEnumValues@@/lib/enum-values")
 const isGeneratedField = imp("isGeneratedField@@/lib/crud/duplication")
 const FieldMapping = imp("t:FieldMapping@@/lib/crud/field-mappings")
 const normalizeHexColor = imp("normalizeHexColor@@/lib/crud/field-values")
+const readFileReferences = imp("readFileReferences@@/lib/crud/field-values")
 
 export const writeBuildFormSchema = () => code`
 /** Same eligibility rules DynamicForm has always used: skip list back-relations, auto ids,
@@ -33,9 +34,6 @@ function emptyToUndefined(val: unknown) {
   return val === "" || val === undefined || val === null ? undefined : val;
 }
 
-/** Validation-only Zod schema keyed by \`formKey\`. Required fields with a DB default, and booleans,
- *  are never required client-side — matches the leniency DynamicForm always had ("leave for server
- *  to catch"). Submission coercion is a separate step, see \`coerceFormValues\`. */
 /** The form schema of a mapped field (lib/crud/field-mappings.ts): a file field holds its selected
  *  references (a list, even for a single file), a color field "#rrggbb" or "". Clearing is refused
  *  where the server refuses it. */
@@ -54,6 +52,18 @@ function mappedFieldSchema(field: Schema.Field, mapping: ${FieldMapping}) {
 /** Mapped fields by field name; empty for a form with standard controls only. */
 export type FormFieldMappings = Record<string, ${FieldMapping}>;
 
+/** A mapped field's form value from what the record holds: a file field's references as a list
+ *  (at most one for a single field, whose path is read literally), a color field's text or "".
+ *  \`coerceFormValues\` turns it back into the stored shape, so an untouched field round-trips. */
+export function mappedFieldDefault(mapping: ${FieldMapping}, stored: unknown): string[] | string {
+  if (mapping.kind === "color") return typeof stored === "string" ? stored : "";
+  const references = ${readFileReferences}(stored, mapping.multiple);
+  return mapping.multiple ? references : references.slice(0, 1);
+}
+
+/** Validation-only Zod schema keyed by \`formKey\`. Required fields with a DB default, and booleans,
+ *  are never required client-side — matches the leniency DynamicForm always had ("leave for server
+ *  to catch"). Submission coercion is a separate step, see \`coerceFormValues\`. */
 export function buildFormSchema(fields: Schema.Field[], enums: Schema.EnumType[], mappings: FormFieldMappings = {}) {
   const shape: Record<string, ${z}.ZodTypeAny> = {};
 

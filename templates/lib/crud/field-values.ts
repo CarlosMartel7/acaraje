@@ -13,23 +13,23 @@ export interface FieldIssue {
 }
 
 /**
- * The file references a stored value holds, in order. A multiple field's JSON array may arrive
- * parsed (PostgreSQL, MySQL, Prisma) or as JSON text (SQLite); a single field holds one string.
- * Anything else, such as a malformed list, reads as no files.
+ * The file references a stored value holds, in order. A single field holds one path or URL, read
+ * literally: a name such as "[draft]cover.png" is a path, not a list. A multiple field's JSON array
+ * may arrive parsed (PostgreSQL, MySQL, Prisma) or as JSON text (SQLite); a plain string there
+ * reads as one reference, and anything else, such as a malformed list, as no files.
  */
-export function readFileReferences(value: unknown): string[] {
+export function readFileReferences(value: unknown, multiple: boolean): string[] {
   if (value === null || value === undefined || value === "") return [];
+  if (!multiple) return typeof value === "string" ? [value] : [];
   if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string" && item !== "");
   if (typeof value !== "string") return [];
-  const trimmed = value.trim();
-  if (trimmed.startsWith("[")) {
-    try {
-      return readFileReferences(JSON.parse(trimmed));
-    } catch {
-      return [];
-    }
+  if (!value.trim().startsWith("[")) return [value];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? readFileReferences(parsed, true) : [];
+  } catch {
+    return [];
   }
-  return [value];
 }
 
 /** Whether a reference is an external URL (http or https) rather than a storage path. */

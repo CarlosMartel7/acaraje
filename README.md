@@ -255,7 +255,7 @@ the fields you list change.
 | `format` | `color` | `hex` (`#RRGGBB`) | `hex` |
 
 A single file is stored as its storage path in a text field (`String` in Prisma, `TEXT`/`VARCHAR`
-in SQL). A `multiple` field stores an ordered JSON array of paths, so it needs a `Json` field in
+in SQL), read exactly as written, so a name such as `[draft]cover.png` is fine. A `multiple` field stores an ordered JSON array of paths, so it needs a `Json` field in
 Prisma, or a `JSON`/`JSONB` column in SQL (a SQLite table may also use `TEXT`). A color is stored
 as text. A field can be mapped only once, and the record's id, foreign keys, enums, list fields and
 `createdAt`/`updatedAt` can't be mapped. Better Auth's models stay out of the panel, so they can't

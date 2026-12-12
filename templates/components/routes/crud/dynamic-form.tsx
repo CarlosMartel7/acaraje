@@ -20,8 +20,8 @@ const coerceFormValues = imp("coerceFormValues@@/lib/crud/build-form-schema")
 const editableFields = imp("editableFields@@/lib/crud/build-form-schema")
 const formKey = imp("formKey@@/lib/crud/build-form-schema")
 const FormFieldMappings = imp("t:FormFieldMappings@@/lib/crud/build-form-schema")
+const mappedFieldDefault = imp("mappedFieldDefault@@/lib/crud/build-form-schema")
 const modelFieldMappings = imp("modelFieldMappings@@/lib/crud/field-mappings")
-const readFileReferences = imp("readFileReferences@@/lib/crud/field-values")
 const FieldIssue = imp("t:FieldIssue@@/lib/crud/field-values")
 const FileField = imp("FileField@@/components/routes/crud/fields/file-field")
 const ColorField = imp("ColorField@@/components/routes/crud/fields/color-field")
@@ -91,14 +91,7 @@ function buildDefaultValues(fields: Schema.Field[], initialData: Record<string, 
     const key = ${formKey}(field);
     const mapping = field.isRelation ? undefined : mappings[field.name];
     if (mapping) {
-      // A file field holds its references as a list (stored as a string, JSON text or an array);
-      // a color field its text.
-      if (mapping.kind === "file") {
-        const references = ${readFileReferences}(initialData?.[key]);
-        values[key] = mapping.multiple ? references : references.slice(0, 1);
-      } else {
-        values[key] = typeof initialData?.[key] === "string" ? initialData[key] : "";
-      }
+      values[key] = ${mappedFieldDefault}(mapping, initialData?.[key]);
       continue;
     }
     if (field.type === "Boolean") {

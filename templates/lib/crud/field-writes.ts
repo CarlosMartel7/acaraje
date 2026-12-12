@@ -153,7 +153,7 @@ export async function prepareMappedFields(model: string, input: Record<string, u
       issues.push({ field, message: \`holds at most \${mapping.maxItems} file\${mapping.maxItems === 1 ? "" : "s"}; remove \${references.length - mapping.maxItems}\` });
       continue;
     }
-    const kept = new Set(${readFileReferences}(await currentValue(field)));
+    const kept = new Set(${readFileReferences}(await currentValue(field), true));
     const seen = new Set<string>();
     references.forEach((reference, index) => {
       if (seen.has(reference)) issues.push({ field, index, message: \`"\${reference}" is listed more than once\` });

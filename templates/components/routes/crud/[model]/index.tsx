@@ -93,7 +93,7 @@ function MappedCell({ mapping, value }: { mapping: ${FieldMapping}; value: unkno
       </span>
     );
   }
-  const references = ${readFileReferences}(value);
+  const references = ${readFileReferences}(value, mapping.multiple);
   if (references.length === 0) return <span className="text-muted-foreground">—</span>;
   return (
     <span title={references.join("\\n")}>

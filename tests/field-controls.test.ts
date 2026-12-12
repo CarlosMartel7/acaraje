@@ -101,6 +101,19 @@ describe("form schema and submission for mapped fields", () => {
     });
   });
 
+  test("an edit of another field sends the stored file references back unchanged", () => {
+    const stored = { name: "Lamp", coverPath: "[draft]cover.png", specPath: "docs/[v2]spec.pdf", galleryPaths: '["[a].png","b.png"]', accentColor: "#aabbcc" };
+    const loaded = Object.fromEntries(Object.entries(mappings).map(([field, mapping]) => [field, form.mappedFieldDefault(mapping, stored[field as keyof typeof stored])]));
+    expect(loaded).toEqual({ coverPath: ["[draft]cover.png"], specPath: ["docs/[v2]spec.pdf"], galleryPaths: ["[a].png", "b.png"], accentColor: "#aabbcc" });
+    expect(form.coerceFormValues(fields, { ...loaded, name: "Renamed" }, mappings)).toEqual({
+      name: "Renamed",
+      coverPath: "[draft]cover.png",
+      specPath: "docs/[v2]spec.pdf",
+      galleryPaths: ["[a].png", "b.png"],
+      accentColor: "#aabbcc",
+    });
+  });
+
   test("leaves unmapped forms exactly as before", () => {
     const plain = form.buildFormSchema(fields, []);
     expect(plain.safeParse({ name: "Lamp", specPath: "docs/spec.pdf", galleryPaths: "[]" }).success).toBe(true);
@@ -111,12 +124,16 @@ describe("form schema and submission for mapped fields", () => {
 describe("client helpers", () => {
   const { values } = generated();
 
-  test("reads stored references from strings, JSON text and arrays", () => {
-    expect(values.readFileReferences("a/b.png")).toEqual(["a/b.png"]);
-    expect(values.readFileReferences('["x.png","y.png"]')).toEqual(["x.png", "y.png"]);
-    expect(values.readFileReferences(["x.png", 3, ""])).toEqual(["x.png"]);
-    expect(values.readFileReferences(null)).toEqual([]);
-    expect(values.readFileReferences("[not json")).toEqual([]);
+  test("reads a single field's path literally and a multiple field's list", () => {
+    expect(values.readFileReferences("a/b.png", false)).toEqual(["a/b.png"]);
+    expect(values.readFileReferences("[draft]b.png", false)).toEqual(["[draft]b.png"]);
+    expect(values.readFileReferences(["x.png"], false)).toEqual([]);
+    expect(values.readFileReferences("a/b.png", true)).toEqual(["a/b.png"]);
+    expect(values.readFileReferences('["x.png","y.png"]', true)).toEqual(["x.png", "y.png"]);
+    expect(values.readFileReferences(["x.png", 3, ""], true)).toEqual(["x.png"]);
+    expect(values.readFileReferences({ a: 1 }, true)).toEqual([]);
+    expect(values.readFileReferences(null, true)).toEqual([]);
+    expect(values.readFileReferences("[not json", true)).toEqual([]);
   });
 
   test("finds field issues on REST and tRPC errors only", () => {
@@ -164,6 +181,11 @@ describe("generated components", () => {
     expect(form).toContain('from "@/components/routes/crud/fields/file-field"');
     expect(form).toContain('from "@/components/routes/crud/fields/color-field"');
     expect(form).toContain("modelFieldMappings(modelName)");
+  });
+
+  test("the form and the record list read stored references by the field's shape", () => {
+    expect(read("routes/crud/dynamic-form.tsx")).toContain("mappedFieldDefault(mapping, initialData?.[key])");
+    expect(read("routes/crud/[model]/index.tsx")).toContain("readFileReferences(value, mapping.multiple)");
   });
 
   test("the picker applies only on Apply and reads Drive only while open", () => {
