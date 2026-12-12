@@ -178,7 +178,8 @@ export function reversalModel(name: string): { ok: true; model: ReversalModel } 
  * The key as the client compares it, with the CRUD routes' rule (lib/crud/record-ids.ts): Prisma
  * matches an Int or BigInt key only as a number or bigint. Null when the text can't be a key.
  */
-function parseKey(id: string, type: string): string | number | bigint | null {
+export function reversalKey(model: ReversalModel, id: string): string | number | bigint | null {
+  const type = model.keyType;
   if (type === "Int") return ${parseRecordId}(id, "int");
   if (type === "BigInt") return ${parseRecordId}(id, "bigint");
   return ${parseRecordId}(id, "string");
@@ -231,7 +232,7 @@ export async function reverseChange(request: ReversalRequest, options: ReversalO
   if (write.operation !== "INSERT" && !request.expectedVersion) {
     throw new ReversalError("changed", label(model) + " has to be reviewed before this change is reversed.");
   }
-  const key = parseKey(request.id, model.keyType);
+  const key = reversalKey(model, request.id);
   const missing = () => new ReversalError("missing", label(model) + " no longer exists.");
   const changed = () =>
     new ReversalError("changed", label(model) + " changed since " + (request.action === "Undo" ? "that change" : "you reviewed it") + ", so nothing was reversed.");

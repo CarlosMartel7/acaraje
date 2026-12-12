@@ -9,8 +9,13 @@ const listAuditEvents = imp("listAuditEvents@@/lib/audit/queries");
 const readAuditEventDetail = imp("readAuditEventDetail@@/lib/audit/queries");
 const recordHistoryInput = imp("recordHistoryInput@@/lib/audit/queries");
 const lookUpRecordHistory = imp("lookUpRecordHistory@@/lib/audit/record-history");
+const restoreInput = imp("restoreInput@@/lib/audit/restore-plan");
+const restoreConfirmInput = imp("restoreConfirmInput@@/lib/audit/restore-plan");
+const previewRestore = imp("previewRestore@@/lib/audit/restore");
+const restoreEdit = imp("restoreEdit@@/lib/audit/restore");
+const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 
-// Both routes are read-only (GET), behind the panel session, and keep the driver's message (which
+// The read routes are GETs, and Revert's confirmation the one write, all behind the panel session, and keep the driver's message (which
 // can carry hosts, credentials or row values) in the server log. The tRPC counterpart is
 // server/trpc/routers/audit.ts: keep them in step.
 
@@ -82,6 +87,49 @@ export async function GET(req: Request) {
   } catch (err) {
     console.error("Failed to read the record's history", err);
     return ${NextResponse}.json({ error: "Failed to read the record's history" }, { status: 500 });
+  }
+}
+`;
+
+/**
+ * app/api/audit/history/restore/route.ts: Record History's Revert. GET (?model=&id=&event=) reviews
+ * an eligible edit: the record's current values and those the revert restores. POST
+ * ({ model, id, event, version }) reverts it as the signed-in account, unless the record changed
+ * since that review (409, reason "changed").
+ */
+export const writeRestoreRoute = () => code`
+${invalid}
+
+export async function GET(req: Request) {
+  const auth = await ${requireAuthResponse}();
+  if (auth.error) return auth.error;
+
+  const input = ${restoreInput}.safeParse(Object.fromEntries(new URL(req.url).searchParams));
+  if (!input.success) return invalidRequest(input.error.issues);
+  try {
+    const preview = await ${previewRestore}(${auditQuery}, input.data);
+    if (!preview.ok) return ${NextResponse}.json({ error: preview.error, reason: preview.reason }, { status: preview.status });
+    return ${NextResponse}.json(preview.result);
+  } catch (err) {
+    console.error("Failed to review the edit", err);
+    return ${NextResponse}.json({ error: "Failed to review the edit" }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request) {
+  const auth = await ${requireAuthResponse}();
+  if (auth.error) return auth.error;
+
+  const input = ${restoreConfirmInput}.safeParse(await req.json().catch(() => null));
+  if (!input.success) return invalidRequest(input.error.issues);
+  try {
+    const { actor } = await ${panelAuditContext}("Restore");
+    const restored = await ${restoreEdit}(${auditQuery}, input.data, actor);
+    if (!restored.ok) return ${NextResponse}.json({ error: restored.error, reason: restored.reason }, { status: restored.status });
+    return ${NextResponse}.json(restored.result);
+  } catch (err) {
+    console.error("Failed to revert the edit", err);
+    return ${NextResponse}.json({ error: "Failed to revert the edit" }, { status: 500 });
   }
 }
 `;

@@ -94,6 +94,7 @@ function fragments(dialect: Dialect) {
     history: `SELECT ${metadata}, ${c("payload")} FROM ${t}`,
     detail: `SELECT ${metadata}, ${c("payload")} FROM ${t} WHERE ${c("id")} = ? AND ${c("operation")} <> 'CONTEXT'`,
     event: `${c("operation")} <> 'CONTEXT'`,
+    id: `${c("id")} = ?`,
     table: `${c("tableName")} = ?`,
     operation: `${c("operation")} = ?`,
     action: `${c("action")} = ?`,
@@ -325,6 +326,11 @@ export interface RecordHistoryItem extends ${AuditEventMetadata} {
   keyChangedFrom: string | null;
   /** Set when the payload can't be read: no values or fields are shown. */
   payloadError: string | null;
+  /**
+   * Whether Record History can revert this edit: decided by lookUpRecordHistory
+   * (lib/audit/record-history.ts), which knows the schema. Always false as read here.
+   */
+  revertible: boolean;
 }
 
 /**
@@ -367,7 +373,7 @@ const sameKey = (a: Record<string, unknown>, b: ${AuditRecordKey}): boolean => {
 // field names they hold (in the event's order, then any others), never another record's.
 function projectRecordEvent(row: Record<string, unknown>, key: ${AuditRecordKey}): RecordHistoryItem {
   const { payload, ...metadata } = ${readAuditEvent}(row);
-  const empty = { fields: [], changes: [], batchFields: null, keyChangedFrom: null };
+  const empty = { fields: [], changes: [], batchFields: null, keyChangedFrom: null, revertible: false };
   if (!payload.ok) return { ...metadata, ...empty, payloadError: payload.reason };
   const eventFields = payload.payload.fields.filter((name) => !${isCredentialField}({ name }));
   // A Summary event stored only the key: the record took part, and the field names are the batch's.
@@ -382,7 +388,15 @@ function projectRecordEvent(row: Record<string, unknown>, key: ${AuditRecordKey}
   // An update that changed the key itself is stored under the new key, its old value in before.
   const [column] = Object.keys(key);
   const previous = changes.map((change) => change.before?.[column]).find((value) => value !== undefined && value !== null && String(value) !== key[column]);
-  return { ...metadata, fields, changes, batchFields: null, keyChangedFrom: previous === undefined ? null : String(previous), payloadError: null };
+  return {
+    ...metadata,
+    fields,
+    changes,
+    batchFields: null,
+    keyChangedFrom: previous === undefined ? null : String(previous),
+    payloadError: null,
+    revertible: false,
+  };
 }
 
 /**
@@ -392,21 +406,11 @@ function projectRecordEvent(row: Record<string, unknown>, key: ${AuditRecordKey}
 const keyColumnPath = (column: string): string => '$.before."' + column.replace(/\\\\/g, "\\\\\\\\").replace(/"/g, '\\\\"') + '"';
 
 /**
- * The newest events of one record, a page at a time: the events of \`identity.table\` that store
- * exactly \`identity.key\` (Detailed events and Summary events with keys), newest first with the
- * event id breaking ties, from the record's own beginning (see RecordHistoryStart). A key no event
- * created, moved into or deleted shows every event with it. Each event is projected to the record
- * before it leaves the server.
+ * Where one record's own events begin (see RecordHistoryStart), as conditions on the events of its
+ * table and key: \`base\` selects every event storing the key, \`start\` those from the record's own
+ * beginning. \`previousRecord\` is set when older events with the key belong to an earlier record.
  */
-export async function readRecordHistory(
-  query: AuditQuery,
-  identity: RecordHistoryIdentity,
-  page: { cursor?: number | null; limit: number },
-): Promise<Omit<RecordHistoryResult, "unidentifiable">> {
-  const setup = await readAuditSetup(query);
-  const none = { setup, identity, events: [], nextCursor: null, previousRecord: null };
-  if (setup.state !== "ready") return none;
-
+async function recordBeginning(query: AuditQuery, identity: RecordHistoryIdentity) {
   const keyJson = JSON.stringify(identity.key);
   const [column] = Object.keys(identity.key);
   const base = [SQL.event, SQL.table, SQL.recordKey];
@@ -435,8 +439,8 @@ export async function readRecordHistory(
       null,
     );
 
-  const where = [...base];
-  const params = [...baseParams];
+  const where: string[] = [];
+  const params: unknown[] = [];
   let previousRecord: RecordHistoryStart | null = null;
   if (start) {
     where.push(start.boundary === "deletion" ? SQL.newer : SQL.fromEvent);
@@ -446,6 +450,41 @@ export async function readRecordHistory(
     const older = start.boundary === "deletion" ? null : await newest([...base, SQL.after], [...baseParams, start.eventId, start.eventId, start.eventId]);
     if (start.boundary === "deletion" || older) previousRecord = start;
   }
+  return { base, baseParams, start: { where, params }, previousRecord };
+}
+
+/**
+ * One event of a record's own history, projected to the record like readRecordHistory's, or null
+ * when the event doesn't store the record's key or belongs to an earlier record that had it.
+ */
+export async function readRecordEvent(query: AuditQuery, identity: RecordHistoryIdentity, eventId: number): Promise<RecordHistoryItem | null> {
+  const setup = await readAuditSetup(query);
+  if (setup.state !== "ready") return null;
+  const { base, baseParams, start } = await recordBeginning(query, identity);
+  const where = [...base, ...start.where, SQL.id];
+  const [row] = await query(numbered(SQL.history + " WHERE " + where.join(" AND ") + SQL.order + "1"), [...baseParams, ...start.params, eventId]);
+  return row ? projectRecordEvent(row, identity.key) : null;
+}
+
+/**
+ * The newest events of one record, a page at a time: the events of \`identity.table\` that store
+ * exactly \`identity.key\` (Detailed events and Summary events with keys), newest first with the
+ * event id breaking ties, from the record's own beginning (see RecordHistoryStart). A key no event
+ * created, moved into or deleted shows every event with it. Each event is projected to the record
+ * before it leaves the server.
+ */
+export async function readRecordHistory(
+  query: AuditQuery,
+  identity: RecordHistoryIdentity,
+  page: { cursor?: number | null; limit: number },
+): Promise<Omit<RecordHistoryResult, "unidentifiable">> {
+  const setup = await readAuditSetup(query);
+  const none = { setup, identity, events: [], nextCursor: null, previousRecord: null };
+  if (setup.state !== "ready") return none;
+
+  const { base, baseParams, start, previousRecord } = await recordBeginning(query, identity);
+  const where = [...base, ...start.where];
+  const params = [...baseParams, ...start.params];
   if (page.cursor) {
     where.push(SQL.after);
     params.push(page.cursor, page.cursor, page.cursor);

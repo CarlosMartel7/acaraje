@@ -60,7 +60,9 @@ import writeImportInfoRoute from '../../templates/api/import/[model]/route'
 import writeAuditContract from '../../templates/lib/audit/contract'
 import { writeAuditActor, writeAuditContext } from '../../templates/lib/audit/context'
 import { writeAuditDatabase, writeAuditQueries } from '../../templates/lib/audit/queries'
-import { writeAuditEventRoute, writeAuditListRoute, writeRecordHistoryRoute } from '../../templates/api/audit/routes'
+import { writeAuditEventRoute, writeAuditListRoute, writeRecordHistoryRoute, writeRestoreRoute } from '../../templates/api/audit/routes'
+import writeAuditRestorePlan from '../../templates/lib/audit/restore-plan'
+import writeAuditRestore from '../../templates/lib/audit/restore'
 import writeAuditRecordHistory from '../../templates/lib/audit/record-history'
 import writeAuditRouter from '../../templates/trpc/routers/audit'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
@@ -266,6 +268,9 @@ function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-
   fs.writeFileSync(path.join(auditDir, "database.ts"), writeAuditDatabase(orm).toString())
   // Record History: each model's audit identity, from this schema, and the record lookup.
   fs.writeFileSync(path.join(auditDir, "record-history.ts"), writeAuditRecordHistory(schema).toString())
+  // Record History's Revert: which edits it can revert, and the revert on the project's client.
+  fs.writeFileSync(path.join(auditDir, "restore-plan.ts"), writeAuditRestorePlan().toString())
+  fs.writeFileSync(path.join(auditDir, "restore.ts"), writeAuditRestore(orm, dialect).toString())
 
   if (api === "trpc") {
     const routersDir = path.join(baseDir, "server", "trpc", "routers")
@@ -279,6 +284,8 @@ function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-
   fs.writeFileSync(path.join(routeDir, "[id]", "route.ts"), writeAuditEventRoute().toString())
   fs.mkdirSync(path.join(routeDir, "history"), { recursive: true })
   fs.writeFileSync(path.join(routeDir, "history", "route.ts"), writeRecordHistoryRoute().toString())
+  fs.mkdirSync(path.join(routeDir, "history", "restore"), { recursive: true })
+  fs.writeFileSync(path.join(routeDir, "history", "restore", "route.ts"), writeRestoreRoute().toString())
 }
 
 // One crud router (server/trpc/routers/crud/index.ts) dispatching on input.model to per-model
