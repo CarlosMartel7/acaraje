@@ -24,6 +24,9 @@
 /** The audit table's name, in every database. */
 export const AUDIT_LOG_TABLE = "AuditLogs";
 
+/** Where the README explains how to create the AuditLogs table, for the panel to link to. */
+export const AUDIT_SETUP_GUIDE = "https://github.com/CarlosMartel7/acaraje#create-the-auditlogs-table-first";
+
 /**
  * On MySQL, the session variable naming the id of the panel transaction's context marker. MySQL
  * locks what a write's triggers read, so they look up their own marker by its key instead of

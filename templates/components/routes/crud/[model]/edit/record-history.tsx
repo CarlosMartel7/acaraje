@@ -220,7 +220,8 @@ export function RecordHistory({ model, id, fieldTypes }: { model: string; id: st
     ${useRecordHistory}(model, id);
   const first = data?.pages[0];
   const events = data?.pages.flatMap((page) => page.events) ?? [];
-  const captured = first?.setup.state === "ready" && !!first.identity && first.setup.capturedTables.includes(first.identity.table);
+  const capture = first?.setup.state === "ready" ? first.setup.capture : null;
+  const captured = capture?.status === "verified" && !!first?.identity && capture.tables.includes(first.identity.table);
   const identity = first?.identity ?? null;
   const previousRecord = first?.previousRecord ?? null;
 
@@ -251,13 +252,15 @@ export function RecordHistory({ model, id, fieldTypes }: { model: string; id: st
         <Unavailable result={first} />
       ) : events.length === 0 ? (
         <Notice icon={${ScrollText}} title="No captured changes">
-          {captured
+          {capture?.status === "unavailable"
+            ? "Capture status is unknown. Run npx acaraje triggers sync to refresh it."
+            : captured
             ? "No change to this record has been recorded yet, or retention removed the older ones."
             : "This table isn't being captured: it has no Audit Logs capture triggers, so its changes aren't recorded."}
         </Notice>
       ) : (
         <>
-          {!captured && (
+          {capture?.status === "verified" && !captured && (
             <p className="rounded-lg border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
               This table no longer has capture triggers, so newer changes aren't recorded. Events already stored are shown.
             </p>

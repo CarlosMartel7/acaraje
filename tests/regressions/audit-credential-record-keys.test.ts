@@ -7,7 +7,7 @@
 import path from "path";
 
 import { auditLogSql } from "../../src/shared/audit-log";
-import { AuditCapture, AuditTable, auditTriggerSql } from "../../src/audit/triggers";
+import { AuditCapture, AuditTable, auditTriggerSql } from "../helpers/audit-triggers";
 import { cleanupQueryModules, queryModules } from "../helpers/audit-queries";
 import { openSqlite, stopDatabases, tempDir } from "../audit-db/databases";
 

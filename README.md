@@ -36,6 +36,9 @@ The generated app comes with:
   **Relations** (foreign keys with their columns and actions) and **Functions & Procedures**
   (PostgreSQL and MySQL routines, with their definitions where the database shows them), each
   compared with the database's own catalog (see [Schema metadata](#schema-metadata)).
+- A **trigger manager**: the database's installed triggers, and the audit capture of each table,
+  with changes reviewed in the panel and applied by the CLI once you confirm (see
+  [Trigger Manager](#trigger-manager)).
 - **Database Views** — read-only pages over the views installed in your database, with the same
   search, filters and sorting as model tables (see [Database Views](#database-views)).
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
@@ -1032,11 +1035,14 @@ the panel only reads the table.
 
 ### Capture triggers
 
-The table only stores events. Changes are recorded once a table has capture triggers, and this
-release doesn't install them: the Trigger Manager, which will review, install and keep them in
-step with your schema, comes separately. Until a table has its triggers, nothing about it is
-recorded, and the viewer says that no table is being captured. It recognizes capture triggers by
-their names, which start with `acaraje_audit_`, and lists the tables that have them.
+The table only stores events. Changes are recorded once a table has capture triggers, which you
+configure on the **Audit Triggers** page and install with the CLI (see
+[Trigger Manager](#trigger-manager)). Until a table has its triggers, nothing about it is
+recorded, and the viewer says that no table is being captured. The viewer lists the tables that
+have capture triggers, recognised by their ownership marker whatever their names, as the trigger
+catalog showed them when it was last read (it says when). Run `npx acaraje triggers sync` after
+changing triggers outside the panel. Until the catalog has been read, the viewer says which tables
+are captured is unknown.
 
 On MySQL, foreign-key actions (`ON DELETE CASCADE`, `ON UPDATE CASCADE`, `SET NULL`) don't fire
 triggers, so rows a cascade changes or deletes leave no event; only the change to the parent row
@@ -1126,8 +1132,9 @@ record lookup.
 
 Each answer says whether capture is set up: `unconfigured` without an `AuditLogs` table,
 `incompatible` (with the missing columns) when the table doesn't follow the contract, `ready`
-otherwise. A `ready` answer also lists `capturedTables`, the tables with capture triggers
-installed; it is empty while nothing is being recorded. The list reads only event metadata and changed field names. A record lookup has no
+otherwise. A `ready` answer also has `capture`: `{ status: "verified", inspectedAt, tables }`
+with the tables that had capture triggers when the trigger catalog was last read (empty while
+nothing is recorded), or `{ status: "unavailable", reason }` before it has been read. For older panels, the response also includes the same table names in `capturedTables`, or an empty list while the catalog is unavailable. The list reads only event metadata and changed field names. A record lookup has no
 index of its own: it reads the payloads of the events the other filters leave, so on a large log
 combine it with a table or a period.
 
@@ -1157,6 +1164,121 @@ changed the record's key (when the key column is captured) is marked with the ol
 records audit events can't identify (no primary key, a composite one, or a key column the
 triggers never store) answers why (`unidentifiable`) instead of events. On MySQL this needs
 8.0.17 or later (`JSON_OVERLAPS`).
+
+## Trigger Manager
+
+The **Triggers** page lists the triggers installed in your database, and **Audit Triggers** the
+audit capture of each table. Both show the database's trigger catalog as last read. You review a
+change in the panel, and the CLI applies it to the database, only after you confirm. The panel
+never changes the database itself.
+
+The guided editor refuses a MySQL edit that could reorder triggers for the same action or a capture change that names audit triggers in multiple PostgreSQL schemas. Use an explicit migration for those cases, then run `npx acaraje triggers sync`.
+
+Guided apply on a Prisma panel requires its standard datasource with `url = env("DATABASE_URL")`. If your schema has a separate migration URL, use `prepare --prepare-only` and review the SQL in your own migration workflow.
+
+### Reading the catalog
+
+The catalog is read by `scripts/acaraje-triggers.ts`. The CLI runs it with your project's tsx,
+through your panel's own client and `.env`; the CLI never connects to the database itself. It runs
+one fixed `SELECT` on the catalog, so reading never fires a trigger or writes anything. The result
+goes to `lib/parsed-triggers.ts`, which the pages read. That happens:
+
+- during `acaraje init`;
+- after every change `acaraje triggers` applies;
+- whenever you run `npx acaraje triggers sync`.
+
+If a read fails, the last verified state stays. If no read has succeeded yet, the pages say the
+triggers are unavailable, never that there are none. Each page also explains what its database's
+catalog can't show: MySQL, for instance, lists only the triggers on tables you hold the `TRIGGER`
+privilege for.
+
+Triggers Acaraje generated carry an ownership marker (`acaraje:managed-trigger`) in their SQL and
+are shown as managed. Any other trigger is yours: its SQL is shown and kept exactly as installed.
+
+### Changing a trigger
+
+Changes can only be prepared while the panel runs in local development (`next dev`), against the
+database in your `DATABASE_URL`. A deployed panel shows the triggers but refuses changes.
+
+1. On **Triggers**, create, edit or remove a trigger. On PostgreSQL you can also give the
+   function it runs. The review shows every statement that will run, and the triggers it was
+   checked against. A function is dropped only when no other trigger uses it.
+2. **Save for the CLI** writes the reviewed change to `.acaraje/trigger-proposals/<id>.json` and
+   shows the command that prepares it. These files only carry a change to the CLI, so the folder
+   keeps itself out of version control with its own `.gitignore`. Your project's `.gitignore` isn't
+   touched.
+3. Run `npx acaraje triggers prepare <id>`. The CLI reads the catalog again and refuses a change
+   that no longer applies:
+   - a proposal edited after it was saved;
+   - a proposal for another panel, or for a database other than the one `DATABASE_URL` points to;
+   - a trigger it changes that changed or disappeared since the review;
+   - a new trigger holding a name it creates;
+   - a function it drops or replaces that is now used by other triggers.
+
+   If it refuses, review the change again in the panel.
+4. Otherwise it writes the migration file:
+   - in a Prisma project that keeps `prisma/migrations`, a Prisma migration
+     (`<timestamp>_acaraje_triggers_<id>/migration.sql`), so every database that runs your
+     migrations gets it;
+   - otherwise a SQL file in `trigger-migrations/` next to your schema, to add to however you
+     migrate your other databases.
+
+   Then it asks whether to apply the change to the database it names. The answer defaults to no.
+   `--prepare-only` writes the file without asking. `npx acaraje triggers apply <id>` applies a
+   prepared change later, with the same checks and the same question.
+
+When you confirm, the CLI checks the catalog once more and runs the statements:
+
+- **Prisma panels:** through your project's `prisma db execute`. Afterwards it records the Prisma
+  migration as applied (`prisma migrate resolve --applied`), so it doesn't run again on this
+  database.
+- **Raw SQL panels:** through `scripts/acaraje-triggers.ts`, with your Kysely client.
+
+On PostgreSQL and SQLite the statements run in one transaction, so a failure changes nothing.
+MySQL commits each trigger statement on its own, so a failure there can leave a change partly
+applied.
+
+The CLI then reads the catalog again and reports what it shows:
+
+- **applied:** every expected change is there;
+- **not applied:** the database still holds the previous triggers;
+- **partly applied:** it lists what was confirmed and what is missing.
+
+The pages show the triggers as they actually are, so review the change again from there.
+
+### Changes made outside the panel
+
+If you change triggers with SQL of your own (a migration you wrote, a statement run by hand), run:
+
+```bash
+npx acaraje triggers sync
+```
+
+It reads the catalog, updates the pages and lists the triggers added, changed and removed since
+the last read, plus those the catalog shows only in part. It writes nothing to the database.
+
+### Configuring audit capture
+
+On **Audit Triggers**, **Configure capture** sets a table's capture:
+
+- the operations to record;
+- the columns whose values are kept;
+- Detailed or Summary mode, and in Summary whether record keys are kept.
+
+The `AuditLogs` table must exist first (see [Create the AuditLogs table
+first](#create-the-auditlogs-table-first)). Saving, preparing and applying work as for any other
+trigger. Disabling capture removes the table's capture triggers. Events already recorded always
+stay.
+
+Capture triggers record their settings, and a checksum of their SQL, in a comment in their own
+definition (on PostgreSQL, in their function). That is how the page shows what is installed,
+including triggers generated by a migration you applied yourself. How the page treats a table's
+installed triggers:
+
+- **SQL changed by hand:** if the checksum no longer matches, the triggers are kept as they are
+  and shown as something the guided editor can't represent. You can still disable them.
+- **Older or missing checksum:** older capture triggers show their settings marked as not verified.
+  The current checksum preserves whitespace in quoted values and identifiers. Saving a change regenerates them from the settings shown.
 
 ## Dashboard Technologies
 

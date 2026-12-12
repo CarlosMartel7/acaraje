@@ -9,7 +9,7 @@
  * tests/audit-db (Docker): npm run test:audit-db
  */
 import { auditLogSql } from "../../../src/shared/audit-log";
-import { AuditTable, auditTriggerSql } from "../../../src/audit/triggers";
+import { AuditTable, auditTriggerSql } from "../../helpers/audit-triggers";
 import { DIALECTS, Dialect, freshDatabase, stopDatabases } from "../databases";
 
 const ENABLED = process.env.npm_lifecycle_event === "test:audit-db" || process.env.ACARAJE_AUDIT_DB === "1";

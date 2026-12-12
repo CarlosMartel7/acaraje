@@ -15,6 +15,8 @@ import { generateComponents } from "../steps/generate-components";
 import { generateFrontEnd } from "../steps/generate-front-end";
 import { generateQuery } from "../steps/generate-query";
 import { generateConfigFiles } from "../steps/generate-config-files";
+import { generateTriggers } from "../steps/generate-triggers";
+import { RefreshResult, refreshParsedTriggers } from "../triggers/inspect";
 import { generateSchemaMetadata } from "../steps/generate-metadata";
 import { inspectCatalog } from "../metadata/inspect";
 import { publishMetadataSet, readMetadataSet } from "../metadata/metadata-files";
@@ -358,8 +360,9 @@ const C = async (opts: InitOptions = {}) => {
   if (ledgerCollision) p.log.warn(`Data Import will be off in the panel. ${ledgerCollision}.`);
 
   if (!isBetterAuth(design)) {
-    generatePanel({ name, schema, orm, api, storage: storageSettings, fieldMappings });
-    generateConfigFiles(name, resolveDbProvider(orm, prov, schema), storage, docker, username, password, api);
+    const provider = resolveDbProvider(orm, prov, schema);
+    generatePanel({ name, schema, orm, api, storage: storageSettings, provider, fieldMappings });
+    generateConfigFiles(name, provider, storage, docker, username, password, api);
     recordDesign(design, api);
 
     installNodeModules()
@@ -368,6 +371,7 @@ const C = async (opts: InitOptions = {}) => {
       pushPrismaDb()
     }
     syncSchemaMetadata(schema, schema, orm);
+    reportTriggerInspection(refreshParsedTriggers(provider));
 
     p.outro(
       "Acaraje Admin is ready to be used. Read the documentation to see next steps: link"
@@ -387,7 +391,7 @@ const C = async (opts: InitOptions = {}) => {
   if (!panel.ok) throw new Error(panel.issues.join("\n"));
 
   try {
-    generatePanel({ name, schema: panel.schema, orm, api, storage: storageSettings, fieldMappings, betterAuth: { resolved, orm } });
+    generatePanel({ name, schema: panel.schema, orm, api, storage: storageSettings, provider: resolved.provider, fieldMappings, betterAuth: { resolved, orm } });
     generateConfigFiles(name, resolved.provider, storage, docker, "", "", api, process.cwd(), resolved);
     recordDesign(design, api);
     installNodeModules();
@@ -398,6 +402,7 @@ const C = async (opts: InitOptions = {}) => {
     p.cancel(panelGenerationFailedMessage(error instanceof Error ? error.message : String(error), admin));
     process.exit(1);
   }
+  reportTriggerInspection(refreshParsedTriggers(resolved.provider));
 
   p.outro(`Acaraje Admin is ready. Run \`npm run dev\` and sign in at /login as ${admin}.`);
 };
@@ -408,12 +413,13 @@ type PanelOptions = {
   orm: "prisma" | "pure-sql";
   api: ApiLayer;
   storage: StorageSettings;
+  provider: Triggers.Dialect;
   fieldMappings: FieldMapping[];
   betterAuth?: BetterAuthGeneration;
 };
 
 // Everything the panel is made of, apart from its config files.
-function generatePanel({ name, schema, orm, api, storage, fieldMappings, betterAuth }: PanelOptions): void {
+function generatePanel({ name, schema, orm, api, storage, provider, fieldMappings, betterAuth }: PanelOptions): void {
   createFolderStructure(name, schema, api)
 
   generateCRUD(schema, orm, api, process.cwd(), fieldMappings)
@@ -426,6 +432,21 @@ function generatePanel({ name, schema, orm, api, storage, fieldMappings, betterA
   generateFrontEnd(name)
   generateQuery(api)
   generateSchemaMetadata(schema, orm)
+  generateTriggers(name, provider, orm)
+}
+
+// The trigger catalog is read once the project can reach its database. A failure doesn't stop
+// init: the panel says the triggers are unavailable until a later inspection succeeds.
+function reportTriggerInspection(result: RefreshResult): void {
+  if (result.ok) {
+    const count = result.catalog.triggers.length;
+    p.log.success(`Read ${count} installed trigger${count === 1 ? "" : "s"} from the database catalog.`);
+    return;
+  }
+  const kept = result.kept.status === "verified"
+    ? `the panel keeps the triggers verified at ${result.kept.inspectedAt}`
+    : "the panel shows them as unavailable";
+  p.log.warn(`Couldn't read the database's triggers, so ${kept}:\n${result.error}`);
 }
 
 // Once the project can reach its database (dependencies installed, Prisma schema pushed), reads the

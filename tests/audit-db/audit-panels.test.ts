@@ -6,7 +6,7 @@
  *   npm run test:audit-db
  *
  * Every panel starts from its database's README AuditLogs template (the SQL as written, the
- * Prisma model through `prisma db push`) and capture triggers from src/audit/triggers.ts. The
+ * Prisma model through `prisma db push`) and capture triggers from the panel's lib/audit/triggers.ts. The
  * panel's own handlers run: writes, both duplication flows, bulk deletes, and the audit list and
  * detail, against a client with a single connection so connection reuse is exercised; then a
  * record's history through Record History's endpoint; then two accounts write at once over a
@@ -81,7 +81,7 @@ suite("Audit Logs in generated panels on real databases", () => {
         const list = (filters?: Record<string, string>) => listEvents(panel, filters);
         const allEvents = (filters?: Record<string, string>) => everyEvent(panel, filters);
         try {
-          expect((await list()).setup).toEqual({ state: "ready", capturedTables: ["Product"] });
+          expect((await list()).setup).toEqual({ state: "ready", capturedTables: ["Product"], capture: { status: "verified", inspectedAt: "2026-12-11T10:00:00.000Z", tables: ["Product"] } });
 
           // Ordinary panel writes, then a write from outside the panel, then one on the panel's own
           // connection right after a panel transaction used it.

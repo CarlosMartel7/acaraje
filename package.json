@@ -19,7 +19,8 @@
     "test:blob": "jest --runInBand tests/vercel-blob-e2e",
     "test:audit-db": "jest --runInBand tests/audit-db",
     "test:postgres": "jest --runInBand tests/postgres-catalog",
-    "test:mysql": "jest --runInBand tests/mysql-catalog"
+    "test:mysql": "jest --runInBand tests/mysql-catalog",
+    "test:trigger-db": "jest --runInBand tests/trigger-db"
   },
   "keywords": [],
   "author": "",

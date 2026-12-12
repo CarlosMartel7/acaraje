@@ -1,47 +1,8 @@
 import { code, imp } from "ts-poet";
 
-import { auditTableFromModel, isCapturable } from "../../../src/audit/triggers";
-
-/** How a model's records are found in audit events, or why they can't be. */
-export type AuditRecordIdentity =
-  | { identifiable: true; table: string; primaryKey: string[]; integerKey: boolean }
-  | { identifiable: false; table: string; reason: string };
-
-// Integer key types, from Prisma (Int, BigInt) and SQL schemas. Their stored key is the number's
-// text, so an id written as "042" in a URL still finds the record's events.
-const INTEGER_TYPE = /^(int|integer|bigint|smallint|tinyint|mediumint|int2|int4|int8|serial|bigserial|smallserial)\b/i;
-
-/**
- * Each model's audit identity, worked out the way the capture triggers identify its records
- * (auditTableFromModel in src/audit/triggers.ts): the table as the database names it and the
- * primary-key columns. A record page addresses one record by one id, so a model with a composite
- * key, no key, or a key the triggers never store (a credential or binary column) has no record
- * history; its events stay in the global log.
- */
-export function auditRecordIdentities(schema: PrismaSchema.ParsedSchema): Record<string, AuditRecordIdentity> {
-  const names = schema.models.map((model) => model.name);
-  const identities: Record<string, AuditRecordIdentity> = {};
-  for (const model of schema.models) {
-    const table = model.mapName ?? model.name;
-    let audited;
-    try {
-      audited = auditTableFromModel(model, names);
-    } catch {
-      identities[model.name] = { identifiable: false, table, reason: "it has no primary key" };
-      continue;
-    }
-    const keyColumns = audited.primaryKey.map((name) => audited.columns.find((column) => column.name === name));
-    if (audited.primaryKey.length !== 1) {
-      identities[model.name] = { identifiable: false, table, reason: "its primary key spans several columns" };
-    } else if (keyColumns.some((column) => !column || !isCapturable(column))) {
-      identities[model.name] = { identifiable: false, table, reason: "its primary key is a column audit events never store" };
-    } else {
-      const keyField = model.fields.find((field) => field.isId) ?? model.fields.find((field) => field.name === audited.primaryKey[0]);
-      identities[model.name] = { identifiable: true, table, primaryKey: audited.primaryKey, integerKey: INTEGER_TYPE.test(keyField?.type ?? "") };
-    }
-  }
-  return identities;
-}
+const auditTableFromModel = imp("auditTableFromModel@@/lib/audit/triggers");
+const isCapturable = imp("isCapturable@@/lib/audit/triggers");
+const parsedSchema = imp("parsedSchema@@/lib/parsed-schema");
 
 const AuditRecordKey = imp("t:AuditRecordKey@@/lib/audit/contract");
 const AuditQuery = imp("t:AuditQuery@@/lib/audit/queries");
@@ -56,13 +17,49 @@ const readRecordHistory = imp("readRecordHistory@@/lib/audit/queries");
  * step), and the lookup both API layers answer with: the record page's model and id resolved to
  * the table and canonical key its events store, then lib/audit/queries.ts's readRecordHistory.
  */
-export const writeAuditRecordHistory = (schema: PrismaSchema.ParsedSchema) => code`
+export const writeAuditRecordHistory = () => code`
 export type AuditRecordIdentity =
   | { identifiable: true; table: string; primaryKey: string[]; integerKey: boolean }
   | { identifiable: false; table: string; reason: string };
 
+// Integer key types, from Prisma (Int, BigInt) and SQL schemas. Their stored key is the number's
+// text, so an id written as "042" in a URL still finds the record's events.
+const INTEGER_TYPE = /^(int|integer|bigint|smallint|tinyint|mediumint|int2|int4|int8|serial|bigserial|smallserial)\\b/i;
+
+/**
+ * Each model's audit identity, worked out the way the capture triggers identify its records
+ * (auditTableFromModel in lib/audit/triggers.ts): the table as the database names it and the
+ * primary-key columns. A record page addresses one record by one id, so a model with a composite
+ * key, no key, or a key the triggers never store (a credential or binary column) has no record
+ * history; its events stay in the global log.
+ */
+export function auditRecordIdentities(schema: PrismaSchema.ParsedSchema): Record<string, AuditRecordIdentity> {
+  const names = schema.models.map((model) => model.name);
+  const identities: Record<string, AuditRecordIdentity> = {};
+  for (const model of schema.models) {
+    const table = model.mapName ?? model.name;
+    let audited;
+    try {
+      audited = ${auditTableFromModel}(model, names);
+    } catch {
+      identities[model.name] = { identifiable: false, table, reason: "it has no primary key" };
+      continue;
+    }
+    const keyColumns = audited.primaryKey.map((name) => audited.columns.find((column) => column.name === name));
+    if (audited.primaryKey.length !== 1) {
+      identities[model.name] = { identifiable: false, table, reason: "its primary key spans several columns" };
+    } else if (keyColumns.some((column) => !column || !${isCapturable}(column))) {
+      identities[model.name] = { identifiable: false, table, reason: "its primary key is a column audit events never store" };
+    } else {
+      const keyField = model.fields.find((field) => field.isId) ?? model.fields.find((field) => field.name === audited.primaryKey[0]);
+      identities[model.name] = { identifiable: true, table, primaryKey: audited.primaryKey, integerKey: INTEGER_TYPE.test(keyField?.type ?? "") };
+    }
+  }
+  return identities;
+}
+
 /** Every model of the panel, by model name. A model missing here isn't one of the panel's. */
-export const AUDIT_RECORD_IDENTITIES: Record<string, AuditRecordIdentity> = ${JSON.stringify(auditRecordIdentities(schema), null, 2)};
+export const AUDIT_RECORD_IDENTITIES: Record<string, AuditRecordIdentity> = auditRecordIdentities(${parsedSchema});
 
 /** A model's identity by the name a record page's URL gives (any letter case), or null. */
 export function auditRecordIdentity(model: string): AuditRecordIdentity | null {
