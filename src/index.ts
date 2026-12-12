@@ -3,7 +3,7 @@ import AcarajeInit from "./commands/init"
 import AcarajeUpdateSchema, { UpdateSchemaOptions } from "./commands/update-schema"
 import AcarajeDesign, { DesignOptions } from "./commands/design"
 import AcarajeTriggers, { TriggersOptions, TriggersSyncCommand } from "./commands/triggers"
-import AcarajeViews, { ViewsOptions } from "./commands/views"
+import AcarajeViews, { ViewsOptions, ViewsSyncCommand } from "./commands/views"
 import { API_LAYERS, ApiLayer } from "./shared/api-layer"
 
 const program = new Command()
@@ -85,5 +85,10 @@ views
   .command("apply <id>")
   .description("Apply a prepared view proposal to the database, after checking it still applies and asking for confirmation")
   .action(async (id: string) => AcarajeViews("apply", id))
+
+views
+  .command("sync")
+  .description("Read the installed views again after SQL changed outside the panel, and report what changed")
+  .action(async () => ViewsSyncCommand())
 
 program.parse()

@@ -32,7 +32,7 @@ export type ViewRowsResult =
   | { ok: true; data: Views.RowsData }
   | { ok: false; status: 400 | 404 | 500; error: string; failure?: Views.Failure };
 
-const SYNCHRONIZE = "Run \`npx acaraje update-schema\` to synchronize the panel's views.";
+const SYNCHRONIZE = "Run \`npx acaraje views sync\` (or \`npx acaraje update-schema\`) to synchronize the panel's views.";
 
 function label(view: SchemaMetadata.View): string {
   return view.schema === null ? view.name : view.schema + "." + view.name;

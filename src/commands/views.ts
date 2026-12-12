@@ -4,6 +4,8 @@ import { UpdateConfig, loadUpdateConfig } from "../update/config";
 import { PreparedMigration, checkPrismaDatasource, isTransactional, recordPrismaMigration } from "../shared/sql-migration";
 import { Runners, applyViewProposal, checkSavedViewProposal, confirmViewChange } from "../views/apply";
 import { describeViewProposal, findPreparedViewMigration, readViewProposal, writeViewMigration } from "../views/proposal-file";
+import { syncViews } from "../views/sync";
+import { panelDialect } from "../update/plan";
 import { Prompts } from "./triggers";
 
 // `acaraje views prepare <id>` and `acaraje views apply <id>`: the CLI half of a view change
@@ -143,6 +145,58 @@ export async function runViews(
       `The panel now shows the views as they actually are. ${REVIEW_AGAIN}`,
   };
 }
+
+/**
+ * `acaraje views sync`: reads the installed views again after SQL changed outside the panel's SQL
+ * manager, records them for the panel and reports what changed. Writes nothing to the database.
+ */
+export function runViewsSync(
+  dialect: SchemaMetadata.Dialect,
+  { prompts = clackPrompts, runners = {} }: { prompts?: Prompts; runners?: Runners & { now?: () => Date } } = {},
+): ViewsOutcome {
+  const result = syncViews(dialect, runners);
+  if (!result.ok) {
+    const kept =
+      result.kept.status === "verified"
+        ? `The panel keeps showing the views as verified at ${result.kept.verifiedAt}.`
+        : "The panel shows the views as unavailable until they can be read.";
+    return { ok: false, message: `The installed views couldn't be read: ${result.error}\n${kept}` };
+  }
+  const { changes } = result;
+  const sections = (
+    [
+      ["Added", changes.added],
+      ["Changed", changes.changed],
+      ["Removed", changes.removed],
+    ] as const
+  )
+    .filter(([, names]) => names.length > 0)
+    .map(([title, names]) => `${title}:\n${list([...names])}`);
+  const total = result.views.length;
+  if (!result.previous) {
+    prompts.info(`No verified views were recorded before: the panel now shows the ${total} installed view${total === 1 ? "" : "s"}.`);
+  } else if (sections.length === 0) {
+    prompts.info(`No view changed since ${result.previous.verifiedAt}.`);
+  } else {
+    prompts.note(sections.join("\n"), `Since ${result.previous.verifiedAt}`);
+  }
+  return { ok: true, message: `The panel shows the ${total} installed view${total === 1 ? "" : "s"} as they are now. Pages removed from the panel stay removed.` };
+}
+
+export const ViewsSyncCommand = async () => {
+  p.intro("Acaraje views: sync");
+  const loaded = loadUpdateConfig();
+  if (!loaded.ok) {
+    p.cancel(loaded.message);
+    process.exit(1);
+  }
+  const outcome = runViewsSync(panelDialect(loaded.config));
+  if (!outcome.ok) {
+    p.cancel(outcome.message);
+    process.exit(1);
+  }
+  p.outro(outcome.message);
+};
 
 const ViewsCommand = async (action: ViewsAction, id: string, options: ViewsOptions = {}) => {
   p.intro(`Acaraje views: ${action} ${id}`);

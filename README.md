@@ -592,10 +592,11 @@ duplicate, delete, seed or import for a view, and nothing on the page writes to 
   other sortable column in the view's order, and the page says so. Pages are read with an offset:
   rows that change while you page through may repeat or be skipped, and rows equal in every sortable
   column may swap places.
-- **When the database changes:** the pages read `lib/parsed-views.ts`, which only `acaraje init` and
-  `acaraje update-schema` refresh. If reading a view fails while the panel runs with `next dev`, the
-  page checks the database catalog to say why: the view was dropped or its columns changed (run
-  `npx acaraje update-schema`), or the database can't be reached. A deployed panel doesn't run those
+- **When the database changes:** the pages read `lib/parsed-views.ts`, which `acaraje init`,
+  `acaraje update-schema`, `acaraje views sync` and `acaraje views apply` refresh. If reading a view
+  fails while the panel runs with `next dev`, the page checks the database catalog to say why: the
+  view was dropped or its columns changed (run `npx acaraje views sync`), or the database can't be
+  reached. A deployed panel doesn't run those
   checks: it says the view couldn't be read and logs the error on the server. Every read, deployed or
   not, also confirms that the name still belongs to a view: if a table (or anything else) was created
   under it, the page refuses to read it and asks you to run `npx acaraje update-schema`, because a
@@ -652,6 +653,14 @@ Then, in the project:
    migration as applied with `prisma migrate resolve`.
 3. Afterwards the CLI reads the catalog again, updates the views the panel shows
    (`lib/parsed-views.ts`) and reports whether the change is installed. Removed pages stay removed.
+
+**Synchronizing views changed elsewhere:** after a view changes outside the panel (your own
+migration, SQL run by hand), run `npx acaraje views sync`. It reads the catalog again, records the
+installed views in `lib/parsed-views.ts` and lists the views added, changed and removed (a renamed
+view is both removed and added). The pages, the sidebar and the API read that file, so nothing is
+regenerated, and `acaraje.views.json` is never touched. It writes nothing to the database, and if the
+views can't be read the panel keeps the last verified ones. `npx acaraje update-schema` refreshes the
+views too, together with the rest of the schema metadata.
 
 ### Data Export
 

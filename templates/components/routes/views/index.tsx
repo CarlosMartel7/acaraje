@@ -141,7 +141,7 @@ function ViewsBody() {
         {problem}
         {create}
         <StateCard title={data.manageable && data.removed.length > 0 ? "Every view's page was removed" : "No view pages"}>
-          Create a view in the database, then run <code className="font-mono">npx acaraje update-schema</code> to add its page here. Pages removed
+          Create a view in the database, then run <code className="font-mono">npx acaraje views sync</code> to add its page here. Pages removed
           from the panel are restored from a panel started with <code className="font-mono">next dev</code>.
         </StateCard>
         {removed}
