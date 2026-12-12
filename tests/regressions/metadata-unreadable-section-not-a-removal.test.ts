@@ -34,6 +34,7 @@ const catalog: SchemaMetadata.Catalog = {
   dialect: "mysql",
   tables: [installed],
   routines: [],
+  views: [],
   unavailable: [
     { section: "checks", kind: "unsupported", reason: "MySQL before 8.0.16 doesn't keep them." },
     { section: "generated", kind: "inaccessible", reason: "generation expressions couldn't be read" },

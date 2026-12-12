@@ -337,7 +337,15 @@ declare namespace SchemaMetadata {
   type Dialect = "postgresql" | "mysql" | "sqlite";
 
   /** Catalog details that may be missing: the dialect can't report them, or the database user can't read them. */
-  type CatalogSection = "checks" | "generated" | "routines" | "routine-definitions";
+  type CatalogSection =
+    | "checks"
+    | "generated"
+    | "routines"
+    | "routine-definitions"
+    | "views"
+    | "view-definitions"
+    | "view-dependencies"
+    | "view-keys";
 
   interface Unavailable {
     section: CatalogSection;
@@ -367,12 +375,48 @@ declare namespace SchemaMetadata {
     definition: string | null;
   }
 
+  /** One output column of a view, in output order. */
+  interface ViewColumn {
+    name: string;
+    /** The type the catalog reports; null when it reports none (SQLite expressions often have none). */
+    type: string | null;
+    /** null when the dialect doesn't derive it for views (PostgreSQL, SQLite). */
+    nullable: boolean | null;
+  }
+
+  /** A relation a view's definition reads. */
+  interface ViewDependency {
+    schema: string | null;
+    name: string;
+    kind: "table" | "view" | "materialized-view" | "foreign-table" | "other";
+  }
+
+  /**
+   * An installed ordinary view (materialized views aren't listed), identified by schema and name.
+   * Catalogs declare no key for a view, so its rows have no identity (see the "view-keys" entry).
+   */
+  interface View {
+    id: string;
+    schema: string | null;
+    name: string;
+    columns: ViewColumn[];
+    /**
+     * The stored definition as the catalog keeps it: the SELECT (PostgreSQL, MySQL) or the whole
+     * CREATE VIEW statement (SQLite). null when the catalog doesn't expose it to this user.
+     */
+    definition: string | null;
+    /** The relations it reads; null when the catalog can't say (see unavailable). */
+    dependsOn: ViewDependency[] | null;
+  }
+
   /** The installed schema as one catalog read saw it. */
   interface Catalog {
     dialect: Dialect;
     tables: Table[];
     /** null when routines couldn't be read (see unavailable). */
     routines: Routine[] | null;
+    /** null when views couldn't be read (see unavailable). */
+    views: View[] | null;
     unavailable: Unavailable[];
     /**
      * PostgreSQL only: the panel connection's effective search path, in order. An unqualified table
@@ -427,6 +471,11 @@ declare namespace SchemaMetadata {
   /** lib/parsed-routines.ts (server-only), published together with the Snapshot. */
   type RoutineSnapshot =
     | { status: "verified"; verifiedAt: string; dialect: Dialect; routines: Routine[] | null; unavailable: Unavailable[] }
+    | { status: "unavailable"; reason: string };
+
+  /** lib/parsed-views.ts (server-only), published together with the Snapshot. */
+  type ViewSnapshot =
+    | { status: "verified"; verifiedAt: string; dialect: Dialect; views: View[] | null; unavailable: Unavailable[] }
     | { status: "unavailable"; reason: string };
 }
 
@@ -606,6 +655,94 @@ declare namespace Routines {
     dialect: SchemaMetadata.Dialect;
     /** Why the definition is missing, when the catalog couldn't give it. */
     definitionUnavailable: SchemaMetadata.Unavailable | null;
+  }
+}
+
+/** Database Views: read-only pages over the views the last catalog read verified (lib/parsed-views.ts). */
+declare namespace Views {
+  /** How a column is filtered and sorted (lib/crud/resolve-filters.ts's FieldKind); null when it can't be. */
+  type ColumnKind = "string" | "number" | "boolean" | "datetime" | "enum";
+
+  interface Column {
+    name: string;
+    /** The type the catalog reported. */
+    type: string | null;
+    kind: ColumnKind | null;
+  }
+
+  /** What a page is sent about a view: never its definition or dependencies. */
+  interface Summary {
+    id: string;
+    schema: string | null;
+    name: string;
+    columns: Column[];
+  }
+
+  type ListData =
+    | {
+        status: "verified";
+        verifiedAt: string;
+        dialect: SchemaMetadata.Dialect;
+        /** The views whose pages are shown; null when the views couldn't be read (see unavailable). */
+        views: Summary[] | null;
+        unavailable: SchemaMetadata.Unavailable[];
+        /** Whether this panel may remove and restore pages (started with next dev). */
+        manageable: boolean;
+        /** The removed pages, to restore them: only sent to a local panel. view is null when no installed view has the id. */
+        removed: { id: string; view: Summary | null }[];
+        /** Why acaraje.views.json can't be used (every page is then hidden), or null. */
+        exposureProblem: string | null;
+      }
+    | { status: "unavailable"; reason: string };
+
+  /** The order a page's rows were read in (views have no key: see lib/views/filters.ts). */
+  interface Ordering {
+    /** Every column the rows are ordered by, the requested sort first. */
+    columns: string[];
+    /** Whether every column could be sorted, so only rows equal in every column share a position. */
+    complete: boolean;
+  }
+
+  interface RowsRequest {
+    page?: number | string;
+    pageSize?: number | string;
+    search?: string;
+    /** A filter tree (Crud.FilterGroup) or a flat array of conditions. */
+    filters?: unknown;
+    sortField?: string;
+    sortOrder?: string;
+  }
+
+  /** What the page asks for; the hooks turn it into a RowsRequest. */
+  interface RowsParams {
+    page: number;
+    pageSize: number;
+    search: string;
+    filters: Crud.FilterGroup | null;
+    sortField: string;
+    sortOrder: Crud.SortOrder;
+  }
+
+  interface RowsData {
+    view: Summary;
+    /** Rows by column name; a view row has no id. */
+    records: Record<string, unknown>[];
+    total: number;
+    page: number;
+    pageSize: number;
+    pageCount: number;
+    ordering: Ordering;
+    verifiedAt: string;
+  }
+
+  /**
+   * Why a read failed. drift: the database no longer has the view or its verified columns, so the
+   * panel must synchronize; connection: the database didn't answer; query: anything else.
+   */
+  interface Failure {
+    kind: "drift" | "connection" | "query";
+    message: string;
+    synchronize: boolean;
   }
 }
 

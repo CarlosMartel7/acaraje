@@ -7,7 +7,7 @@ import { MetadataContext, MetadataSet, unverifiedSet, verifiedSet } from "./snap
 //   - a panel holding a verified set keeps it, entirely: the refresh fails, so new declarations are
 //     never published next to an older catalog read, and a failed read never looks like a removal;
 //   - a panel with no verified set yet (first generation, or no catalog access ever) gets the
-//     declarations as unverified and routines unavailable.
+//     declarations as unverified, and routines and views unavailable.
 
 export type SyncResult =
   | { ok: true; set: MetadataSet; verified: boolean; warning?: string }
@@ -40,7 +40,7 @@ export function synchronizeMetadata(context: MetadataContext, { inspect, previou
     return {
       ok: false,
       message:
-        `The database catalog couldn't be read (${inspection.error}). The schema metadata and routines last verified at ` +
+        `The database catalog couldn't be read (${inspection.error}). The schema metadata, routines and views last verified at ` +
         `${verifiedAt} were kept as they are.`,
     };
   }

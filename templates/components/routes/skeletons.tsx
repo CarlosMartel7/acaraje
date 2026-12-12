@@ -172,6 +172,19 @@ export function RoutinesSkeleton() {
   );
 }
 
+export function ViewsHeader() {
+  return <PageHeader title="Database Views" description="Read-only results of the views installed in the database, as the last catalog read found them" />;
+}
+
+export function ViewsSkeleton() {
+  return (
+    <div className="space-y-5 p-6">
+      <ViewsHeader />
+      <CrudOverviewBodySkeleton />
+    </div>
+  );
+}
+
 export function RelationsHeader({ summary }: { summary?: string }) {
   return <PageHeader title="Relations" description={summary ?? "Model relationships and the foreign keys behind them"} />;
 }

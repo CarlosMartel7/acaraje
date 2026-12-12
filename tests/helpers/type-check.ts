@@ -160,6 +160,18 @@ export declare function internalError(err: unknown, fallback: string): never;
         // Functions & Procedures (lib/routines.ts is the only importer of lib/parsed-routines.ts).
         "../app/api/routines/**/*.ts",
         "../server/trpc/routers/routines.ts",
+        // Database Views: lib/views (catalog.ts is the only importer of lib/parsed-views.ts) and its
+        // endpoints in both API layers.
+        "../lib/parsed-views.ts",
+        "../lib/views/catalog.ts",
+        "../lib/views/filters.ts",
+        "../lib/views/read.ts",
+        "../lib/views/database.ts",
+        "../lib/views/exposure.ts",
+        "../lib/views/manage.ts",
+        "../acaraje.views.json",
+        "../app/api/views/**/*.ts",
+        "../server/trpc/routers/views.ts",
         // The Models diagram's mapping from the Schemas and Relations responses and its layout, when
         // the panel has them.
         "../lib/schema-diagram.ts",

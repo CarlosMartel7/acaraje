@@ -31,6 +31,8 @@ import writeExportRead from '../../templates/lib/export/read'
 import writeExportRoute from '../../templates/api/export/[model]/route'
 import writeRecordIds, { recordIdKind } from '../../templates/lib/crud/record-ids'
 import writeKyselyWrites from '../../templates/lib/crud/kysely-writes'
+import writeViewDatabase from '../../templates/lib/views/database'
+import { catalogDialect } from '../metadata/dialect'
 import writePrisma from '../../templates/lib/prisma'
 import writeDbClient from '../../templates/lib/db'
 import writeModelStore from '../../templates/lib/model-store'
@@ -129,6 +131,17 @@ export function generateCRUD(
   // Converts ids to each model's id type: used by the Prisma REST routes, and by duplication
   // (lib/crud/duplicate-records.ts), which both ORMs share.
   fs.writeFileSync(path.join(libCrudDir, "record-ids.ts"), writeRecordIds().toString())
+  // The Kysely filter adapter: pure-SQL lists, and every panel's Database Views pages (Kysely ships
+  // in every panel; Prisma panels run the queries it builds through $queryRawUnsafe).
+  fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
+  // How the Database Views pages reach the database, with the project's own client. A provider
+  // without a catalog dialect (init rejects it right after generating) never lists a view, so the
+  // PostgreSQL fallback the other dialect-specific files use only keeps the module compiling.
+  fs.mkdirSync(path.join(libDir, "views"), { recursive: true })
+  fs.writeFileSync(
+    path.join(libDir, "views", "database.ts"),
+    writeViewDatabase(orm, catalogDialect(schema.datasource?.provider) ?? "postgresql").toString(),
+  )
   if (orm === "prisma") {
     generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
@@ -142,7 +155,6 @@ export function generateCRUD(
     generateDatabaseClient("pure-sql", dbProvider, baseDir)
     // Creating and updating a record, answered with the record as stored on this database.
     fs.writeFileSync(path.join(libCrudDir, "kysely-writes.ts"), writeKyselyWrites(dbProvider).toString())
-    fs.writeFileSync(path.join(libCrudDir, "kysely-filters.ts"), writeKyselyFilters().toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
