@@ -614,7 +614,9 @@ saved in the panel's source.
 ### Data Export
 
 Each model's CRUD table has an **Export** button. It downloads every record matching the table's
-current filters, search and sort, across all pages, not just the one on screen. The download
+current filters, search and sort, across all pages, not just the one on screen, whatever the page
+size. After a preset is applied, the export follows the table as it is now, including changes made
+since. Database View pages have no Export yet. The download
 starts only once the whole file is ready.
 
 | Format | What you get |
@@ -627,8 +629,10 @@ Dates are ISO 8601 in CSV and JSON.
 
 The export dialog offers:
 
-- **Columns:** **Visible** exports the columns the table shows (the model's first 8 fields);
-  **All fields** exports every field of the model itself. Relation fields aren't included.
+- **Columns:** **Visible** exports the columns the table shows, in the table's order (by default
+  the model's first 8 fields; change them with the table's **Columns** control or a preset).
+  **All fields** exports every field of the model itself, in schema order. Relation fields aren't
+  included.
   `passwordHash` is never exported, and an export can't filter, sort or search on it.
 - **Only the last characters of UUIDs?** (on by default): UUID columns keep only their last 8
   characters. UUID columns are those the schema types as UUIDs (Prisma `@db.Uuid` or

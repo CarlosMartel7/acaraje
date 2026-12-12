@@ -130,6 +130,17 @@ describe("pure SQL (Kysely on SQLite)", () => {
     expect(selection.rows.some((r: any) => "passwordHash" in r)).toBe(false);
   });
 
+  test("follows the table's shown columns and their order, hidden authorized ones included", async () => {
+    // As after applying a preset and then changing columns: a hidden column shown, the order changed.
+    const request = resolve({ format: "csv", columnKeys: ["score", "hidden2", "name"], sortField: "score", sortOrder: "desc" });
+    const selection = await app.rows.selectKyselyExportRows(target(), request, { limit: 10_000, maxBytes: Infinity });
+
+    expect(selection.columns.map((c: any) => c.key)).toEqual(["score", "hidden2", "name"]);
+    expect(Object.keys(selection.rows[0])).toEqual(["score", "hidden2", "name"]);
+    // Every matching row, whatever page size the table shows.
+    expect(selection.rows).toHaveLength(45);
+  });
+
   test("an empty result is a valid, empty selection", async () => {
     const request = resolve({
       format: "xlsx",
@@ -279,6 +290,32 @@ describe("request validation", () => {
     const resolution = resolve(body);
     expect(resolution.ok).toBe(false);
     expect(resolution.error).toMatch(message);
+  });
+
+  test("the table's shown columns replace the default visible ones; all fields keep their own", () => {
+    expect(resolve({ format: "csv", columnKeys: ["hidden1", "id"] }).value.columns.map((c: any) => c.key)).toEqual(["hidden1", "id"]);
+    expect(resolve({ format: "csv", columns: "visible", columnKeys: ["name"] }).value.columns.map((c: any) => c.key)).toEqual(["name"]);
+    expect(resolve({ format: "csv", columns: "all" }).value.columns.map((c: any) => c.key)).toEqual([...VISIBLE, "hidden1", "hidden2"]);
+  });
+
+  test.each([
+    [["passwordHash"], /"passwordHash" is not a column Member can export/],
+    [["name", "nope"], /"nope" is not a column Member can export/],
+    [["name", "name"], /"name" is listed twice/],
+    [[], /non-empty list/],
+    ["name", /non-empty list/],
+    [["name", 3], /non-empty list/],
+  ])("refuses shown columns %j", (columnKeys, message) => {
+    const resolution = resolve({ format: "csv", columnKeys });
+    expect(resolution.ok).toBe(false);
+    expect(resolution.error).toMatch(message);
+  });
+
+  test("refuses shown columns with all fields, which has its own", () => {
+    expect(resolve({ format: "csv", columns: "all", columnKeys: ["name"] })).toEqual({
+      ok: false,
+      error: 'Invalid "columnKeys": it only applies to the visible columns',
+    });
   });
 
   test("rejects an unknown model", () => {

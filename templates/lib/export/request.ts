@@ -9,6 +9,7 @@ const ResolvedNode = imp("t:ResolvedNode@@/lib/crud/resolve-filters");
 const RESTRICTED_FIELDS = imp("RESTRICTED_FIELDS@@/lib/export/columns");
 const ExportSchema = imp("t:ExportSchema@@/lib/export/columns");
 const ExportColumn = imp("t:ExportColumn@@/lib/export/columns");
+const ExportSource = imp("t:ExportSource@@/lib/export/columns");
 const ExportColumnMode = imp("t:ExportColumnMode@@/lib/export/columns");
 const findExportSource = imp("findExportSource@@/lib/export/columns");
 const selectExportColumns = imp("selectExportColumns@@/lib/export/columns");
@@ -63,6 +64,11 @@ export interface ExportRequestBody {
   format: ExportFormat;
   /** "visible" (default) or "all" authorized columns. */
   columns?: ExportColumnMode;
+  /**
+   * With "visible": the columns the table shows, in its order (a table can hide, show and reorder
+   * columns). Each one must be an authorized column. Absent: the model's default visible columns.
+   */
+  columnKeys?: string[];
   /** Export the last 8 hex characters of UUID-typed values (default true). */
   uuidSuffix?: boolean;
   filters?: unknown;
@@ -106,6 +112,28 @@ const isFormat = (v: unknown): v is ExportFormat => EXPORT_FORMATS.includes(v as
 const isColumnMode = (v: unknown): v is ${ExportColumnMode} => v === "visible" || v === "all";
 const isSortOrder = (v: unknown): v is Crud.SortOrder => v === "asc" || v === "desc";
 
+/**
+ * The columns an export holds: the mode's columns, or with "visible" and \`keys\`, exactly those
+ * columns in that order. Only authorized columns can be named, so a key outside them (a restricted
+ * field, a relation, a field that doesn't exist) is refused rather than skipped.
+ */
+function exportColumnsFor(source: ${ExportSource}, mode: ${ExportColumnMode}, keys: unknown): ${ExportColumn}[] {
+  if (keys === undefined || keys === null) return ${selectExportColumns}(source, mode);
+  if (mode === "all") throw new ExportError("invalid-request", 'Invalid "columnKeys": it only applies to the visible columns');
+  if (!Array.isArray(keys) || keys.length === 0 || !keys.every(isString)) {
+    throw new ExportError("invalid-request", 'Invalid "columnKeys": expected a non-empty list of column keys');
+  }
+  const byKey = new Map(source.columns.map((column) => [column.key, column]));
+  const columns: ${ExportColumn}[] = [];
+  for (const key of keys) {
+    const column = byKey.get(key);
+    if (!column) throw new ExportError("invalid-request", 'Invalid "columnKeys": "' + key + '" is not a column ' + source.name + " can export");
+    if (columns.indexOf(column) !== -1) throw new ExportError("invalid-request", 'Invalid "columnKeys": "' + key + '" is listed twice');
+    columns.push(column);
+  }
+  return columns;
+}
+
 /** The first restricted field a filter tree tests, on this model or a related one, if any. */
 function restrictedFieldIn(node: ${ResolvedNode} | null): string | null {
   if (!node) return null;
@@ -135,7 +163,8 @@ function readOrderFor(orderBy: ${ResolvedSort}[], uniqueKey: string[], sortable:
 /**
  * Validates an export request for 'model'. Filters, search and sort go through the same rules as
  * the list endpoints (resolveListQuery), so the export holds exactly the rows the list pages through,
- * in the same order. Columns are always a subset of the source's authorized columns, and
+ * in the same order. Columns are always a subset of the source's authorized columns (in the
+ * table's order when it sends its shown columns), and
  * restricted fields can't be filtered, sorted or searched on.
  */
 export function resolveExportRequest(
@@ -179,7 +208,13 @@ export function resolveExportRequest(
   const restricted = restrictedFieldIn(query.filter) ?? (${RESTRICTED_FIELDS}.includes(parsed.sortField) ? parsed.sortField : null);
   if (restricted) return { ok: false, error: 'Field "' + restricted + '" cannot be used in an export' };
 
-  const columns = ${selectExportColumns}(source, parsed.columns);
+  let columns: ${ExportColumn}[];
+  try {
+    columns = exportColumnsFor(source, parsed.columns, input.columnKeys);
+  } catch (err) {
+    if (err instanceof ExportError) return { ok: false, error: err.message };
+    throw err;
+  }
   if (columns.length === 0) return { ok: false, error: found.name + " has no columns that can be exported" };
 
   return {

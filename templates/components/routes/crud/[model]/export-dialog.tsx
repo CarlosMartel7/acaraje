@@ -41,7 +41,9 @@ interface ExportFailure {
 }
 
 /**
- * Exports the list's current result (filters, search and sort as shown) as CSV, JSON or XLSX.
+ * Exports the list's current result (filters, search, sort and shown columns, in the table's
+ * order) as CSV, JSON or XLSX, or every authorized field with "All fields". The page size never
+ * matters: the export holds every matching row, up to the server's limit.
  * Checks the result first: an over-limit result is refused before anything is generated, and an
  * empty one asks for confirmation. The download starts only once the whole file is ready.
  */
@@ -68,9 +70,12 @@ export default function ExportDialog({
     () => (schemaData ? ${findExportSource}(${buildExportSchema}(schemaData), model) : null),
     [schemaData, model],
   );
-  const visibleCount = source?.columns.filter((c) => c.visible).length ?? 0;
+  // "Visible" is what the table shows, in its order (its Columns control), else the model's defaults.
+  const shown = list.columns && list.columns.length > 0 ? new Set(list.columns) : null;
+  const isShown = (column: { key: string; visible: boolean }) => (shown ? shown.has(column.key) : column.visible);
+  const visibleCount = source?.columns.filter(isShown).length ?? 0;
   const allCount = source?.columns.length ?? 0;
-  const hasUuidColumns = !!source?.columns.some((c) => c.type === "uuid" && (columns === "all" || c.visible));
+  const hasUuidColumns = !!source?.columns.some((c) => c.type === "uuid" && (columns === "all" || isShown(c)));
 
   const busy = phase === "checking" || phase === "generating";
 
@@ -133,7 +138,7 @@ export default function ExportDialog({
           </div>
           <div>
             <p id="export-dialog-title" className="font-semibold text-sm">Export {model}</p>
-            <p className="text-xs text-muted-foreground">Every record matching the current filters, search and sort.</p>
+            <p className="text-xs text-muted-foreground">Every record matching the current filters, search and sort, across all pages.</p>
           </div>
         </div>
 

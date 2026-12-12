@@ -165,6 +165,11 @@ describe("the generated tables", () => {
     expect(table).toContain("tableSettings.change({ filters: next }, 1)");
   });
 
+  test("the model table exports its current search, filters, sorting and shown columns in order", () => {
+    const table = component("routes/crud/[model]/index.tsx");
+    expect(table).toMatch(/list=\{\{\s*filters,\s*search: settings\.search,\s*sortField,\s*sortOrder,\s*columns: columns\.map\(\(column\) => column\.key\),?\s*\}\}/);
+  });
+
   test("a Database View page offers the same controls over its verified columns", () => {
     const page = component("routes/views/view-rows.tsx");
     for (const control of ["<PresetBar", "<ColumnsMenu", "<PageSizeSelect"]) expect(page).toContain(control);

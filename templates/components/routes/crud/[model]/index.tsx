@@ -395,7 +395,7 @@ export default function CrudListContent() {
       {exportOpen && (
         <${ExportDialog}
           model={model}
-          list={{ filters, search: settings.search, sortField, sortOrder }}
+          list={{ filters, search: settings.search, sortField, sortOrder, columns: columns.map((column) => column.key) }}
           onClose={() => setExportOpen(false)}
         />
       )}

@@ -15,6 +15,8 @@ export interface ExportListState {
   search: string;
   sortField: string;
   sortOrder: Crud.SortOrder;
+  /** The columns the table shows, in its order: what "visible" exports. Absent: the model's default visible columns. */
+  columns?: string[];
 }
 
 export interface ExportChoice {
@@ -44,6 +46,8 @@ function bodyOf(list: ExportListState, choice: ExportChoice, preview: boolean) {
     search: list.search,
     sortField: list.sortField || undefined,
     sortOrder: list.sortOrder,
+    // "All fields" keeps its own columns; "visible" follows the table.
+    columnKeys: choice.columns === "visible" && list.columns && list.columns.length > 0 ? list.columns : undefined,
   };
 }
 

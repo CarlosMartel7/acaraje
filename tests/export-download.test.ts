@@ -82,6 +82,19 @@ test("previews with the list's completed filters, search and sort", async () => 
   });
 });
 
+test("sends the table's shown columns, in order, for visible columns only", async () => {
+  const list = { ...LIST, columns: ["price", "name"] };
+  const bodies: any[] = [];
+  for (const columns of ["visible", "all"]) {
+    const fakes = installFakes(new Response(JSON.stringify({ matching: 1, limit: 10 }), { status: 200 }));
+    await download.previewExport("Product", list, { ...CHOICE, columns });
+    bodies.push(JSON.parse(fakes.requests[0].init.body));
+  }
+  expect(bodies[0]).toMatchObject({ columns: "visible", columnKeys: ["price", "name"] });
+  expect(bodies[1].columns).toBe("all");
+  expect("columnKeys" in bodies[1]).toBe(false);
+});
+
 test("downloads the whole file under the server's filename and reports its row count", async () => {
   const fakes = installFakes(
     new Response("id\r\n1\r\n", {

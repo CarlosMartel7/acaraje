@@ -112,6 +112,17 @@ describe("pure SQL panel", () => {
       expect(JSON.parse(await bodyText(res))).toEqual([{ id: 3, name: "Carla", bio: "hi", createdAt: "2026-03-12T10:00:00" }]);
     });
 
+    test("a CSV holds the table's shown columns in its order, and refuses one it can't export", async () => {
+      const res: Response = await post(route, "Member", { format: "csv", columnKeys: ["name", "id"], sortField: "id", sortOrder: "asc" });
+      expect(res.status).toBe(200);
+      expect(await bodyText(res)).toBe('\uFEFFname,id\r\nAna,1\r\n"Bruno, Jr.",2\r\nCarla,3\r\n');
+
+      const refused = await post(route, "Member", { format: "csv", columnKeys: ["name", "passwordHash"] });
+      expect(refused.status).toBe(400);
+      expect(refused.body).toMatchObject({ code: "invalid-request" });
+      expect(refused.body.error).toMatch(/"passwordHash" is not a column Member can export/);
+    });
+
     test("downloads an XLSX workbook named after the model", async () => {
       const res: Response = await post(route, "Member", { format: "xlsx", search: "Bruno" });
 

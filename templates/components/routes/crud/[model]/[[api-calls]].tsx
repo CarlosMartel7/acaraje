@@ -91,7 +91,7 @@ export default function AcarajeCalls_crud() {
   };
 
   // The shown columns, in the order the settings give, from the model's export columns
-  // (lib/export/columns.ts): the columns presets know are the ones an export can include.
+  // (lib/export/columns.ts). An export's "visible" columns are exactly these, in this order.
   const exportSource = ${useMemo}(() => (schemaData ? ${findExportSource}(${buildExportSchema}(schemaData), model) : null), [schemaData, model]);
   const shownKeys = ${visibleColumnKeys}(settings.columns).join("\\u0000");
   const columns: ${ExportColumn}[] = ${useMemo}(() => {
