@@ -9,6 +9,7 @@ import { generateCRUD } from "../steps/generate-crud";
 import { generateStorage } from "../steps/generate-storage";
 import { generateSeeder } from "../steps/generate-seeder";
 import { generateRestOfApi } from "../steps/generate-rest-of-api";
+import { generatePresets } from "../steps/generate-presets";
 import { BetterAuthGeneration, generateAuth } from "../steps/generate-auth";
 import { generateComponents } from "../steps/generate-components";
 import { generateFrontEnd } from "../steps/generate-front-end";
@@ -419,6 +420,7 @@ function generatePanel({ name, schema, orm, api, storage, fieldMappings, betterA
   generateStorage(storage, api)
   generateSeeder(schema, api)
   generateRestOfApi(api)
+  generatePresets()
   generateAuth(process.cwd(), betterAuth)
   generateComponents(name, api, process.cwd(), betterAuth && betterAuthLoginField(betterAuth.resolved.config.signIn.identifiers))
   generateFrontEnd(name)

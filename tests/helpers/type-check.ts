@@ -182,6 +182,8 @@ export declare function internalError(err: unknown, fallback: string): never;
         // the panel has them.
         "../lib/schema-diagram.ts",
         "../lib/schema-diagram-layout.ts",
+        // Saved Table Presets, when the panel has them: the document contract and the source checks.
+        "../lib/presets/**/*.ts",
       ],
     }),
   );

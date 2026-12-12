@@ -1,6 +1,8 @@
 import { code, imp } from "ts-poet";
 
 const z = imp("z@zod")
+const MAX_PAGE_SIZE = imp("MAX_PAGE_SIZE@@/lib/crud/page-size")
+const DEFAULT_PAGE_SIZE = imp("DEFAULT_PAGE_SIZE@@/lib/crud/page-size")
 const TRPCError = imp("TRPCError@@trpc/server")
 const router = imp("router@@/server/trpc/init")
 const protectedProcedure = imp("protectedProcedure@@/server/trpc/init")
@@ -68,7 +70,7 @@ export const crudRouter = ${router}({
     .input(
       modelInput.extend({
         page: ${z}.number().int().min(1).default(1),
-        pageSize: ${z}.number().int().min(1).default(20),
+        pageSize: ${z}.number().int().min(1).max(${MAX_PAGE_SIZE}).default(${DEFAULT_PAGE_SIZE}),
         search: ${z}.string().default(""),
         filters: ${z}.union([filterGroup, ${z}.array(filterCondition)]).optional(),
         sortField: ${z}.string().optional(),

@@ -12,6 +12,7 @@ const findView = imp("findView@@/lib/views/catalog");
 const viewFilterSchema = imp("viewFilterSchema@@/lib/views/filters");
 const viewOrdering = imp("viewOrdering@@/lib/views/filters");
 const localPanel = imp("localPanel@@/lib/views/exposure");
+const parseListPaging = imp("parseListPaging@@/lib/crud/page-size");
 
 /**
  * lib/views/read.ts: one page of a view's rows, for the REST route and the tRPC router alike.
@@ -27,9 +28,6 @@ const localPanel = imp("localPanel@@/lib/views/exposure");
  * deployed panel never runs those diagnostic queries: it reports the failure and logs it on the server.
  */
 export const writeViewRead = () => code`
-export const DEFAULT_PAGE_SIZE = 20;
-export const MAX_PAGE_SIZE = 100;
-
 export type ViewRowsResult =
   | { ok: true; data: Views.RowsData }
   | { ok: false; status: 400 | 404 | 500; error: string; failure?: Views.Failure };
@@ -38,13 +36,6 @@ const SYNCHRONIZE = "Run \`npx acaraje update-schema\` to synchronize the panel'
 
 function label(view: SchemaMetadata.View): string {
   return view.schema === null ? view.name : view.schema + "." + view.name;
-}
-
-/** A page number or size from a request: a whole number of at least 1 (and at most \`max\`). */
-function wholeNumber(value: unknown, fallback: number, max = Number.MAX_SAFE_INTEGER): number | null {
-  if (value === undefined || value === null || value === "") return fallback;
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isInteger(n) && n >= 1 && n <= max ? n : null;
 }
 
 // Values the drivers return that JSON can't carry as they are.
@@ -74,10 +65,9 @@ export async function readViewRows(id: string, request: Views.RowsRequest): Prom
   const found = ${findView}(id);
   if (!found) return { ok: false, status: 404, error: "View not found" };
 
-  const page = wholeNumber(request.page, 1);
-  const pageSize = wholeNumber(request.pageSize, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
-  if (page === null) return { ok: false, status: 400, error: "page must be a whole number of at least 1" };
-  if (pageSize === null) return { ok: false, status: 400, error: "pageSize must be a whole number from 1 to " + MAX_PAGE_SIZE };
+  const paging = ${parseListPaging}({ page: request.page, pageSize: request.pageSize });
+  if (!paging.ok) return { ok: false, status: 400, error: paging.error };
+  const { page, pageSize } = paging;
 
   const rules = ${viewFilterSchema}(found.summary);
   const query = ${resolveListQuery}(

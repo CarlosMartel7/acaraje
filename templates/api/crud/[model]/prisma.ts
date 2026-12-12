@@ -6,6 +6,7 @@ const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context
 const NextRequest = imp("NextRequest@next/server");
 const NextResponse = imp("NextResponse@next/server");
 const parseFiltersParam = imp("parseFiltersParam@@/lib/crud/resolve-filters");
+const parseListPaging = imp("parseListPaging@@/lib/crud/page-size");
 const resolveListQuery = imp("resolveListQuery@@/lib/crud/resolve-filters");
 const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
 const buildPrismaListArgs = imp("buildPrismaListArgs@@/lib/crud/prisma-filters");
@@ -30,8 +31,9 @@ export function writeReadFoo(
 
     export async function GET(req: ${NextRequest}) {
       const { searchParams } = new URL(req.url);
-      const page = parseInt(searchParams.get("page") || "1");
-      const pageSize = parseInt(searchParams.get("pageSize") || "20");
+      const paging = ${parseListPaging}({ page: searchParams.get("page"), pageSize: searchParams.get("pageSize") });
+      if (!paging.ok) return ${NextResponse}.json({ error: paging.error }, { status: 400 });
+      const { page, pageSize } = paging;
       const search = searchParams.get("search") || "";
 
       try {
