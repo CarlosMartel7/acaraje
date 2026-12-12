@@ -73,7 +73,7 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a %s panel", (api) => {
     const view = read("components/routes/crud/[model]/bulk-update-panel.tsx");
     expect(view).toContain("useState<Crud.FilterGroup>(() => structuredClone(filters))");
     expect(view).toMatch(/<FilterGroupEditor schema=\{filterSchema\} model=\{filterModel\.name\} group=\{filterDraft\} depth=\{0\} onChange=\{changeFilter\} \/>/);
-    expect(view).toContain('mode === "selected" ? { mode: "selected", ids: remainingIds(fixedIds ?? selectedIds, excluded) } : { mode: "filter", filters: bulkTargetFilter(filterDraft),');
+    expect(view).toContain('mode === "selected" ? { mode: "selected", ids: remainingIds(fixed ?? selectedIds, excluded) } : { mode: "filter", filters: bulkTargetFilter(filterDraft),');
   });
 
   test("reviews before confirming, explains empty and already-matching batches, and asks again for a whole-table filter", () => {

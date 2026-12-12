@@ -89,7 +89,7 @@ describe("the panel", () => {
   });
 
   test("after a lost response, reloads and asks for a fresh review instead of resending", () => {
-    expect(view).toMatch(/if \(isDefiniteRefusal\(err\)\) \{[^}]*return; \}[^;]*setReview\(null\); onReload\(\); await runPreview\(\);/);
+    expect(view).toMatch(/if \(isDefiniteRefusal\(err\)\) \{[^}]*return; \}[^;]*setReview\(null\); onReload\(\); await reviewAgainWithin\(review\);/);
     expect(view).toContain("The update's outcome couldn't be verified: it may or may not have been saved.");
   });
 });

@@ -911,6 +911,10 @@ request. If the response is lost (the connection drops, or the server fails with
 panel can't know whether the update was saved. It says so, reloads the records and reviews the
 remaining differences afresh; nothing is sent again until you confirm that new review.
 
+Both automatic re-reviews (after a lost response, and after midnight) stay within the records of the
+review you confirmed: records that started matching the filter since are left out until you change
+the filter, which starts a new update.
+
 ### When an update pauses
 
 A paused update lists the records that stopped it, with their latest values next to the reviewed

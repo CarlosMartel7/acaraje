@@ -238,7 +238,7 @@ describe("the panel", () => {
     for (const text of ["Exclude this record", "Its own value", "Leave unchanged", "Shared value", "Update remaining", "Review again", "Edit shared values", ": reviewed", ", now", ", proposed"]) {
       expect(view).toContain(text);
     }
-    expect(view).toContain("within: remainingIds(fixedIds, excluded)");
+    expect(view).toContain("within: remainingIds(fixed, excluded)");
     expect(view).toContain("setFixedIds(fixedIds ?? review.ids);");
     // A changed filter is a new target review.
     expect(view).toMatch(/const changeFilter = \(next: Crud\.FilterGroup\) => \{ setFilterDraft\(next\); setFixedIds\(null\);/);

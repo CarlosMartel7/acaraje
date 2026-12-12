@@ -404,12 +404,15 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
   const commitMutation = ${useCrudBulkUpdate}(model);
   const pending = previewMutation.isPending || commitMutation.isPending;
 
-  /** The request as the draft stands, with these records excluded. */
-  const requestFor = (excluded: ReadonlySet<string>): ${BulkRequest} => {
+  /**
+   * The request as the draft stands, with these records excluded, within \`fixed\` (the ids a
+   * reviewed attempt fixed) when set.
+   */
+  const requestFor = (excluded: ReadonlySet<string>, fixed: string[] | null = fixedIds): ${BulkRequest} => {
     const target: ${BulkTarget} =
       mode === "selected"
-        ? { mode: "selected", ids: ${remainingIds}(fixedIds ?? selectedIds, excluded) }
-        : { mode: "filter", filters: ${bulkTargetFilter}(filterDraft), ...(fixedIds ? { within: ${remainingIds}(fixedIds, excluded) } : {}) };
+        ? { mode: "selected", ids: ${remainingIds}(fixed ?? selectedIds, excluded) }
+        : { mode: "filter", filters: ${bulkTargetFilter}(filterDraft), ...(fixed ? { within: ${remainingIds}(fixed, excluded) } : {}) };
     const own = ${bulkOverrideAssignments}(fields, draft, overrides, excluded);
     return { target, changes: ${bulkAssignments}(fields, draft), timeZone: ${browserTimeZone}(), ...(own ? { overrides: own } : {}) };
   };
@@ -454,11 +457,11 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
   };
 
   /** Asks the server for a fresh review of the draft as it is now (with these records excluded). */
-  const runPreview = async (excluded: ReadonlySet<string> = excludedIds): Promise<void> => {
+  const runPreview = async (excluded: ReadonlySet<string> = excludedIds, fixed: string[] | null = fixedIds): Promise<void> => {
     setIssues([]);
     setNotice(null);
     setWholeTableConfirmed(false);
-    const request = requestFor(excluded);
+    const request = requestFor(excluded, fixed);
     let result;
     try {
       result = await previewMutation.mutateAsync(request);
@@ -483,6 +486,16 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
     if (result.status === "invalid") setIssues(result.issues);
     else if (result.status === "oversized") setIssues([{ message: result.message }]);
     else setIssues([{ message: result.reason }]);
+  };
+
+  /**
+   * Reviews the update again without leaving the records \`review\` fixed: a record that started
+   * matching the filter since is never pulled in. Only a new filter is a new target.
+   */
+  const reviewAgainWithin = (review: ${BulkReview}) => {
+    const fixed = fixedIds ?? review.ids;
+    setFixedIds(fixed);
+    return runPreview(excludedIds, fixed);
   };
 
   const discardStaleReview = () => {
@@ -519,7 +532,7 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
       // any more, so the records are reloaded and reviewed afresh before anything is sent again.
       setReview(null);
       onReload();
-      await runPreview();
+      await reviewAgainWithin(review);
       setNotice(
         "The update's outcome couldn't be verified: it may or may not have been saved. The records were reloaded; review the remaining differences before confirming again.",
       );
@@ -537,7 +550,7 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
         onUpdated(result);
         return;
       case "date-changed":
-        await runPreview();
+        await reviewAgainWithin(review);
         setNotice("Current date is now " + result.today + ". Check the review and confirm again.");
         return;
       case "conflict":
