@@ -5,6 +5,11 @@ const TRPCError = imp("TRPCError@@trpc/server")
 const router = imp("router@@/server/trpc/init")
 const protectedProcedure = imp("protectedProcedure@@/server/trpc/init")
 const CrudHandlers = imp("t:CrudHandlers@@/server/trpc/routers/crud/types")
+const UndoTicket = imp("t:UndoTicket@@/lib/crud/undo")
+const redeemPanelUndo = imp("redeemPanelUndo@@/lib/crud/undo-redeem")
+const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor")
+const UndoError = imp("UndoError@@/lib/crud/undo")
+const ReversalError = imp("ReversalError@@/lib/crud/reversals")
 
 // Import alias for a model's handlers — suffixed so a model/table named like a reserved word
 // ("delete", "default", ...) still yields a valid identifier.
@@ -35,6 +40,15 @@ function handlersFor(model: string): ${CrudHandlers} {
 }
 
 const modelInput = ${z}.object({ model: ${z}.string() });
+
+/** Runs one handler write offering Undo: its result, with the ticket (null when it can't be undone). */
+async function withUndo<T>(write: (onUndo: (ticket: ${UndoTicket} | null) => void) => Promise<T>): Promise<{ result: T; undo: ${UndoTicket} | null }> {
+  let undo: ${UndoTicket} | null = null;
+  const result = await write((ticket) => {
+    undo = ticket;
+  });
+  return { result, undo };
+}
 
 // The filter tree's shape (Crud.FilterInput). Field names, operators per field kind, values and
 // relations are validated against the model by lib/crud/resolve-filters.ts in the handler.
@@ -98,6 +112,32 @@ export const crudRouter = ${router}({
   delete: ${protectedProcedure}
     .input(modelInput.extend({ id: ${z}.string() }))
     .mutation(({ input }) => handlersFor(input.model).delete(input.id)),
+
+  /** create, update and delete for a caller that offers Undo: { result, undo } (lib/crud/undo.ts). */
+  createWithUndo: ${protectedProcedure}
+    .input(modelInput.extend({ data: ${z}.record(${z}.string(), ${z}.unknown()) }))
+    .mutation(({ input }) => withUndo((onUndo) => handlersFor(input.model).create(input.data, onUndo))),
+
+  updateWithUndo: ${protectedProcedure}
+    .input(modelInput.extend({ id: ${z}.string(), data: ${z}.record(${z}.string(), ${z}.unknown()) }))
+    .mutation(({ input }) => withUndo((onUndo) => handlersFor(input.model).update(input.id, input.data, onUndo))),
+
+  deleteWithUndo: ${protectedProcedure}
+    .input(modelInput.extend({ id: ${z}.string() }))
+    .mutation(({ input }) => withUndo((onUndo) => handlersFor(input.model).delete(input.id, onUndo))),
+
+  /** Runs an Undo once, for the account that made the write. Refusals carry their reason. */
+  redeemUndo: ${protectedProcedure}
+    .input(${z}.object({ id: ${z}.string().min(1) }))
+    .mutation(async ({ input }) => {
+      try {
+        return await ${redeemPanelUndo}(input.id, (await ${panelAuditContext}("Undo")).actor);
+      } catch (err) {
+        if (err instanceof ${UndoError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message, cause: { reason: "unavailable" } });
+        if (err instanceof ${ReversalError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message, cause: { reason: err.reason } });
+        throw err;
+      }
+    }),
 
   deleteMany: ${protectedProcedure}
     .input(modelInput.extend({ ids: ${z}.array(${z}.string()).min(1, "No ids provided") }))

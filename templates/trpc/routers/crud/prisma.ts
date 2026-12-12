@@ -18,6 +18,7 @@ const parseRecordId = imp("parseRecordId@@/lib/crud/record-ids");
 const parseRecordIds = imp("parseRecordIds@@/lib/crud/record-ids");
 const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
 const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
+const undoablePrismaWrite = imp("undoablePrismaWrite@@/lib/crud/prisma-reversals");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -112,36 +113,59 @@ export const handlers: ${CrudHandlers} = {
     return record;
   },
 
-  async create(data) {
+  async create(data, onUndo) {
     try {
       const values = { ...${sanitizeInput}(data), ...(await ${prepareMappedFields}(MODEL, data, { action: "create" })) };
-      return await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Create"), (tx) => tx.${modelVar}.create({ data: values as any }));
+      const { result, undo } = await ${undoablePrismaWrite}<Crud.RecordRow>(${prismaClient}, {
+        model: MODEL,
+        operation: "INSERT",
+        audit: await ${panelAuditContext}("Create"),
+        undoable: onUndo !== undefined,
+        write: (tx) => tx.${modelVar}.create({ data: values as any }),
+      });
+      onUndo?.(undo);
+      return result;
     } catch (err) {
       rethrowFieldError(err);
       ${internalError}(err, "Failed to create record");
     }
   },
 
-  async update(rawId, data) {
+  async update(rawId, data, onUndo) {
     const id = recordId(rawId);
     try {
       const values = {
         ...${sanitizeInput}(data),
         ...(await ${prepareMappedFields}(MODEL, data, { action: "update", readCurrent: () => ${delegate}.findUnique({ where: { id } as any }) })),
       };
-      return await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Update"), (tx) =>
-        tx.${modelVar}.update({ where: { id } as any, data: values as any }),
-      );
+      const { result, undo } = await ${undoablePrismaWrite}<Crud.RecordRow>(${prismaClient}, {
+        model: MODEL,
+        operation: "UPDATE",
+        id,
+        audit: await ${panelAuditContext}("Update"),
+        undoable: onUndo !== undefined,
+        write: (tx) => tx.${modelVar}.update({ where: { id } as any, data: values as any }),
+      });
+      onUndo?.(undo);
+      return result;
     } catch (err) {
       rethrowFieldError(err);
       ${internalError}(err, "Failed to update record");
     }
   },
 
-  async delete(rawId) {
+  async delete(rawId, onUndo) {
     const id = recordId(rawId);
     try {
-      await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Delete"), (tx) => tx.${modelVar}.delete({ where: { id } as any }));
+      const { undo } = await ${undoablePrismaWrite}(${prismaClient}, {
+        model: MODEL,
+        operation: "DELETE",
+        id,
+        audit: await ${panelAuditContext}("Delete"),
+        undoable: onUndo !== undefined,
+        write: (tx) => tx.${modelVar}.delete({ where: { id } as any }),
+      });
+      onUndo?.(undo);
       return { success: true };
     } catch (err) {
       ${internalError}(err, "Failed to delete record");

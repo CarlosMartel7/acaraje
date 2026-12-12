@@ -22,13 +22,15 @@ const joinNames = imp("joinNames@@/components/routes/audit/audit-format");
 const actorLabel = imp("actorLabel@@/components/routes/audit/audit-format");
 const sourceLabel = imp("sourceLabel@@/components/routes/audit/audit-format");
 const LONG_VALUE = imp("LONG_VALUE@@/components/routes/audit/audit-format");
+const RotateCcw = imp("RotateCcw@lucide-react");
+const RevertEditDialog = imp("RevertEditDialog@./revert-edit");
 
 /**
  * components/routes/crud/[model]/edit/record-history.tsx: the record page's History tab. It is
  * mounted only while the tab is open, so the history loads on demand and again on every reopen;
  * Refresh picks up changes made elsewhere, and a save in the panel invalidates it. Each event is
  * one timeline item, already projected to this record on the server, linking to its full detail
- * in Audit Logs.
+ * in Audit Logs. An edit the server marks revertible offers Revert (./revert-edit.tsx).
  */
 export const writeRecordHistory = () => code`
 function Notice({ icon: Icon, title, children }: { icon: typeof ${ScrollText}; title: string; children: React.ReactNode }) {
@@ -145,17 +147,35 @@ function ChangeFields({ change, fields, operation, fieldTypes }: { change: Chang
   );
 }
 
-/** One event of the timeline. */
-export function HistoryItem({ event, table, fieldTypes }: { event: ${RecordHistoryItem}; table: string; fieldTypes: Record<string, string> }) {
+/** One event of the timeline. \`onRevert\` is offered only for an edit the server marked revertible. */
+export function HistoryItem({
+  event,
+  table,
+  fieldTypes,
+  onRevert,
+}: {
+  event: ${RecordHistoryItem};
+  table: string;
+  fieldTypes: Record<string, string>;
+  onRevert?: () => void;
+}) {
   return (
     <li className="relative pb-6 pl-6 last:pb-0">
       <span className="absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-primary" aria-hidden="true" />
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 className="text-sm font-medium">{${historyTitle}(event)}</h3>
-        <${Link} href={${acarajePath}(${auditLogsPath}({ event: event.id }))} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary">
-          Event #{event.id} in Audit Logs
-          <${ExternalLink} className="h-3 w-3" aria-hidden="true" />
-        </${Link}>
+        <div className="flex items-center gap-3">
+          {event.revertible && onRevert && (
+            <${Button} variant="outline" size="sm" onClick={onRevert} aria-label={"Revert event #" + event.id}>
+              <${RotateCcw} className="mr-1.5 h-3.5 w-3.5" />
+              Revert
+            </${Button}>
+          )}
+          <${Link} href={${acarajePath}(${auditLogsPath}({ event: event.id }))} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-primary">
+            Event #{event.id} in Audit Logs
+            <${ExternalLink} className="h-3 w-3" aria-hidden="true" />
+          </${Link}>
+        </div>
       </div>
       <p className="mt-0.5 text-xs text-muted-foreground">
         <time dateTime={event.occurredAt}>{${formatOccurredAt}(event.occurredAt)}</time>
@@ -223,6 +243,7 @@ export function RecordHistory({ model, id, fieldTypes }: { model: string; id: st
   const captured = first?.setup.state === "ready" && !!first.identity && first.setup.capturedTables.includes(first.identity.table);
   const identity = first?.identity ?? null;
   const previousRecord = first?.previousRecord ?? null;
+  const [reverting, setReverting] = ${useState}<${RecordHistoryItem} | null>(null);
 
   return (
     <section className="space-y-4" aria-label="Record history">
@@ -264,7 +285,7 @@ export function RecordHistory({ model, id, fieldTypes }: { model: string; id: st
           )}
           <ol className="ml-1.5 border-l border-border">
             {events.map((event) => (
-              <HistoryItem key={event.id} event={event} table={identity?.table ?? ""} fieldTypes={fieldTypes} />
+              <HistoryItem key={event.id} event={event} table={identity?.table ?? ""} fieldTypes={fieldTypes} onRevert={() => setReverting(event)} />
             ))}
           </ol>
           {isFetchNextPageError && <p className="text-xs text-destructive">Couldn't load earlier events: {error?.message}</p>}
@@ -318,6 +339,7 @@ export function RecordHistory({ model, id, fieldTypes }: { model: string; id: st
           .
         </p>
       )}
+      {reverting && <${RevertEditDialog} model={model} id={id} event={reverting} fieldTypes={fieldTypes} onClose={() => setReverting(null)} />}
     </section>
   );
 }

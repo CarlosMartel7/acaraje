@@ -63,6 +63,38 @@ describe("Prisma context", () => {
     expect(raw.some((statement) => /INSERT/i.test(statement.sql))).toBe(false);
   });
 
+  // A client whose database has AuditLogs: the transaction left one pending row for the panel to fold.
+  function capturingPrisma() {
+    const statements: { sql: string; params: unknown[] }[] = [];
+    const pending = [{ id: 2, tableName: "Product", operation: "UPDATE", captureMode: "Detailed", payload: '{"version":1,"fields":["stock"],"records":[]}' }];
+    const client = {
+      $queryRawUnsafe: async (sql: string, ...params: unknown[]) => {
+        statements.push({ sql, params });
+        if (/present/.test(sql)) return [{ present: 1 }];
+        if (/"affectedCount" = 0/.test(sql)) return pending.splice(0);
+        return [{ id: 1 }];
+      },
+      $executeRawUnsafe: async (sql: string, ...params: unknown[]) => {
+        statements.push({ sql, params });
+        return /DELETE/.test(sql) ? Math.max(1, params.length) : 1;
+      },
+    };
+    const event = () => statements.find((statement) => /INSERT INTO "AuditLogs"/.test(statement.sql) && !/'CONTEXT'/.test(statement.sql))!;
+    return { prisma: { ...client, $transaction: (fn: (tx: unknown) => Promise<unknown>) => fn(client) }, event };
+  }
+
+  test("a reversal's event carries the original event's id; other events never write the column", async () => {
+    const restore = capturingPrisma();
+    await context.withAuditContext(restore.prisma, { action: "Restore", actor: "admin", originalEventId: 7 }, async () => undefined);
+    expect(restore.event().sql).toContain('"originalEventId"');
+    expect(restore.event().params).toEqual(["Product", "UPDATE", "Restore", "admin", "panel", "Detailed", 1, expect.any(String), 7]);
+
+    const update = capturingPrisma();
+    await context.withAuditContext(update.prisma, { action: "Update", actor: "admin" }, async () => undefined);
+    expect(update.event().sql).not.toContain("originalEventId");
+    expect(update.event().params).toHaveLength(8);
+  });
+
   test("the marker is written inside the transaction with the context as parameters, never as SQL text", () => {
     const source = writeAuditContext("prisma", "postgresql").toString();
     expect(source).toContain("$executeRawUnsafe");

@@ -20,11 +20,14 @@ export async function createTRPCContext(opts: { req: Request; resHeaders: Header
 
 // A record write refused for its mapped fields (lib/crud/field-writes.ts's FieldValidationError)
 // carries one issue per field; they are passed on in the error's data so the form can show each at
-// its field, like the REST routes' fieldIssues.
+// its field, like the REST routes' fieldIssues. A refused reversal's reason (lib/crud/reversals.ts)
+// is passed on the same way, like the REST routes' reason.
 const t = ${initTRPC}.context<Awaited<ReturnType<typeof createTRPCContext>>>().create({
   errorFormatter({ shape, error }) {
-    const fieldIssues = (error.cause as { fieldIssues?: unknown } | undefined)?.fieldIssues;
-    return Array.isArray(fieldIssues) ? { ...shape, data: { ...shape.data, fieldIssues } } : shape;
+    const cause = error.cause as { fieldIssues?: unknown; reason?: unknown } | undefined;
+    const fieldIssues = Array.isArray(cause?.fieldIssues) ? { fieldIssues: cause.fieldIssues } : {};
+    const reason = typeof cause?.reason === "string" ? { reason: cause.reason } : {};
+    return { ...shape, data: { ...shape.data, ...fieldIssues, ...reason } };
   },
 });
 

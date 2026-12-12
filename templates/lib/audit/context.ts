@@ -44,6 +44,7 @@ function prismaStatements(dialect: Dialect) {
   const columns = ["tableName", "operation", "action", "actor", "source", "captureMode", "affectedCount", "payload"].map(c).join(", ");
   const pending = `${c("id")} > ${p(1)} AND ${c("affectedCount")} = 0 AND ${c("operation")} <> 'CONTEXT'`;
   const json = dialect === "postgresql" ? `${p(8)}::jsonb` : p(8);
+  const linkedColumns = `${columns}, ${c("originalEventId")}`;
   const variable = markerVariableStatements(dialect);
   return {
     insertMarker: `INSERT INTO ${t} (${columns}) VALUES ('', 'CONTEXT', ${p(1)}, ${p(2)}, ${p(3)}, '', 0, '{"version":1,"fields":[]}')`,
@@ -55,7 +56,13 @@ function prismaStatements(dialect: Dialect) {
     // only them (a range would also lock the gaps other transactions insert into, on MySQL).
     deletePending: `DELETE FROM ${t} WHERE ${c("id")} IN `,
     insertEvent: `INSERT INTO ${t} (${columns}) VALUES (${[1, 2, 3, 4, 5, 6, 7].map(p).join(", ")}, ${json})`,
+    // A reversal's event, linked to the event it reverses.
+    insertLinkedEvent: `INSERT INTO ${t} (${linkedColumns}) VALUES (${[1, 2, 3, 4, 5, 6, 7].map(p).join(", ")}, ${json}, ${p(9)})`,
     deleteMarker: `DELETE FROM ${t} WHERE ${c("id")} = ${p(1)}`,
+    // How an inserted event's id is read: from the insert itself (RETURNING), or on MySQL from the
+    // session's last generated key.
+    returningId: dialect === "mysql" ? null : ` RETURNING ${c("id")}`,
+    lastInsertId: dialect === "mysql" ? "SELECT LAST_INSERT_ID() AS `id`" : null,
   };
 }
 
@@ -74,6 +81,12 @@ export interface AuditContext {
   action: ${AuditAction};
   /** The verified account, or null when it isn't known. */
   actor: string | null;
+  /**
+   * A reversal's (Restore, Undo) link to the event it reverses, recorded on every event the
+   * transaction writes. Absent or null for every other change, and for a reversal whose original
+   * event isn't known (an Undo whose change wasn't captured).
+   */
+  originalEventId?: number | null;
 }
 
 /** An open context: what openAuditContext returns for closeAuditContext. */
@@ -129,6 +142,13 @@ export interface PendingAuditRow {
   operation: string;
   captureMode: string;
   payload: unknown;
+}
+
+/** An event a panel transaction recorded: what closeAuditContext returns. */
+export interface RecordedAuditEvent {
+  id: number;
+  tableName: string;
+  operation: string;
 }
 
 /** One event to record: a group of pending rows, its payload already serialized. */
@@ -201,6 +221,12 @@ function kyselyMarkerId(dialect: Dialect) {
   return code`  // MySQL: the triggers find the marker by the key kept in the session.
   await ${sql}.raw(${JSON.stringify(variable.remember)}).execute(trx);
   const { rows: [marker] } = await ${sql}.raw<{ id: number | bigint }>(${JSON.stringify(variable.read)}).execute(trx);`;
+}
+
+// How the Kysely flavour reads an inserted event's id, as \`const id\`: RETURNING, or MySQL's insertId.
+function kyselyEventId(dialect: Dialect) {
+  if (dialect === "mysql") return code`    const id = (await insert.executeTakeFirstOrThrow()).insertId;`;
+  return code`    const { id } = await insert.returning("id").executeTakeFirstOrThrow();`;
 }
 
 function kyselyForgetMarker(dialect: Dialect) {
@@ -279,10 +305,10 @@ ${kyselyMarkerId(dialect)}
 
 /**
  * Ends the context: records the transaction's changes as grouped events and removes the pending
- * rows and the marker, or throws so the transaction rolls back.
+ * rows and the marker, or throws so the transaction rolls back. Returns the events recorded.
  */
-export async function closeAuditContext(trx: ${Kysely}<any>, handle: AuditContextHandle | null): Promise<void> {
-  if (!handle) return;
+export async function closeAuditContext(trx: ${Kysely}<any>, handle: AuditContextHandle | null): Promise<RecordedAuditEvent[]> {
+  if (!handle) return [];
   const folder = new AuditEventFolder();
   let after = handle.markerId;
   for (;;) {
@@ -310,24 +336,37 @@ export async function closeAuditContext(trx: ${Kysely}<any>, handle: AuditContex
   }
   const events = folder.events();
 
+  // originalEventId is written only by reversals, so other writes never depend on the column.
+  const { action, actor, originalEventId } = handle.context;
+  const link = originalEventId == null ? {} : { originalEventId };
+  const recorded: RecordedAuditEvent[] = [];
   for (const event of events) {
-    await trx
-      .insertInto("AuditLogs")
-      .values({ ...event, action: handle.context.action, actor: handle.context.actor, source: ${AUDIT_SOURCE_PANEL} })
-      .execute();
+    const insert = trx.insertInto("AuditLogs").values({ ...event, action, actor, source: ${AUDIT_SOURCE_PANEL}, ...link });
+${kyselyEventId(dialect)}
+    recorded.push({ id: Number(id), tableName: event.tableName, operation: event.operation });
   }
   const marker = await trx.deleteFrom("AuditLogs").where("id", "=", handle.markerId).executeTakeFirst();
   if (Number(marker.numDeletedRows) !== 1) throw new AuditContextError("The audit context of this change couldn't be closed");
-${kyselyForgetMarker(dialect)}}
+${kyselyForgetMarker(dialect)}  return recorded;
+}
 
 /** Runs \`work\` in one transaction that carries \`context\` to the audit triggers. */
 export async function withAuditContext<T>(db: ${Kysely}<any>, context: AuditContext, work: (trx: ${Kysely}<any>) => Promise<T>): Promise<T> {
+  return (await withAuditEvents(db, context, work)).result;
+}
+
+/** withAuditContext, also answering with the events the transaction recorded (none without AuditLogs). */
+export async function withAuditEvents<T>(
+  db: ${Kysely}<any>,
+  context: AuditContext,
+  work: (trx: ${Kysely}<any>) => Promise<T>,
+): Promise<{ result: T; events: RecordedAuditEvent[] }> {
   const prepared = await prepareAuditContext(db, context);
   return db.transaction().execute(async (trx) => {
     const handle = await openAuditContext(trx, prepared);
     const result = await work(trx);
-    await closeAuditContext(trx, handle);
-    return result;
+    const events = await closeAuditContext(trx, handle);
+    return { result, events };
   });
 }
 `;
@@ -384,10 +423,10 @@ function keyPlaceholders(count: number): string {
 
 /**
  * Ends the context: records the transaction's changes as grouped events and removes the pending
- * rows and the marker, or throws so the transaction rolls back.
+ * rows and the marker, or throws so the transaction rolls back. Returns the events recorded.
  */
-export async function closeAuditContext(tx: any, handle: AuditContextHandle | null): Promise<void> {
-  if (!handle) return;
+export async function closeAuditContext(tx: any, handle: AuditContextHandle | null): Promise<RecordedAuditEvent[]> {
+  if (!handle) return [];
   const folder = new AuditEventFolder();
   let after = handle.markerId;
   for (;;) {
@@ -402,13 +441,25 @@ export async function closeAuditContext(tx: any, handle: AuditContextHandle | nu
   }
   const events = folder.events();
 
-  const { action, actor } = handle.context;
+  // originalEventId is written only by reversals, so other writes never depend on the column.
+  const { action, actor, originalEventId } = handle.context;
+  const recorded: RecordedAuditEvent[] = [];
   for (const event of events) {
-    await tx.$executeRawUnsafe(SQL.insertEvent, event.tableName, event.operation, action, actor, ${AUDIT_SOURCE_PANEL}, event.captureMode, event.affectedCount, event.payload);
+    const values = [event.tableName, event.operation, action, actor, ${AUDIT_SOURCE_PANEL}, event.captureMode, event.affectedCount, event.payload];
+    const [statement, params] = originalEventId == null ? [SQL.insertEvent, values] : [SQL.insertLinkedEvent, [...values, originalEventId]];
+    let id: unknown;
+    if (SQL.returningId) {
+      [{ id }] = await tx.$queryRawUnsafe(statement + SQL.returningId, ...params);
+    } else {
+      await tx.$executeRawUnsafe(statement, ...params);
+      [{ id }] = await tx.$queryRawUnsafe(SQL.lastInsertId);
+    }
+    recorded.push({ id: Number(id), tableName: event.tableName, operation: event.operation });
   }
   const marker = await tx.$executeRawUnsafe(SQL.deleteMarker, handle.markerId);
   if (Number(marker) !== 1) throw new AuditContextError("The audit context of this change couldn't be closed");
   if (SQL.forgetMarker) await tx.$executeRawUnsafe(SQL.forgetMarker);
+  return recorded;
 }
 
 ${prismaSerialTransactions(dialect)}
@@ -422,13 +473,23 @@ export async function auditedTransaction<T>(
   work: (tx: ${Prisma}.TransactionClient) => Promise<T>,
   options: { maxWait: number; timeout: number } = TRANSACTION_OPTIONS,
 ): Promise<T> {
+  return (await auditedTransactionEvents(prisma, context, work, options)).result;
+}
+
+/** auditedTransaction, also answering with the events the transaction recorded (none without AuditLogs). */
+export async function auditedTransactionEvents<T>(
+  prisma: ${PrismaClient},
+  context: AuditContext | null,
+  work: (tx: ${Prisma}.TransactionClient) => Promise<T>,
+  options: { maxWait: number; timeout: number } = TRANSACTION_OPTIONS,
+): Promise<{ result: T; events: RecordedAuditEvent[] }> {
   return ${dialect === "sqlite" ? "serially" : ""}(async () => {
     const prepared = context ? await prepareAuditContext(prisma, context) : null;
     return prisma.$transaction(async (tx) => {
       const handle = await openAuditContext(tx, prepared);
       const result = await work(tx);
-      await closeAuditContext(tx, handle);
-      return result;
+      const events = await closeAuditContext(tx, handle);
+      return { result, events };
     }, options);
   })();
 }
@@ -436,6 +497,15 @@ export async function auditedTransaction<T>(
 /** Runs \`work\` in one interactive transaction that carries \`context\` to the audit triggers. */
 export function withAuditContext<T>(prisma: ${PrismaClient}, context: AuditContext, work: (tx: ${Prisma}.TransactionClient) => Promise<T>): Promise<T> {
   return auditedTransaction(prisma, context, work);
+}
+
+/** withAuditContext, also answering with the events the transaction recorded (none without AuditLogs). */
+export function withAuditEvents<T>(
+  prisma: ${PrismaClient},
+  context: AuditContext,
+  work: (tx: ${Prisma}.TransactionClient) => Promise<T>,
+): Promise<{ result: T; events: RecordedAuditEvent[] }> {
+  return auditedTransactionEvents(prisma, context, work);
 }
 `;
 };

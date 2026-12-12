@@ -66,16 +66,18 @@ export const auditActorStub = {
 /** Minimal "next/server" for calling generated route handlers outside Next.js. */
 export const nextServerStub = {
   NextResponse: {
-    json: (body: unknown, init?: { status?: number }) => ({ status: init?.status ?? 200, body }),
+    json: (body: unknown, init?: { status?: number; headers?: Record<string, string> }) => ({ status: init?.status ?? 200, body, ...(init?.headers && Object.keys(init.headers).length > 0 ? { headers: init.headers } : {}) }),
   },
 };
 
 /** Minimal "@trpc/server" error, carrying the tRPC code the handlers throw with. */
 export class TRPCErrorStub extends Error {
   code: string;
-  constructor(opts: { code: string; message?: string }) {
+  cause?: unknown;
+  constructor(opts: { code: string; message?: string; cause?: unknown }) {
     super(opts.message);
     this.code = opts.code;
+    if (opts.cause !== undefined) this.cause = opts.cause;
   }
 }
 

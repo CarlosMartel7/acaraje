@@ -16,6 +16,9 @@ const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
 const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
+const undoablePrismaWrite = imp("undoablePrismaWrite@@/lib/crud/prisma-reversals");
+const wantsUndo = imp("wantsUndo@@/lib/crud/undo");
+const undoHeaders = imp("undoHeaders@@/lib/crud/undo");
 
 // The delegate expression ("prisma.product") as reached through a transaction client ("tx.product").
 const inTransaction = (prisma: string) => prisma.replace(/^prisma\./, "tx.");
@@ -105,9 +108,16 @@ export const writeCreateFoo = (
       ...(await ${prepareMappedFields}(${JSON.stringify(modelName)}, body, { action: "create" })),
     } as ${Prisma}.${modelName}UncheckedCreateInput;
 
-    const record = await ${withAuditContext}(prisma, await ${panelAuditContext}("Create"), (tx) => ${inTransaction(prisma)}.create({ data: sanitized }));
+    // Undo, when the panel offers it, is kept on the server; the response carries only its ticket.
+    const { result: record, undo } = await ${undoablePrismaWrite}(prisma, {
+      model: ${JSON.stringify(modelName)},
+      operation: "INSERT",
+      audit: await ${panelAuditContext}("Create"),
+      undoable: ${wantsUndo}(req),
+      write: (tx) => ${inTransaction(prisma)}.create({ data: sanitized }),
+    });
 
-    return ${NextResponse}.json(record, { status: 201 });
+    return ${NextResponse}.json(record, { status: 201, headers: ${undoHeaders}(undo) });
   } catch (err: any) {
     // A mapped field's value was refused: nothing was written, and each problem names its field.
     if (err instanceof ${FieldValidationError}) return ${NextResponse}.json({ error: err.message, fieldIssues: err.fieldIssues }, { status: err.status });

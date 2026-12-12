@@ -34,9 +34,12 @@ export type AuditOperation = (typeof AUDIT_OPERATIONS)[number];
 
 /**
  * The panel actions an event can name. Create and Duplicate are both INSERTs: only the action
- * tells an ordinary creation from a confirmed duplication. Changes made outside the panel name none.
+ * tells an ordinary creation from a confirmed duplication. Restore (a historical edit reverted
+ * from Record History) and Undo (a recent change undone from its toast) are reversals: their
+ * operation is the database operation the reversal ran, and originalEventId links the event they
+ * reverse when it is known. Changes made outside the panel name none.
  */
-export const AUDIT_ACTIONS = ["Create", "Update", "Delete", "Duplicate", "Import"] as const;
+export const AUDIT_ACTIONS = ["Create", "Update", "Delete", "Duplicate", "Import", "Restore", "Undo"] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 /**

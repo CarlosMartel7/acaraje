@@ -158,7 +158,11 @@ function panel(provider: ProviderName, api: Api, orm: Orm) {
       ? {
           "@/lib/prisma": { prisma: prisma.prisma },
           "@prisma/client": { Prisma: {} },
-          "@/lib/audit/context": { withAuditContext: async (_c: unknown, _x: unknown, run: any) => run({ product: prisma.delegate }), AuditEventTooLargeError: class extends Error {} },
+          "@/lib/audit/context": {
+            withAuditContext: async (_c: unknown, _x: unknown, run: any) => run({ product: prisma.delegate }),
+            withAuditEvents: async (_c: unknown, _x: unknown, run: any) => ({ result: await run({ product: prisma.delegate }), events: [] }),
+            AuditEventTooLargeError: class extends Error {},
+          },
         }
       : {}),
   };
@@ -174,7 +178,7 @@ function panel(provider: ProviderName, api: Api, orm: Orm) {
       return { ok: false, status: err.code === "SERVICE_UNAVAILABLE" ? 503 : 422, fieldIssues: err.cause.fieldIssues };
     }
   };
-  const json = (body: unknown) => ({ json: async () => body }) as any;
+  const json = (body: unknown) => ({ json: async () => body, headers: new Headers() }) as any;
 
   async function create(body: Record<string, unknown>): Promise<Saved> {
     if (api === "rest") return restSave(await load("app/api/crud/Product/route.ts").POST(json(body)));

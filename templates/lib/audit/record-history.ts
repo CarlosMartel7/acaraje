@@ -49,6 +49,8 @@ const RecordHistoryInput = imp("t:RecordHistoryInput@@/lib/audit/queries");
 const RecordHistoryResult = imp("t:RecordHistoryResult@@/lib/audit/queries");
 const readAuditSetup = imp("readAuditSetup@@/lib/audit/queries");
 const readRecordHistory = imp("readRecordHistory@@/lib/audit/queries");
+const restorePlan = imp("restorePlan@@/lib/audit/restore-plan");
+const schemaModelName = imp("schemaModelName@@/lib/audit/restore-plan");
 
 /**
  * lib/audit/record-history.ts: Record History's server side. Each model's audit identity, written
@@ -108,7 +110,10 @@ export async function lookUpRecordHistory(query: ${AuditQuery}, input: ${RecordH
   const key = canonicalRecordKey(identity, input.id);
   if (!key) return { ok: false, status: 400, error: "Invalid record id" };
   const history = await ${readRecordHistory}(query, { table: identity.table, key }, { cursor: input.cursor, limit: input.limit });
-  return { ok: true, result: { ...history, unidentifiable: null } };
+  // Each edit Record History can revert (lib/audit/restore-plan.ts) offers Revert in the timeline.
+  const model = ${schemaModelName}(input.model);
+  const events = history.events.map((event) => ({ ...event, revertible: model !== null && ${restorePlan}(model, event).ok }));
+  return { ok: true, result: { ...history, events, unidentifiable: null } };
 }
 `;
 
