@@ -156,12 +156,13 @@ ORDER BY n.nspname, c.relname, rn.nspname, r.relname`,
   },
 
   mysql: {
+    // GENERATED is a reserved word from MySQL 8.0, so that alias must stay quoted.
     columns: {
       required: true,
       sql: [
         `SELECT c.TABLE_SCHEMA AS schema_name, c.TABLE_NAME AS table_name, c.COLUMN_NAME AS column_name,
        c.ORDINAL_POSITION AS position, c.COLUMN_TYPE AS data_type, c.IS_NULLABLE AS is_nullable,
-       c.COLUMN_DEFAULT AS default_value, c.EXTRA AS extra, c.GENERATION_EXPRESSION AS generated
+       c.COLUMN_DEFAULT AS default_value, c.EXTRA AS extra, c.GENERATION_EXPRESSION AS \`generated\`
 FROM information_schema.COLUMNS c
 JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
 WHERE c.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE'
