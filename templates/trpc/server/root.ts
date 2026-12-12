@@ -12,6 +12,7 @@ const driveRouter = imp("driveRouter@@/server/trpc/routers/drive")
 const triggersRouter = imp("triggersRouter@@/server/trpc/routers/triggers")
 const auditRouter = imp("auditRouter@@/server/trpc/routers/audit")
 const presetsRouter = imp("presetsRouter@@/server/trpc/routers/presets")
+const viewChangesRouter = imp("viewChangesRouter@@/server/trpc/routers/view-changes")
 
 export const writeTrpcRoot = () => code`
 /** Every generated router lives under server/trpc/routers/ — add your own next to them and
@@ -28,6 +29,7 @@ export const appRouter = ${router}({
   triggers: ${triggersRouter},
   audit: ${auditRouter},
   presets: ${presetsRouter},
+  viewChanges: ${viewChangesRouter},
 });
 
 export type AppRouter = typeof appRouter;

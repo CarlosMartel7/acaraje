@@ -10,6 +10,7 @@ import { generateRestOfApi } from "../src/steps/generate-rest-of-api";
 import { generatePresets } from "../src/steps/generate-presets";
 import { generateSchemaMetadata } from "../src/steps/generate-metadata";
 import { generateTriggers } from "../src/steps/generate-triggers";
+import { generateViews } from "../src/steps/generate-views";
 import { readGeneratedSchema } from "../src/update/generated-state";
 
 // The build check for generated panels (PR #14 audit, finding 8): the schema-dependent code must
@@ -80,6 +81,8 @@ describe.each([
   generateSchemaMetadata(generated.schema, orm, dir);
   // The Triggers pages' endpoints read lib/triggers/* and lib/parsed-triggers.ts.
   generateTriggers("Acaraje", "sqlite", orm, dir);
+  // The local SQL manager of Database Views reads lib/triggers/sql.ts and target.ts.
+  generateViews("Acaraje", api, dir);
 
   test("type-checks as freshly generated", () => {
     expect(typeCheckPanel(dir)).toBe("");

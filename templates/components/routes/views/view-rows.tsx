@@ -29,6 +29,10 @@ const ReadOnlyBadge = imp("ReadOnlyBadge@@/components/routes/views")
 const useViewExposureAction = imp("useViewExposureAction@@/components/routes/views")
 const ConfirmDialog = imp("ConfirmDialog@@/components/ui/confirm-dialog")
 const EyeOff = imp("EyeOff@lucide-react")
+const Pencil = imp("Pencil@lucide-react")
+const Trash2 = imp("Trash2@lucide-react")
+const ViewEditor = imp("ViewEditor@@/components/routes/views/editor")
+const ViewChange = imp("t:ViewChange@@/components/routes/views/editor")
 const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters")
 const viewPresetSource = imp("viewPresetSource@@/lib/presets/sources")
 const visibleColumnKeys = imp("visibleColumnKeys@@/lib/presets/sources")
@@ -48,7 +52,8 @@ const useViewRows = imp("useViewRows@@/query/hooks/use-views")
  * A view's read-only page: its rows with the search, filters and sorting model lists offer, read a
  * page at a time. A view row has no key, so rows don't link anywhere and nothing can be edited,
  * duplicated or deleted; the page says how its rows are ordered and what that means for paging.
- * A local panel can remove the page from the panel (the database view stays) or restore it here.
+ * A local panel can remove the page from the panel (the database view stays) or restore it here, and
+ * prepare an edit or a drop of the view's definition for the CLI (components/routes/views/editor.tsx).
  */
 export const writeViewRowsContent = () => code`
 function formatCell(value: unknown): string {
@@ -116,6 +121,7 @@ export function ViewRowsContent() {
 
   const exposure = ${useViewExposureAction}();
   const [confirmingRemoval, setConfirmingRemoval] = ${useState}(false);
+  const [change, setChange] = ${useState}<${ViewChange} | null>(null);
   const manageable = list.data?.status === "verified" && list.data.manageable;
 
   if (list.isLoading) return <${CrudListSkeleton} />;
@@ -158,10 +164,20 @@ export function ViewRowsContent() {
           <>
             <${ReadOnlyBadge} />
             {manageable && (
-              <${Button} variant="outline" size="sm" onClick={() => setConfirmingRemoval(true)}>
-                <${EyeOff} className="h-3.5 w-3.5" />
-                Remove page
-              </${Button}>
+              <>
+                <${Button} variant="outline" size="sm" onClick={() => setChange({ operation: "edit", view })}>
+                  <${Pencil} className="h-3.5 w-3.5" />
+                  Edit definition
+                </${Button}>
+                <${Button} variant="outline" size="sm" onClick={() => setChange({ operation: "drop", view })}>
+                  <${Trash2} className="h-3.5 w-3.5" />
+                  Drop view
+                </${Button}>
+                <${Button} variant="outline" size="sm" onClick={() => setConfirmingRemoval(true)}>
+                  <${EyeOff} className="h-3.5 w-3.5" />
+                  Remove page
+                </${Button}>
+              </>
             )}
           </>
         }
@@ -179,6 +195,9 @@ export function ViewRowsContent() {
         }}
         onCancel={() => setConfirmingRemoval(false)}
       />
+      {change && list.data?.status === "verified" && (
+        <${ViewEditor} key={change.operation} change={change} dialect={list.data.dialect} onClose={() => setChange(null)} />
+      )}
       <OrderingNote ordering={ordering} />
 
       {presetSource && (

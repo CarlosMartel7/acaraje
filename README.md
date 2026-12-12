@@ -612,7 +612,28 @@ list of ids, every view's page is hidden until it is fixed.
 
 A view's definition and the tables it reads are collected with the catalog, but the pages don't
 show them, and only the definitions the panel's role may see (on PostgreSQL, views it owns) are
-saved in the panel's source.
+saved in the panel's source. Only the SQL manager below sends a definition to the browser, and only
+from a panel started with `next dev`.
+
+**Changing a view:** a panel started with `next dev` prepares changes to the views themselves:
+**New view** on Database Views, and **Edit definition** and **Drop view** on a view's page. The
+panel never runs your SQL. Write one `CREATE VIEW name [(columns)] AS SELECT ...` statement (an edit
+starts from the installed definition and keeps the view's name), then **Review** checks it against
+the last catalog read and shows the installed and proposed SQL, the output columns added and
+removed, the views that read it, the target database and every statement that will run. Ordinary
+views only: materialized and temporary views, `IF NOT EXISTS` and MySQL's view options are refused.
+
+- **Nothing cascades.** A drop is refused while another view reads the view, and an edit is refused
+  when it removes or renames a column such a view may read, or when its columns can't be read from
+  the SQL (`SELECT *`, an expression without an alias). Readers come from the catalog's
+  dependencies, or (on SQLite, or when the catalog can't say) from the names in their definitions;
+  on MySQL and SQLite a view whose definition can't be read blocks the change, since no one can tell.
+- **How an edit runs:** on PostgreSQL a view other views read is replaced in place
+  (`CREATE OR REPLACE VIEW`), so its existing columns must stay first, in order; MySQL always
+  replaces in place; otherwise the view is dropped and created again in one transaction.
+- **Save for the CLI** writes the reviewed change to `.acaraje/view-proposals/<id>.json`, a folder
+  that keeps itself out of version control, and shows the command that prepares its migration
+  (`npx acaraje views prepare <id>`). The proposal names the database without credentials.
 
 ### Data Export
 

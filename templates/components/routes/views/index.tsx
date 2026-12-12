@@ -14,10 +14,13 @@ const useViews = imp("useViews@@/query/hooks/use-views")
 const useSetViewExposure = imp("useSetViewExposure@@/query/hooks/use-views")
 const viewLabel = imp("viewLabel@@/lib/views/paths")
 const viewHref = imp("viewHref@@/lib/views/paths")
+const Plus = imp("Plus@lucide-react")
+const ViewEditor = imp("ViewEditor@@/components/routes/views/editor")
 
 /**
  * The Database Views page: every view the last catalog read verified whose page is shown, each
- * opening its read-only page. A local panel (next dev) also lists the removed pages, to restore them.
+ * opening its read-only page. A local panel (next dev) also lists the removed pages, to restore them,
+ * and opens the SQL manager to propose a new view (components/routes/views/editor.tsx).
  */
 export const writeViewsContent = () => code`
 /** A page-wide state in place of the list. */
@@ -99,6 +102,20 @@ function RemovedPages({ removed }: { removed: { id: string; view: Views.Summary 
   );
 }
 
+/** A local panel's "New view": the SQL manager prepares the change for the CLI; nothing runs here. */
+function NewView({ dialect }: { dialect: SchemaMetadata.Dialect }) {
+  const [open, setOpen] = ${useState}(false);
+  if (open) return <${ViewEditor} change={{ operation: "create" }} dialect={dialect} onClose={() => setOpen(false)} />;
+  return (
+    <div>
+      <${Button} variant="outline" size="sm" onClick={() => setOpen(true)}>
+        <${Plus} className="h-3.5 w-3.5" />
+        New view
+      </${Button}>
+    </div>
+  );
+}
+
 function ViewsBody() {
   const { data, isLoading, error } = ${useViews}();
   if (isLoading) return null;
@@ -117,10 +134,12 @@ function ViewsBody() {
     </div>
   );
   const removed = data.manageable && data.removed.length > 0 && <RemovedPages removed={data.removed} />;
+  const create = data.manageable && <NewView dialect={data.dialect} />;
   if (data.views.length === 0) {
     return (
       <div className="space-y-3">
         {problem}
+        {create}
         <StateCard title={data.manageable && data.removed.length > 0 ? "Every view's page was removed" : "No view pages"}>
           Create a view in the database, then run <code className="font-mono">npx acaraje update-schema</code> to add its page here. Pages removed
           from the panel are restored from a panel started with <code className="font-mono">next dev</code>.
@@ -132,6 +151,7 @@ function ViewsBody() {
   return (
     <div className="space-y-3">
       {problem}
+      {create}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {data.views.map((view) => (
           <${Link} key={view.id} href={${viewHref}(view.id)} className="group">

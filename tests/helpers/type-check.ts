@@ -198,6 +198,7 @@ export declare function isKnownStorageError(err: unknown): err is Error;
         "../acaraje.views.json",
         "../app/api/views/**/*.ts",
         "../server/trpc/routers/views.ts",
+        "../server/trpc/routers/view-changes.ts",
         // The Models diagram's mapping from the Schemas and Relations responses and its layout, when
         // the panel has them.
         "../lib/schema-diagram.ts",

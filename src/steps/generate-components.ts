@@ -62,6 +62,7 @@ import writeRoutinesContent from '../../templates/components/routes/routines/ind
 import writeRoutineDetail from '../../templates/components/routes/routines/detail'
 import writeViewsContent from '../../templates/components/routes/views/index'
 import writeViewRowsContent from '../../templates/components/routes/views/view-rows'
+import writeViewEditor from '../../templates/components/routes/views/editor'
 import writeSchemasApiCalls from '../../templates/components/routes/schemas/[[api-calls]]'
 import writeSchemaEnumsTab from '../../templates/components/routes/schemas/enums'
 import writeSchemasContent from '../../templates/components/routes/schemas/index'
@@ -172,6 +173,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/routines/index.tsx': writeRoutinesContent,
   'routes/views/index.tsx': writeViewsContent,
   'routes/views/view-rows.tsx': writeViewRowsContent,
+  'routes/views/editor.tsx': writeViewEditor,
 
   'routes/schemas/[[api-calls]].tsx': writeSchemasApiCalls,
   'routes/schemas/enums.tsx': writeSchemaEnumsTab,

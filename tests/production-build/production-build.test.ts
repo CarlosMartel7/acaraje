@@ -65,7 +65,7 @@ function generatePanel(dir: string, api: ApiLayer): void {
   step("generate-front-end").generateFrontEnd("Acaraje", dir);
   step("generate-query").generateQuery(api, dir);
   step("generate-triggers").generateTriggers("Acaraje", "sqlite", "pure-sql", dir);
-  step("generate-views").generateViews("Acaraje", dir);
+  step("generate-views").generateViews("Acaraje", api, dir);
   step("generate-config-files").generateConfigFiles("Acaraje", "sqlite", "minio", false, "admin", "password", api, dir);
 
   const design = shared("design-config").validateDesignConfig({

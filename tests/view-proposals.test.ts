@@ -16,7 +16,7 @@ import { generateViews } from "../src/steps/generate-views";
 import { readGeneratedSchema } from "../src/update/generated-state";
 import writeParsedViews from "../templates/lib/parsed-views";
 import { cleanupProjects, generatedProject } from "./helpers/generated-project";
-import { loadGeneratedModule } from "./helpers/generated-module";
+import { loadGeneratedModule, TRPCErrorStub, trpcInitStub } from "./helpers/generated-module";
 import { typeCheckPanel } from "./helpers/type-check";
 
 jest.setTimeout(120000);
@@ -32,7 +32,7 @@ function managerDir(dialect: SchemaMetadata.Dialect = "postgresql"): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-view-proposals-"));
   tmpDirs.push(dir);
   generateTriggers("Acaraje", dialect, "pure-sql", dir);
-  generateViews("Acaraje", dir);
+  generateViews("Acaraje", "rest", dir);
   return dir;
 }
 
@@ -275,21 +275,26 @@ test("installedViewSql starts an edit from the stored definition as one CREATE V
   expect(lib.installedViewSql(view(null, "base", { definition: null }), "mysql")).toBeNull();
 });
 
-/** Runs `run` with these environment variables, restoring them afterwards. */
+/** Runs `run` with these environment variables, restoring them once it (or its promise) settles. */
 function withEnv<T>(env: Record<string, string | undefined>, run: () => T): T {
   const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
-  for (const [key, value] of Object.entries(env)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-  try {
-    return run();
-  } finally {
-    for (const [key, value] of Object.entries(previous)) {
+  const set = (values: Record<string, string | undefined>) => {
+    for (const [key, value] of Object.entries(values)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+  };
+  set(env);
+  let result: T;
+  try {
+    result = run();
+  } catch (error) {
+    set(previous);
+    throw error;
   }
+  if (result instanceof Promise) return result.finally(() => set(previous)) as T;
+  set(previous);
+  return result;
 }
 
 describe("the proposal store", () => {
@@ -390,13 +395,94 @@ describe("the proposal store", () => {
   });
 });
 
-test("the view manager type-checks in a generated pure-SQL panel", () => {
-  const dir = generatedProject({ orm: "pure-sql" });
-  generateRestOfApi("rest", dir);
-  const generated = readGeneratedSchema(dir);
-  if (!generated.ok) throw new Error(generated.message);
-  generateSchemaMetadata(generated.schema, "pure-sql", dir);
-  generateViews("Acaraje", dir);
-  fs.writeFileSync(path.join(dir, "lib", "parsed-views.ts"), writeParsedViews({ status: "unavailable", reason: "not read" }).toString());
-  expect(typeCheckPanel(dir)).toBe("");
+describe("endpoints", () => {
+  const authorized = { requireAuthResponse: async () => ({ session: { username: "admin", exp: 0 } }) };
+  const unauthorized = { requireAuthResponse: async () => ({ error: { status: 401, body: { error: "Unauthorized" } } }) };
+  const nextServer = { NextResponse: { json: (body: unknown, init?: { status?: number }) => ({ status: init?.status ?? 200, body }) } };
+  const DATABASE_URL = "file:./dev.db";
+  // The view manager never queries the database: lib/views/catalog.ts only imports its client.
+  const noDatabase = { "@/lib/db": { db: {} } };
+  const base = view(null, "base", { dependsOn: null, definition: "CREATE VIEW base AS SELECT id, email FROM User" });
+  const reader = view(null, "reader", { dependsOn: null, definition: "CREATE VIEW reader AS SELECT email FROM base" });
+
+  /** A panel as init writes it, whose last catalog read verified the views base and reader (SQLite). */
+  function panel(api: "rest" | "trpc"): string {
+    const dir = generatedProject({ orm: "pure-sql", api });
+    generateRestOfApi(api, dir);
+    const generated = readGeneratedSchema(dir);
+    if (!generated.ok) throw new Error(generated.message);
+    generateSchemaMetadata(generated.schema, "pure-sql", dir);
+    generateViews("Acaraje", api, dir);
+    const snapshot: SchemaMetadata.ViewSnapshot = { status: "verified", verifiedAt: "2026-12-12T10:00:00.000Z", dialect: "sqlite", views: [base, reader], unavailable: [] };
+    fs.writeFileSync(path.join(dir, "lib", "parsed-views.ts"), writeParsedViews(snapshot).toString());
+    return dir;
+  }
+
+  const restDir = () => panel("rest");
+  const proposalRoute = (dir: string, auth: unknown) => loadGeneratedModule(dir, "app/api/views/proposal/route.ts", { "next/server": nextServer, "@/lib/auth/require-auth": auth, ...noDatabase });
+  const definitionRoute = (dir: string, auth: unknown) => loadGeneratedModule(dir, "app/api/views/definition/route.ts", { "next/server": nextServer, "@/lib/auth/require-auth": auth, ...noDatabase });
+
+  test("REST: refuses without a session, and in a deployed panel before reading the body", async () => {
+    const dir = restDir();
+    const json = jest.fn(async () => ({ input: { operation: "drop", id: reader.id } }));
+    expect(await proposalRoute(dir, unauthorized).POST({ json })).toEqual({ status: 401, body: { error: "Unauthorized" } });
+    const deployed = await withEnv({ NODE_ENV: "production" }, () => proposalRoute(dir, authorized).POST({ json }));
+    expect(deployed.status).toBe(403);
+    expect(json).not.toHaveBeenCalled();
+
+    const definitionUrl = { url: "http://panel/api/views/definition?id=" + encodeURIComponent(base.id) };
+    expect(await definitionRoute(dir, unauthorized).GET(definitionUrl)).toEqual({ status: 401, body: { error: "Unauthorized" } });
+    expect(await withEnv({ NODE_ENV: "production" }, () => definitionRoute(dir, authorized).GET(definitionUrl))).toMatchObject({ status: 403 });
+  });
+
+  test("REST: a local panel reviews against the verified views, serves definitions and reports refusals", async () => {
+    const dir = restDir();
+    const post = (body: unknown) => withEnv({ NODE_ENV: "development", DATABASE_URL }, () => proposalRoute(dir, authorized).POST({ json: async () => body }));
+
+    const ok = await post({ input: { operation: "drop", id: reader.id } });
+    expect(ok.status).toBe(200);
+    expect(ok.body.proposal).toMatchObject({ statements: ['DROP VIEW "reader"'], target: { dialect: "sqlite", database: "dev.db" } });
+    expect(await post({ input: { operation: "drop", id: base.id } })).toEqual({
+      status: 400,
+      body: { error: "base is read by reader: drop or change those views first (nothing cascades).", errors: ["base is read by reader: drop or change those views first (nothing cascades)."] },
+    });
+    expect(await post({ nonsense: true })).toMatchObject({ status: 400 });
+
+    const definition = await withEnv({ NODE_ENV: "development" }, () =>
+      definitionRoute(dir, authorized).GET({ url: "http://panel/api/views/definition?id=" + encodeURIComponent(base.id) }),
+    );
+    expect(definition).toEqual({
+      status: 200,
+      body: { id: base.id, schema: null, name: "base", sql: base.definition, dependents: [{ schema: null, name: "reader", found: "definition" }] },
+    });
+  });
+
+  test("tRPC: both procedures are protected and refuse in a deployed panel", async () => {
+    const dir = panel("trpc");
+    const { viewChangesRouter } = loadGeneratedModule(dir, "server/trpc/routers/view-changes.ts", {
+      "@/server/trpc/init": {
+        ...trpcInitStub,
+        router: (procedures: unknown) => procedures,
+        protectedProcedure: {
+          input: (schema: any) => ({ query: (handler: unknown) => ({ schema, handler }), mutation: (handler: unknown) => ({ schema, handler }) }),
+        },
+      },
+      "@trpc/server": { TRPCError: TRPCErrorStub },
+      ...noDatabase,
+    });
+    const input = viewChangesRouter.propose.schema.parse({ input: { operation: "drop", id: reader.id } });
+    expect(() => withEnv({ NODE_ENV: "production" }, () => viewChangesRouter.propose.handler({ input }))).toThrow(expect.objectContaining({ code: "FORBIDDEN" }));
+    expect(() => withEnv({ NODE_ENV: "production" }, () => viewChangesRouter.definition.handler({ input: { id: base.id } }))).toThrow(
+      expect.objectContaining({ code: "FORBIDDEN" }),
+    );
+    const review = withEnv({ NODE_ENV: "development", DATABASE_URL }, () => viewChangesRouter.propose.handler({ input }));
+    expect(review.proposal.operation).toBe("drop");
+    expect(() => withEnv({ NODE_ENV: "development" }, () => viewChangesRouter.definition.handler({ input: { id: "/missing" } }))).toThrow(
+      expect.objectContaining({ code: "NOT_FOUND" }),
+    );
+  });
+
+  test.each(["rest", "trpc"] as const)("the %s view manager type-checks in a generated panel", (api) => {
+    expect(typeCheckPanel(panel(api))).toBe("");
+  });
 });
