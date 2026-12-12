@@ -848,6 +848,22 @@ One update changes at most 100 records. Set `ACARAJE_BULK_UPDATE_MAX_RECORDS` in
 to change that limit; every update runs in one transaction, so raise it only as far as your
 database's lock and request timeouts allow.
 
+### In the panel
+
+The record table offers **Update N selected** next to Delete selected while records are checked
+(across pages), and **Update by filter** beside the filters. Update by filter starts from a copy
+of the table's active filters that you can change without touching the table's own; the search
+box isn't part of it. Both open the same panel: add the fields to change, choose for each whether
+to set a value, clear it to NULL (nullable fields) or use Current date (date-only fields), then
+review. Fields that can't be changed in bulk are listed with the reason. When a model can't be
+bulk updated at all, both actions are disabled, and hovering them says why.
+
+The review lists every targeted record with its current and proposed values, and counts the
+records that will change, already match and are excluded. When nothing would change, it says so
+and offers to go back to the form. A filter that matches every record of the model asks you to
+confirm that once more. The draft lasts while the panel is open: Back to edit keeps it, and
+closing the panel discards it without changing the table's selection or filters.
+
 ### Review, then confirm
 
 Every update starts with a review: the exact records it targets (your selection, or every record

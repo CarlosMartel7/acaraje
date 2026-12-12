@@ -21,6 +21,7 @@ import writePrismaDuplication from '../../templates/lib/crud/prisma-duplication'
 import writeKyselyDuplication from '../../templates/lib/crud/kysely-duplication'
 import writeBulkUpdate from '../../templates/lib/crud/bulk-update'
 import writeBulkRecords from '../../templates/lib/crud/bulk-records'
+import writeBulkDraft from '../../templates/lib/crud/bulk-draft'
 import writePrismaBulkUpdate from '../../templates/lib/crud/prisma-bulk-update'
 import writeKyselyBulkUpdate from '../../templates/lib/crud/kysely-bulk-update'
 import writeExportColumns from '../../templates/lib/export/columns'
@@ -130,6 +131,8 @@ export function generateCRUD(
   // shared by the bulk handlers and the table's Bulk Update panel.
   fs.writeFileSync(path.join(libCrudDir, "bulk-update.ts"), writeBulkUpdate().toString())
   fs.writeFileSync(path.join(libCrudDir, "bulk-records.ts"), writeBulkRecords().toString())
+  // The Bulk Update panel's draft, turned into the request the bulk handlers check.
+  fs.writeFileSync(path.join(libCrudDir, "bulk-draft.ts"), writeBulkDraft().toString())
   // Data export: which columns each model exports, derived from lib/parsed-schema.ts like the
   // filter schema, so `acaraje update schema` keeps them in step with the schema.
   const libExportDir = path.join(libDir, "export")

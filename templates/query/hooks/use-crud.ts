@@ -11,6 +11,10 @@ const queryKeys = imp("queryKeys@@/lib/query/keys")
 const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters")
 const DuplicateOutcome = imp("t:DuplicateOutcome@@/lib/crud/duplicate-records")
 const CRUD_DELETE_ALL_SENTINEL = imp("CRUD_DELETE_ALL_SENTINEL@@/components/routes/crud/[model]/delete-modal")
+const BulkPreviewResult = imp("t:BulkPreviewResult@@/lib/crud/bulk-records")
+const BulkCommitResult = imp("t:BulkCommitResult@@/lib/crud/bulk-records")
+const BulkRequest = imp("t:BulkRequest@@/lib/crud/bulk-records")
+const BulkReviewed = imp("t:BulkReviewed@@/lib/crud/bulk-records")
 
 export const writeUseCrudHook = () => code`
 export interface CrudListParams {
@@ -150,6 +154,46 @@ export function useCrudDelete(model: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ${queryKeys}.crud.all(model) });
+    },
+  });
+}
+
+/** A Bulk Update request (lib/crud/bulk-records.ts); a confirmed one carries back its review. */
+export type CrudBulkInput = ${BulkRequest} & { reviewed?: ${BulkReviewed} };
+
+/** A protected collection route written before Bulk Update existed has no PATCH handler. */
+function bulkUnavailable(model: string, err: unknown): unknown {
+  return err instanceof ${ApiError} && err.status === 405
+    ? new Error(\`Bulk Update isn't available for \${model}: its protected route predates Bulk Update\`)
+    : err;
+}
+
+/** The read-only review of a bulk change. Nothing is written. */
+export function useCrudBulkPreview(model: string) {
+  return ${useMutation}({
+    mutationFn: async (request: CrudBulkInput) => {
+      try {
+        return await ${apiMutate}<${BulkPreviewResult}>(\`/api/crud/\${model}\`, { method: "PATCH", body: { intent: "preview", ...request } });
+      } catch (err) {
+        throw bulkUnavailable(model, err);
+      }
+    },
+  });
+}
+
+/** Commits a reviewed bulk change, all or nothing; the list refreshes after an update. */
+export function useCrudBulkUpdate(model: string) {
+  const queryClient = ${useQueryClient}();
+  return ${useMutation}({
+    mutationFn: async (request: CrudBulkInput) => {
+      try {
+        return await ${apiMutate}<${BulkCommitResult}>(\`/api/crud/\${model}\`, { method: "PATCH", body: { intent: "commit", ...request } });
+      } catch (err) {
+        throw bulkUnavailable(model, err);
+      }
+    },
+    onSuccess: (result) => {
+      if (result.status === "updated") queryClient.invalidateQueries({ queryKey: ${queryKeys}.crud.all(model) });
     },
   });
 }

@@ -1,0 +1,144 @@
+import { code, imp } from "ts-poet";
+
+const BulkField = imp("t:BulkField@@/lib/crud/bulk-update");
+const BulkAssignment = imp("t:BulkAssignment@@/lib/crud/bulk-update");
+const BulkFieldIssue = imp("t:BulkFieldIssue@@/lib/crud/bulk-update");
+const BulkProposedChange = imp("t:BulkProposedChange@@/lib/crud/bulk-records");
+const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters");
+
+// Written to lib/crud/bulk-draft.ts: the Bulk Update panel's draft (which fields it changes and
+// how, as the admin typed them) turned into the request the server checks, and the review's values
+// described for reading. Pure and browser-safe; the server never trusts what this produces.
+const writeBulkDraft = () => code`
+/** What a draft does with one field. */
+export type BulkDraftAction = "set" | "clear" | "today";
+
+/** One field of the draft, with its value as typed (a boolean as "true"/"false"). */
+export interface BulkDraftField {
+  field: string;
+  action: BulkDraftAction;
+  text: string;
+}
+
+/** The actions a field offers: a value always, NULL when it's nullable, Current date on a date-only field. */
+export function bulkActionsFor(field: ${BulkField}): { action: BulkDraftAction; label: string }[] {
+  return [
+    { action: "set", label: "Set to" },
+    ...(field.nullable ? [{ action: "clear" as const, label: "Clear (NULL)" }] : []),
+    ...(field.kind === "date" ? [{ action: "today" as const, label: "Current date" }] : []),
+  ];
+}
+
+/** The text a newly added field starts with. */
+export function initialBulkText(field: ${BulkField}): string {
+  if (field.kind === "boolean") return "true";
+  if (field.kind === "enum") return field.enumValues?.[0] ?? "";
+  if (field.color) return "#000000";
+  return "";
+}
+
+const NUMBER = /^-?(\\d+\\.?\\d*|\\.\\d+)(e[-+]?\\d+)?$/i;
+
+/**
+ * A typed value as the server reads it (lib/crud/bulk-update.ts readBulkValue): whole numbers and
+ * floats as JSON numbers, bigints and decimals as their digits (so none are lost), booleans as
+ * true/false, a date-time from the browser's local time as an ISO instant. Text the server can't
+ * read is sent as is, so its message explains why.
+ */
+export function bulkRawValue(field: ${BulkField}, text: string): unknown {
+  const trimmed = text.trim();
+  switch (field.kind) {
+    case "int":
+    case "float":
+      return NUMBER.test(trimmed) ? Number(trimmed) : text;
+    case "bigint":
+    case "decimal":
+      return trimmed;
+    case "boolean":
+      return text === "true" ? true : text === "false" ? false : text;
+    case "datetime": {
+      // <input type="datetime-local"> gives local time without a zone.
+      const local = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?)?$/.test(trimmed) ? new Date(trimmed) : null;
+      return local && !Number.isNaN(local.getTime()) ? local.toISOString() : text;
+    }
+    default:
+      // Text (an empty string included) is a value as typed.
+      return text;
+  }
+}
+
+/** The draft's assignments, in the order the fields were added. */
+export function bulkAssignments(fields: ${BulkField}[], draft: BulkDraftField[]): ${BulkAssignment}[] {
+  return draft.flatMap((entry): ${BulkAssignment}[] => {
+    const field = fields.find((f) => f.name === entry.field);
+    if (!field) return [];
+    if (entry.action === "clear") return [{ field: field.name, action: "clear" }];
+    if (entry.action === "today") return [{ field: field.name, action: "today" }];
+    return [{ field: field.name, action: "set", value: bulkRawValue(field, entry.text) }];
+  });
+}
+
+/** The filter a filtered update sends: the draft's complete conditions (half-written ones are left out). */
+export function bulkTargetFilter(draft: Crud.FilterGroup): Crud.FilterGroup {
+  return ${completeFilters}(draft) ?? { type: "group", combinator: draft.combinator, children: [] };
+}
+
+/** The browser's IANA time zone, which Current date is resolved in. */
+export function browserTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** Field problems by field, and the ones that concern the whole change. */
+export function groupBulkIssues(issues: ${BulkFieldIssue}[]): { byField: Record<string, string[]>; general: string[] } {
+  const byField: Record<string, string[]> = {};
+  const general: string[] = [];
+  for (const issue of issues) {
+    if (issue.field) (byField[issue.field] ??= []).push(issue.message);
+    else general.push(issue.message);
+  }
+  return { byField, general };
+}
+
+/** A value as the review shows it: NULL and the empty string stay distinguishable. */
+export function describeBulkValue(value: unknown): string {
+  if (value === null || value === undefined) return "NULL";
+  if (value === "") return "“” (empty)";
+  if (typeof value === "boolean") return value ? "true" : "false";
+  return String(value);
+}
+
+/** A proposed change as the review states it. */
+export function describeProposedChange(change: ${BulkProposedChange}): string {
+  if (change.action === "clear") return "cleared to NULL";
+  if (change.action === "today") return "Current date (" + describeBulkValue(change.value) + ")";
+  return "set to " + describeBulkValue(change.value);
+}
+
+const OPERATOR_TEXT: Record<Crud.FilterOperator, string> = {
+  equals: "=",
+  not: "≠",
+  contains: "contains",
+  startsWith: "starts with",
+  endsWith: "ends with",
+  gt: ">",
+  gte: "≥",
+  lt: "<",
+  lte: "≤",
+};
+
+/** A filter tree in one line, for the review: a = "1" AND (b > "2" OR some orders where (total ≥ "10")). */
+export function describeFilter(group: Crud.FilterGroup): string {
+  const node = (child: Crud.FilterNode): string => {
+    if (child.type === "group") return "(" + describeFilter(child) + ")";
+    if (child.type === "relation") {
+      const where = child.where && child.where.children.length > 0 ? " where (" + describeFilter(child.where) + ")" : "";
+      return child.mode + " " + child.relation + where;
+    }
+    return child.field + " " + OPERATOR_TEXT[child.operator] + " " + JSON.stringify(child.value);
+  };
+  const text = group.children.map(node).join(" " + group.combinator.toUpperCase() + " ");
+  return group.not ? "NOT (" + text + ")" : text;
+}
+`;
+
+export default writeBulkDraft;

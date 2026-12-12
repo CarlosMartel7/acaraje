@@ -25,6 +25,7 @@ import writeCrudListContent from '../../templates/components/routes/crud/[model]
 import writeDeleteModal from '../../templates/components/routes/crud/[model]/delete-modal'
 import writeDeleteOutcome from '../../templates/components/routes/crud/[model]/delete-outcome'
 import writeDuplicateModal from '../../templates/components/routes/crud/[model]/duplicate-modal'
+import writeBulkUpdatePanel from '../../templates/components/routes/crud/[model]/bulk-update-panel'
 import writeExportDialog from '../../templates/components/routes/crud/[model]/export-dialog'
 import writeImportDialog from '../../templates/components/routes/crud/[model]/import-dialog'
 import writeFilterBar from '../../templates/components/routes/crud/[model]/filter-bar'
@@ -119,6 +120,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/delete-modal.tsx': writeDeleteModal,
   'routes/crud/[model]/delete-outcome.ts': writeDeleteOutcome,
   'routes/crud/[model]/duplicate-modal.tsx': writeDuplicateModal,
+  'routes/crud/[model]/bulk-update-panel.tsx': writeBulkUpdatePanel,
   'routes/crud/[model]/export-dialog.tsx': writeExportDialog,
   'routes/crud/[model]/import-dialog.tsx': writeImportDialog,
   'routes/crud/[model]/filter-bar.tsx': writeFilterBar,
