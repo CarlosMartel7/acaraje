@@ -29,6 +29,15 @@ export function parseCurrentSchema(config: UpdateConfig): PrismaSchema.ParsedSch
   return config.orm === "prisma" ? prismaParser(config.schemaFile) : sqlParser(config.schemaFile, config.sqlDialect!);
 }
 
+/** The panel's database: the design's SQL provider, or the Prisma schema's datasource provider. */
+export function panelDialect(config: UpdateConfig, schema: PrismaSchema.ParsedSchema = parseCurrentSchema(config)): Triggers.Dialect {
+  const database = config.design.DATABASE.config;
+  if (database.orm === "pure-sql") return database.provider;
+  const provider = schema.datasource?.provider;
+  if (provider === "postgresql" || provider === "mysql" || provider === "sqlite") return provider;
+  throw new Error(`Unsupported datasource provider "${provider}" in schema.prisma: expected postgresql, mysql or sqlite`);
+}
+
 // A Better Auth panel signs in through lib/auth/better-auth.ts, which init generated for the mapped
 // models and fields. There is no supported way to update it yet, so a schema that no longer fits
 // the mapping (a renamed, removed or retyped mapped field or model) stops the update before any

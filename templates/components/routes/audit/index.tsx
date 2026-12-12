@@ -21,6 +21,7 @@ const TableHeader = imp("TableHeader@@/components/ui/table");
 const TableRow = imp("TableRow@@/components/ui/table");
 const AuditFilters = imp("t:AuditFilters@@/lib/audit/queries");
 const AuditSetup = imp("t:AuditSetup@@/lib/audit/queries");
+const AuditCaptureStatus = imp("t:AuditCaptureStatus@@/lib/audit/queries");
 const AUDIT_OPERATIONS = imp("AUDIT_OPERATIONS@@/lib/audit/contract");
 const AUDIT_ACTIONS = imp("AUDIT_ACTIONS@@/lib/audit/contract");
 const useAuditEvents = imp("useAuditEvents@@/query/hooks/use-audit");
@@ -93,8 +94,24 @@ function SetupNotice({ setup }: { setup: Exclude<${AuditSetup}, { state: "ready"
 
 // A compatible AuditLogs table only stores events: changes are recorded once a table has capture
 // triggers, which the setup reads from the database's catalog.
-function CaptureStatus({ tables }: { tables: string[] }) {
-  if (tables.length === 0) {
+// Which tables are captured comes from the trigger catalog as last read, so it says when that was.
+function CaptureStatus({ capture }: { capture: ${AuditCaptureStatus} }) {
+  if (capture.status === "unavailable") {
+    return (
+      <div className="flex gap-3 rounded-xl border border-border p-4">
+        <${TriangleAlert} className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+        <div>
+          <p className="text-sm font-medium">Which tables are captured is unknown</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            The trigger catalog hasn't been read ({capture.reason}). Run <code>npx acaraje triggers sync</code> once the database is
+            reachable. Events already stored are still shown.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  const readAt = "As of the trigger catalog read on " + ${formatOccurredAt}(capture.inspectedAt) + ".";
+  if (capture.tables.length === 0) {
     return (
       <div className="flex gap-3 rounded-xl border border-border p-4">
         <${TriangleAlert} className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
@@ -102,13 +119,17 @@ function CaptureStatus({ tables }: { tables: string[] }) {
           <p className="text-sm font-medium">No table is being captured</p>
           <p className="mt-1 text-xs text-muted-foreground">
             The AuditLogs table is ready, but no table has Audit Logs capture triggers, so no change is being recorded.
-            Events already stored are still shown.
+            Events already stored are still shown. {readAt}
           </p>
         </div>
       </div>
     );
   }
-  return <p className="text-xs text-muted-foreground">Capturing changes to {${joinNames}(tables)}.</p>;
+  return (
+    <p className="text-xs text-muted-foreground">
+      Capturing changes to {${joinNames}(capture.tables)}. {readAt}
+    </p>
+  );
 }
 
 export function AuditLogsContent() {
@@ -138,7 +159,7 @@ export function AuditLogsContent() {
           </p>
         </div>
 
-        {data?.setup.state === "ready" && <CaptureStatus tables={data.setup.capturedTables} />}
+        {data?.setup.state === "ready" && <CaptureStatus capture={data.setup.capture} />}
 
         <form
           className="grid gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]"
@@ -207,7 +228,7 @@ export function AuditLogsContent() {
           <Notice icon={filtered ? ${SearchX} : ${ScrollText}} title={filtered ? "No events match these filters" : "No events yet"}>
             {filtered
               ? "Change or clear the filters to see other events."
-              : data.setup.capturedTables.length === 0
+              : data.setup.capture.status === "verified" && data.setup.capture.tables.length === 0
                 ? "Nothing is recorded until a table has capture triggers."
                 : "No captured change has been recorded yet, or retention removed the older ones."}
           </Notice>

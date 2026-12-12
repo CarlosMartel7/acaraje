@@ -4,8 +4,7 @@ import { UpdateConfig, loadUpdateConfig } from "../update/config";
 import { Runners, applyProposal, checkSavedProposal, confirmProposal, isTransactional, recordPrismaMigration } from "../triggers/apply";
 import { PreparedMigration, describeProposal, findPreparedMigration, readProposal, writeMigration } from "../triggers/proposal-file";
 import { syncTriggers } from "../triggers/sync";
-import { parseCurrentSchema } from "../update/plan";
-import { resolveDbProvider } from "../shared/schema-prompts";
+import { panelDialect } from "../update/plan";
 
 // `acaraje triggers prepare <id>` and `acaraje triggers apply <id>`: the CLI half of a trigger change
 // reviewed in the panel. Preparing writes the migration file and changes no database; applying is a
@@ -142,13 +141,6 @@ export async function runTriggers(
   };
 }
 
-/** The panel's database dialect: Prisma's datasource provider, or the design's SQL provider. */
-export function projectDialect(config: UpdateConfig): Triggers.Dialect {
-  const database = config.design.DATABASE.config;
-  if (database.orm === "pure-sql") return database.provider;
-  return resolveDbProvider("prisma", undefined, parseCurrentSchema(config));
-}
-
 /**
  * \`acaraje triggers sync\`: reads the installed triggers again after SQL changed outside the
  * panel, records them for the panel and reports what changed. Writes nothing to the database.
@@ -191,7 +183,7 @@ export const TriggersSyncCommand = async () => {
     p.cancel(loaded.message);
     process.exit(1);
   }
-  const outcome = runSync(projectDialect(loaded.config));
+  const outcome = runSync(panelDialect(loaded.config));
   if (!outcome.ok) {
     p.cancel(outcome.message);
     process.exit(1);

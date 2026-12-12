@@ -853,8 +853,11 @@ the panel only reads the table.
 The table only stores events. Changes are recorded once a table has capture triggers, which you
 configure on the **Audit Triggers** page and install with the CLI (see
 [Trigger Manager](#trigger-manager)). Until a table has its triggers, nothing about it is
-recorded, and the viewer says that no table is being captured. The viewer lists the tables whose
-triggers' names start with `acaraje_audit_`.
+recorded, and the viewer says that no table is being captured. The viewer lists the tables that
+have capture triggers, recognised by their ownership marker whatever their names, as the trigger
+catalog showed them when it was last read (it says when). Run `npx acaraje triggers sync` after
+changing triggers outside the panel. Until the catalog has been read, the viewer says which tables
+are captured is unknown.
 
 On MySQL, foreign-key actions (`ON DELETE CASCADE`, `ON UPDATE CASCADE`, `SET NULL`) don't fire
 triggers, so rows a cascade changes or deletes leave no event; only the change to the parent row
@@ -930,8 +933,9 @@ record lookup.
 
 Each answer says whether capture is set up: `unconfigured` without an `AuditLogs` table,
 `incompatible` (with the missing columns) when the table doesn't follow the contract, `ready`
-otherwise. A `ready` answer also lists `capturedTables`, the tables with capture triggers
-installed; it is empty while nothing is being recorded. The list reads only event metadata and changed field names. A record lookup has no
+otherwise. A `ready` answer also has `capture`: `{ status: "verified", inspectedAt, tables }`
+with the tables that had capture triggers when the trigger catalog was last read (empty while
+nothing is recorded), or `{ status: "unavailable", reason }` before it has been read. The list reads only event metadata and changed field names. A record lookup has no
 index of its own: it reads the payloads of the events the other filters leave, so on a large log
 combine it with a table or a period.
 

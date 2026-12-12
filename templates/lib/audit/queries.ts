@@ -1,7 +1,5 @@
 import { code, imp } from "ts-poet";
 
-import { AUDIT_TRIGGER_PREFIX } from "../../../src/shared/audit-log";
-
 const z = imp("z@zod");
 const AUDIT_OPERATIONS = imp("AUDIT_OPERATIONS@@/lib/audit/contract");
 const AUDIT_ACTIONS = imp("AUDIT_ACTIONS@@/lib/audit/contract");
@@ -12,6 +10,8 @@ const readAuditMetadata = imp("readAuditMetadata@@/lib/audit/contract");
 const AuditEventMetadata = imp("t:AuditEventMetadata@@/lib/audit/contract");
 const AuditRecordChange = imp("t:AuditRecordChange@@/lib/audit/contract");
 const isCredentialField = imp("isCredentialField@@/lib/crud/duplication");
+const isAuditTrigger = imp("isAuditTrigger@@/lib/triggers/read");
+const parsedTriggers = imp("parsedTriggers@@/lib/parsed-triggers");
 
 type Dialect = "postgresql" | "mysql" | "sqlite";
 
@@ -58,19 +58,11 @@ function fragments(dialect: Dialect) {
     sqlite: `CASE WHEN json_valid(${p}) THEN CASE WHEN json_type(${p}, '$.records') = 'array' THEN EXISTS (SELECT 1 FROM json_each(${p}, '$.records') AS r, json_each(CASE WHEN r.type = 'object' THEN CASE WHEN json_type(r.value, '$.key') = 'object' THEN r.value END END, '$.key') AS k WHERE k.value = ?) ELSE 0 END ELSE 0 END`,
   }[dialect];
   const at = `(SELECT ${occurredAt} FROM ${t} WHERE ${c("id")} = ?)`;
-  // The capture triggers' names start with the prefix; its underscores are escaped for LIKE.
-  const triggerName = `'${AUDIT_TRIGGER_PREFIX.replace(/_/g, "\\_")}%'`;
   return {
     columns: {
       postgresql: `SELECT column_name AS "name" FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'AuditLogs'`,
       mysql: "SELECT COLUMN_NAME AS `name` FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'AuditLogs'",
       sqlite: `SELECT name AS "name" FROM pragma_table_info('AuditLogs')`,
-    }[dialect],
-    // The tables with an Audit Logs capture trigger, from the database's own catalog.
-    capturedTables: {
-      postgresql: `SELECT DISTINCT event_object_table AS "name" FROM information_schema.triggers WHERE trigger_schema = current_schema() AND trigger_name LIKE ${triggerName} ORDER BY 1`,
-      mysql: `SELECT DISTINCT EVENT_OBJECT_TABLE AS \`name\` FROM information_schema.triggers WHERE TRIGGER_SCHEMA = DATABASE() AND TRIGGER_NAME LIKE ${triggerName} ORDER BY 1`,
-      sqlite: `SELECT DISTINCT tbl_name AS "name" FROM sqlite_master WHERE type = 'trigger' AND name LIKE ${triggerName} ESCAPE '\\' ORDER BY 1`,
     }[dialect],
     list: `SELECT ${metadata}, ${fields} AS ${c("fields")} FROM ${t}`,
     detail: `SELECT ${metadata}, ${c("payload")} FROM ${t} WHERE ${c("id")} = ? AND ${c("operation")} <> 'CONTEXT'`,
@@ -112,23 +104,36 @@ function numbered(sql: string): string {
 const numbered = (sql: string): string => sql;`}
 
 /**
+ * Which tables are being captured: those with managed audit triggers (recognised by their
+ * ownership marker, whatever their names) in the trigger catalog lib/parsed-triggers.ts recorded
+ * at \`inspectedAt\`. Unavailable until the catalog has been read: unknown, not none.
+ */
+export type AuditCaptureStatus =
+  | { status: "verified"; inspectedAt: string; tables: string[] }
+  | { status: "unavailable"; reason: string };
+
+/**
  * Whether the panel can read audit events: the AuditLogs table exists (unconfigured otherwise)
  * and has every contract column (incompatible otherwise, with the missing ones). A ready table
- * only stores events: \`capturedTables\` lists the tables whose changes are being recorded, those
- * with Audit Logs capture triggers installed, and is empty until some are.
+ * only stores events: \`capture\` says which tables' changes are being recorded.
  */
 export type AuditSetup =
-  | { state: "ready"; capturedTables: string[] }
+  | { state: "ready"; capture: AuditCaptureStatus }
   | { state: "unconfigured" }
   | { state: "incompatible"; missing: string[] };
 
-export async function readAuditSetup(query: AuditQuery): Promise<AuditSetup> {
+export function auditCaptureStatus(state: Triggers.ParsedTriggers = ${parsedTriggers}): AuditCaptureStatus {
+  if (state.status !== "verified") return { status: "unavailable", reason: state.reason };
+  const tables = new Set(state.catalog.triggers.filter(${isAuditTrigger}).map((trigger) => trigger.table));
+  return { status: "verified", inspectedAt: state.inspectedAt, tables: [...tables].sort() };
+}
+
+export async function readAuditSetup(query: AuditQuery, triggers: Triggers.ParsedTriggers = ${parsedTriggers}): Promise<AuditSetup> {
   const rows = await query(SQL.columns, []);
   if (rows.length === 0) return { state: "unconfigured" };
   const check = ${checkAuditLogColumns}(rows.map((row) => String(row.name)));
   if (!check.ok) return { state: "incompatible", missing: check.missing };
-  const captured = await query(SQL.capturedTables, []);
-  return { state: "ready", capturedTables: captured.map((row) => String(row.name)) };
+  return { state: "ready", capture: auditCaptureStatus(triggers) };
 }
 
 const isoInstant = ${z}.iso.datetime({ offset: true });

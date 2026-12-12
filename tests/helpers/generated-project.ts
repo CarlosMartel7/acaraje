@@ -6,6 +6,7 @@ import { createFolderStructure } from "../../src/steps/generate-folders";
 import { generateCRUD } from "../../src/steps/generate-crud";
 import { generateSeeder } from "../../src/steps/generate-seeder";
 import { generateAuth } from "../../src/steps/generate-auth";
+import { generateTriggers } from "../../src/steps/generate-triggers";
 import { prismaParser } from "../../src/steps/prisma-parser";
 import { SQL_DB_TYPES, sqlParser } from "../../src/steps/sql-parser";
 import { ApiLayer } from "../../src/shared/api-layer";
@@ -60,6 +61,10 @@ export function generatedProject(options: ProjectOptions): string {
   generateCRUD(schema, orm, api, dir);
   generateSeeder(schema, api, dir);
   generateAuth(dir);
+  // Like init: the generated Audit Logs code reads the trigger catalog through lib/triggers/read.ts.
+  const datasource = schema.datasource?.provider;
+  const dialect = orm === "prisma" && (datasource === "postgresql" || datasource === "mysql" || datasource === "sqlite") ? datasource : (options.provider ?? "sqlite");
+  generateTriggers("Acaraje", dialect, orm, dir);
 
   // `npm install` would put the project's own Prisma CLI here; update-schema runs that one.
   if (orm === "prisma") installFakePrismaCli(dir);

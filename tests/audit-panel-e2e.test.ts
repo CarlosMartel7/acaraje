@@ -15,6 +15,8 @@ import { cleanupProjects, generatedProject, read } from "./helpers/generated-pro
 import { TEST_ACTOR } from "./helpers/generated-module";
 import { auditPanel } from "./helpers/audit-panel";
 import { createSqliteKysely } from "./helpers/sqlite-kysely";
+import { normalizeCatalog } from "../src/triggers/catalog";
+import { writeParsedTriggersFile } from "../src/triggers/parsed-triggers";
 
 afterAll(cleanupProjects);
 
@@ -25,6 +27,9 @@ function openPanel(api: ApiLayer) {
   const table = auditTableFromModel(category, schema.models.map((model) => model.name));
   const triggers = auditTriggerSql("sqlite", table, { operations: ["INSERT", "UPDATE", "DELETE"], fields: ["id", "name"], mode: "Detailed", summaryKeys: false });
   const { db } = createSqliteKysely(`${read(dir, "database/schema.sql")}\n${auditLogSql("sqlite")};\n${triggers.create.join(";\n")};`);
+  // The catalog as \`acaraje triggers sync\` records it: SQLite keeps each trigger's own text.
+  const rows = triggers.create.map((statement) => ({ name: statement.match(/^CREATE TRIGGER "([^"]+)"/)![1], table_name: "Category", definition: statement }));
+  writeParsedTriggersFile({ status: "verified", inspectedAt: "2026-12-11T10:00:00.000Z", catalog: normalizeCatalog("sqlite", rows) }, dir);
   const panel = auditPanel({
     dir,
     api,
@@ -122,7 +127,7 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a %s panel", (api) => {
 
     const all = await panel.auditRead("list", {});
     expect(all.status).toBe(200);
-    expect(all.body.setup).toEqual({ state: "ready", capturedTables: ["Category"] });
+    expect(all.body.setup).toEqual({ state: "ready", capture: { status: "verified", inspectedAt: "2026-12-11T10:00:00.000Z", tables: ["Category"] } });
     expect(all.body.events.map((event: any) => [event.operation, event.action, event.affectedCount])).toEqual([
       ["DELETE", "Delete", 2],
       ["INSERT", "Create", 1],

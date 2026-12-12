@@ -10,6 +10,8 @@ import { sqlParser } from "../../src/steps/sql-parser";
 import { ApiLayer } from "../../src/shared/api-layer";
 import { generatedProject, schemaFile } from "../helpers/generated-project";
 import { auditPanel } from "../helpers/audit-panel";
+import { CATALOG_QUERIES, normalizeCatalog } from "../../src/triggers/catalog";
+import { writeParsedTriggersFile } from "../../src/triggers/parsed-triggers";
 import { Dialect, TestDatabase, freshDatabase, openSqlite, tempDir } from "./databases";
 
 // A generated panel over a real database, for the Audit Logs end-to-end tests in tests/audit-db:
@@ -111,6 +113,9 @@ export async function openPanelRig(dialect: Dialect, orm: Orm, api: ApiLayer, co
     const statements = auditTriggerSql(dialect, table, capture);
     for (const statement of statements.drop) await database.exec(statement);
     for (const statement of statements.create) await database.exec(statement);
+    // Recorded for the panel, as \`acaraje triggers sync\` does.
+    const catalog = normalizeCatalog(dialect, await database.query(CATALOG_QUERIES[dialect]));
+    writeParsedTriggersFile({ status: "verified", inspectedAt: "2026-12-11T10:00:00.000Z", catalog }, dir);
   };
   await setCapture(DETAILED);
 

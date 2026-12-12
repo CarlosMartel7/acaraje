@@ -55,7 +55,7 @@ function stageUpdate(dir: string, run: NodeRunner, now = new Date("2026-12-07T16
   if (!config.ok) throw new Error(config.message);
   const planned = buildUpdatePlan(config.config, dir);
   if (!planned.ok) throw new Error(planned.message);
-  const staging = stageGeneratedState(config.config, planned.plan, newStagingDir(dir));
+  const staging = stageGeneratedState(config.config, planned.plan, newStagingDir(dir), dir);
   const sync = syncStagedMetadata(config.config, planned.plan, staging, { baseDir: dir, run, now });
   const problems = sync.ok ? verifyStaging(staging, planned.plan) : [];
   const operations = planOperations(staging, planned.plan, dir);

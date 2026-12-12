@@ -6,6 +6,8 @@ import writeAuditContract from "../../templates/lib/audit/contract";
 import { writeAuditContext } from "../../templates/lib/audit/context";
 import { writeAuditDatabase, writeAuditQueries } from "../../templates/lib/audit/queries";
 import writeDuplication from "../../templates/lib/crud/duplication";
+import writeTriggerRead from "../../templates/lib/triggers/read";
+import { CATALOG_QUERIES, normalizeCatalog } from "../../src/triggers/catalog";
 import { auditLogSql } from "../../src/shared/audit-log";
 import { loadGeneratedModule } from "./generated-module";
 import { prepare } from "./audit-capture";
@@ -26,6 +28,11 @@ export interface QueryModules {
   context: any;
   /** The panel's own query runner, over this database's Kysely client. */
   run: (sql: string, params: unknown[]) => Promise<Record<string, unknown>[]>;
+  /**
+   * Records the database's trigger catalog in the panel's lib/parsed-triggers.ts, as
+   * `acaraje triggers sync` does. Until then the catalog is unavailable.
+   */
+  syncTriggers: () => Promise<void>;
 }
 
 /** A Kysely panel's lib/audit/{contract,context,queries,database}.ts for `db`. */
@@ -34,23 +41,38 @@ export function queryModules(db: TestDatabase): QueryModules {
   tmpDirs.push(dir);
   fs.mkdirSync(path.join(dir, "lib", "audit"), { recursive: true });
   fs.mkdirSync(path.join(dir, "lib", "crud"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "lib", "triggers"), { recursive: true });
   const files: Record<string, string> = {
     "lib/audit/contract.ts": writeAuditContract().toString(),
     "lib/audit/context.ts": writeAuditContext("pure-sql", db.dialect).toString(),
     "lib/audit/queries.ts": writeAuditQueries(db.dialect).toString(),
     "lib/audit/database.ts": writeAuditDatabase("pure-sql").toString(),
     "lib/crud/duplication.ts": writeDuplication().toString(),
+    "lib/triggers/read.ts": writeTriggerRead().toString(),
   };
   for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), text);
-  const stubs = { "@/lib/db": { db: db.db }, "@/lib/parsed-schema": { parsedSchema: { models: [], enums: [], relations: [] } } };
+  // lib/parsed-triggers.ts, which `syncTriggers` fills in.
+  const parsedTriggers: { parsedTriggers: Triggers.ParsedTriggers } = { parsedTriggers: { status: "unavailable", reason: "The trigger catalog hasn't been read yet." } };
+  const stubs = {
+    "@/lib/db": { db: db.db },
+    "@/lib/parsed-schema": { parsedSchema: { models: [], enums: [], relations: [] } },
+    "@/lib/parsed-triggers": parsedTriggers,
+  };
   // One load for the whole tree, so every module shares the same contract.
   const database = loadGeneratedModule(dir, "lib/audit/database.ts", stubs);
   return {
     queries: loadGeneratedModule(dir, "lib/audit/queries.ts", stubs),
     context: loadGeneratedModule(dir, "lib/audit/context.ts", stubs),
     run: database.auditQuery,
+    syncTriggers: async () => {
+      const catalog = normalizeCatalog(db.dialect, await db.query(CATALOG_QUERIES[db.dialect]));
+      parsedTriggers.parsedTriggers = { status: "verified", inspectedAt: "2026-12-11T10:00:00.000Z", catalog };
+    },
   };
 }
+
+// Which tables are captured, before the trigger catalog has been read.
+const NOT_READ = { status: "unavailable", reason: "The trigger catalog hasn't been read yet." };
 
 const q = (dialect: Dialect, name: string) => (dialect === "mysql" ? `\`${name}\`` : `"${name}"`);
 
@@ -133,7 +155,7 @@ export const QUERY_SCENARIOS: QueryScenario[] = [
     "an empty log is ready and empty",
     async (db, modules) => {
       await createAuditLogs(db);
-      expect(await list(modules)).toEqual({ setup: { state: "ready", capturedTables: [] }, events: [], nextCursor: null });
+      expect(await list(modules)).toEqual({ setup: { state: "ready", capture: NOT_READ }, events: [], nextCursor: null });
     },
   ],
   [
@@ -198,7 +220,7 @@ export const QUERY_SCENARIOS: QueryScenario[] = [
       await insertEvent(db, { at: "2026-03-01T10:00:00Z", operation: "UPDATE", action: "Update", actor: "admin", source: "panel", affectedCount: 60, payload: { version: 1, fields: ["status", "note", "passwordHash"], records } });
 
       const first = await detail(modules, { id: 1, limit: 25 });
-      expect(first.setup).toEqual({ state: "ready", capturedTables: [] });
+      expect(first.setup).toEqual({ state: "ready", capture: NOT_READ });
       expect(first.event).toMatchObject({ id: 1, affectedCount: 60, fields: ["status", "note", "passwordHash"], payloadError: null });
       expect(first.event.records.total).toBe(60);
       expect(first.event.records.items).toHaveLength(25);
@@ -218,7 +240,7 @@ export const QUERY_SCENARIOS: QueryScenario[] = [
       expect((await detail(modules, { id: 1 })).event).toMatchObject({ captureMode: "Summary", affectedCount: 9, fields: ["status"], records: null });
       expect((await detail(modules, { id: 2 })).event).toMatchObject({ id: 2, fields: null, records: null, payloadError: expect.any(String) });
       expect((await list(modules)).events[0]).toMatchObject({ id: 2, fields: null });
-      expect(await detail(modules, { id: 99 })).toEqual({ setup: { state: "ready", capturedTables: [] }, event: null });
+      expect(await detail(modules, { id: 99 })).toEqual({ setup: { state: "ready", capture: NOT_READ }, event: null });
     },
   ],
   [
