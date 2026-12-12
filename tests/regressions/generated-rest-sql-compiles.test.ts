@@ -13,6 +13,7 @@ import os from "os";
 import path from "path";
 
 import { generateCRUD } from "../../src/steps/generate-crud";
+import { generateTriggers } from "../../src/steps/generate-triggers";
 import { sqlParser } from "../../src/steps/sql-parser";
 import writeGlobalTypes from "../../templates/config/global.d";
 import writeParsedSchema from "../../templates/lib/parsed-schema";
@@ -29,6 +30,8 @@ test("a generated REST + pure-SQL panel's CRUD routes type-check", () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-rest-sql-compile-"));
   const schema = sqlParser(path.join(ROOT, "tests", "sampleDBs", "schema.postgresql.sql"), "PostgreSql");
   generateCRUD(schema, "pure-sql", "rest", dir);
+  // Like init: Bulk Update names the triggers it finds in lib/parsed-triggers.ts (the trigger library's catalog).
+  generateTriggers("Acaraje", "postgresql", "pure-sql", dir);
   fs.writeFileSync(path.join(dir, "global.d.ts"), writeGlobalTypes().toString());
   fs.writeFileSync(path.join(dir, "lib", "parsed-schema.ts"), writeParsedSchema(schema).toString());
 
@@ -73,7 +76,7 @@ export declare class NextResponse extends Response {
           zod: [path.join(ROOT, "node_modules", "zod")],
         },
       },
-      include: ["global.d.ts", "lib/crud/**/*.ts", "lib/parsed-schema.ts", "app/api/crud/**/*.ts"],
+      include: ["global.d.ts", "lib/triggers/types.d.ts", "lib/crud/**/*.ts", "lib/parsed-schema.ts", "app/api/crud/**/*.ts"],
     }),
   );
 

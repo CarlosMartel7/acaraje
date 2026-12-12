@@ -210,6 +210,8 @@ export interface BulkOutcomeRow {
   label?: string;
   outcome: "updated" | "matching" | "excluded";
   detail: string;
+  /** An updated record's fields the database stored differently from what was submitted. */
+  stored?: string[];
 }
 
 /**
@@ -224,12 +226,23 @@ export function bulkOutcomeRows(
   const labelOf = new Map(review.rows.map((row) => [row.id, row.label]));
   const fieldLabel = new Map(review.changes.map((change) => [change.field, change.label]));
   const withLabel = (id: string) => (labelOf.get(id) ? { label: labelOf.get(id) } : {});
+  const storedOf = new Map((result.stored ?? []).map((d) => [d.id, d.fields]));
+  const storedText = (id: string) => {
+    const fields = storedOf.get(id);
+    if (!fields) return {};
+    return {
+      stored: fields.map(
+        (f) => (fieldLabel.get(f.field) ?? f.field) + ": stored " + describeBulkValue(f.stored) + ", submitted " + describeBulkValue(f.submitted),
+      ),
+    };
+  };
   const rows: BulkOutcomeRow[] = [
     ...result.updated.map((id) => ({
       id,
       ...withLabel(id),
       outcome: "updated" as const,
       detail: "Updated " + (result.written[id] ?? []).map((field) => fieldLabel.get(field) ?? field).join(", "),
+      ...storedText(id),
     })),
     ...result.matching.map((id) => ({ id, ...withLabel(id), outcome: "matching" as const, detail: "Already held these values" })),
     ...review.excluded.map((e) => ({
@@ -243,6 +256,20 @@ export function bulkOutcomeRows(
     if (!listed.has(id)) rows.push({ id, outcome: "excluded", detail: "Excluded by you" });
   }
   return rows;
+}
+
+/**
+ * What the panel says when stored values differ from the submitted ones. The table's triggers are
+ * named only when the server's verified trigger catalog lists them; otherwise no cause is given.
+ */
+export function storedDifferenceNote(result: Extract<${BulkCommitResult}, { status: "updated" }>): string | null {
+  const count = result.stored?.length ?? 0;
+  if (count === 0) return null;
+  const records = count === 1 ? "1 updated record holds" : count + " updated records hold";
+  const cause = result.triggers?.length
+    ? " This table has triggers that run as records are updated (" + result.triggers.join(", ") + "), which can change the values written."
+    : "";
+  return records + " values that differ from the ones submitted; the stored values are shown below." + cause;
 }
 
 /** The selection after an update of it: processed records are cleared, excluded ones stay selected. */

@@ -895,6 +895,12 @@ expandable list of every record and what happened to it. The table refreshes wit
 values. After **Update N selected**, the updated and matching records leave the selection and the
 excluded ones stay selected; canceling leaves the selection as it was.
 
+The updated records are read back inside the same transaction. When the database stored a value
+other than the one submitted (a trigger rewrote it, or the column's type changed it), the result
+lists those records with the stored and submitted values side by side; they still count as updated.
+The result names the table's triggers as the likely cause only when the last verified trigger catalog
+lists enabled triggers that run on update for that table. Otherwise it gives no cause.
+
 The confirm button is disabled while the update is being sent, so one confirmation sends one
 request. If the response is lost (the connection drops, or the server fails without answering), the
 panel can't know whether the update was saved. It says so, reloads the records and reviews the

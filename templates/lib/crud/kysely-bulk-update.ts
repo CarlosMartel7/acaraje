@@ -128,6 +128,7 @@ export async function commitKyselyBulkUpdate(db: ${Kysely}<any>, options: Kysely
     limit: options.limit,
     rules: options.rules,
     reader: kyselyBulkReader(db, model, dialect),
+    table: model,
     unsupported: () => unsupportedTable(db, model, dialect),
     transaction: async (work) => {
       const prepared = await ${prepareAuditContext}(db, options.audit);

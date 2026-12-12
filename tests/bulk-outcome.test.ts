@@ -76,7 +76,7 @@ describe("the panel", () => {
   const view = read("bulk-update-panel.tsx");
 
   test("shows the outcome with an expandable list of records, and keeps excluded ones selected", () => {
-    expect(view).toContain('setOutcome(bulkOutcomeRows(review, result, excludedIds)); setStage("done"); onUpdated(result);');
+    expect(view).toContain('setOutcome(bulkOutcomeRows(review, result, excludedIds)); setStoredNote(storedDifferenceNote(result)); setStage("done"); onUpdated(result);');
     expect(view).toContain("Each record ({rows.length})");
     expect(view).toContain("Updated and matching records were cleared from the selection; excluded ones stay selected.");
     const table = read("index.tsx");

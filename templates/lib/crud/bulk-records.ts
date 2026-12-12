@@ -9,6 +9,7 @@ const bulkLimitProblem = imp("bulkLimitProblem@@/lib/crud/bulk-update");
 const effectiveChanges = imp("effectiveChanges@@/lib/crud/bulk-update");
 const sameBulkValue = imp("sameBulkValue@@/lib/crud/bulk-update");
 const bulkValueKey = imp("bulkValueKey@@/lib/crud/bulk-update");
+const parsedTriggers = imp("parsedTriggers@@/lib/parsed-triggers");
 const plainBulkValue = imp("plainBulkValue@@/lib/crud/bulk-update");
 const resolveBulkToday = imp("resolveBulkToday@@/lib/crud/bulk-update");
 const usesToday = imp("usesToday@@/lib/crud/bulk-update");
@@ -418,6 +419,16 @@ export type BulkCommitResult =
       matching: string[];
       /** Per updated record, the fields written to it (those it didn't already hold). */
       written: Record<string, string[]>;
+      /**
+       * Updated records whose stored values, read back in the same transaction, differ from the
+       * submitted ones (a trigger or the column's type changed them). They still count as updated.
+       */
+      stored?: BulkStoredDifference[];
+      /**
+       * The enabled triggers on the table that can change a row as it is updated, from the last
+       * verified trigger catalog; given only with \`stored\` differences and when the catalog names them.
+       */
+      triggers?: string[];
       counts: { updated: number; match: number };
     }
   /** Nothing was written: these reviewed records need the admin's decision. */
@@ -429,6 +440,30 @@ export type BulkCommitResult =
   | Exclude<BulkPreviewResult, { status: "ready" }>;
 
 /** What each adapter does inside a confirmed attempt's transaction. */
+/** An updated record whose stored values differ from the submitted ones (plain JSON values). */
+export interface BulkStoredDifference {
+  id: string;
+  fields: { field: string; submitted: unknown; stored: unknown }[];
+}
+
+/**
+ * The enabled triggers that run when a row of \`table\` is updated, from the last verified catalog
+ * (managed audit triggers only record changes, so they are left out). Any timing counts: a BEFORE
+ * trigger rewrites the new row, and an AFTER trigger (the only kind SQLite can use for it) updates
+ * it again. Empty when the catalog isn't
+ * verified, has none, or can't tell the table apart (a table of that name in several schemas):
+ * the cause of a stored difference is named only when the catalog establishes it.
+ */
+export function updateTriggersOn(table: string, state: Triggers.ParsedTriggers = ${parsedTriggers}): string[] {
+  if (state.status !== "verified") return [];
+  const onTable = state.catalog.triggers.filter((t) => t.table.toLowerCase() === table.toLowerCase());
+  if (new Set(onTable.map((t) => t.schema ?? "")).size > 1) return [];
+  return onTable
+    .filter((t) => t.enabled !== false && t.events.includes("UPDATE"))
+    .filter((t) => !(t.ownership.managed && t.ownership.kind === "audit"))
+    .map((t) => t.name);
+}
+
 export interface BulkStore {
   /** Reads (and, where the database supports it, locks) the targeted rows. */
   reader: BulkReader;
@@ -449,6 +484,8 @@ export interface BulkCommitOptions {
   rules: BulkUpdateRules | null;
   /** Reads outside the transaction, to explain a guarded write that found its record changed. */
   reader: BulkReader;
+  /** The model's table (its @@map name on Prisma), whose triggers explain stored differences. */
+  table: string;
   /** Why this database can't run the attempt atomically, or null when it can. */
   unsupported?(): Promise<string | null>;
   /** Runs the work in one database transaction, rolled back if it throws. */
@@ -648,6 +685,8 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
       }
       const updated = changing.map((p) => p.id);
       const matching = pending.filter((p) => p.write.length === 0).map((p) => p.id);
+      const stored = await storedDifferences(config, store.reader, changing);
+      const triggers = stored.length > 0 ? updateTriggersOn(options.table) : [];
       return {
         status: "updated",
         model: config.model,
@@ -655,6 +694,8 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
         updated,
         matching,
         written: Object.fromEntries(changing.map((p) => [p.id, p.write.map((c) => c.field.name)])),
+        ...(stored.length > 0 ? { stored } : {}),
+        ...(triggers.length > 0 ? { triggers } : {}),
         counts: { updated: updated.length, match: matching.length },
       };
     });
@@ -671,6 +712,32 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
     }
     throw err;
   }
+}
+
+/**
+ * The written records read back inside the attempt's transaction (after any trigger ran), compared
+ * with what was submitted the way the review compares values (bulkValueKey).
+ */
+async function storedDifferences(
+  config: ${ModelBulkConfig},
+  reader: BulkReader,
+  written: { id: string; write: ${BulkChange}[] }[],
+): Promise<BulkStoredDifference[]> {
+  if (written.length === 0) return [];
+  const fields = [...new Set(written.flatMap((p) => p.write.map((c) => c.field.name)))];
+  const rows = await reader.read({ ids: idsOf(config, written.map((p) => p.id)) }, [${BULK_ID_FIELD}, ...fields]);
+  const byId = new Map(rows.map((row) => [${bulkIdKey}(row[${BULK_ID_FIELD}]), row]));
+  const differences: BulkStoredDifference[] = [];
+  for (const p of written) {
+    const row = byId.get(p.id);
+    // A row gone by now was removed by a trigger of this same update: nothing to compare.
+    if (!row) continue;
+    const fields = p.write
+      .filter((c) => ${bulkValueKey}(c.field, row[c.field.name]) !== ${bulkValueKey}(c.field, c.value))
+      .map((c) => ({ field: c.field.name, submitted: ${plainBulkValue}(c.field, c.value), stored: ${plainBulkValue}(c.field, row[c.field.name]) }));
+    if (fields.length > 0) differences.push({ id: p.id, fields });
+  }
+  return differences;
 }
 
 /** Why a guarded write found its record changed: read again, outside the rolled-back attempt. */

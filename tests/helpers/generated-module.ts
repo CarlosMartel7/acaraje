@@ -40,6 +40,7 @@ export function loadGeneratedModule(appDir: string, file: string, givenStubs: Re
     cache.set(filePath, mod);
     const localRequire = (id: string) => {
       if (Object.prototype.hasOwnProperty.call(stubs, id)) return stubs[id];
+      if (id === PARSED_TRIGGERS && !fs.existsSync(path.join(appDir, "lib", "parsed-triggers.ts"))) return notInspectedTriggers;
       if (id.startsWith("@/")) return load(resolveFile(path.join(appDir, id.slice(2)), id));
       if (id.startsWith(".")) return load(resolveFile(path.resolve(path.dirname(filePath), id), id));
       return require(id);
@@ -50,6 +51,15 @@ export function loadGeneratedModule(appDir: string, file: string, givenStubs: Re
 
   return load(path.join(appDir, file));
 }
+
+const PARSED_TRIGGERS = "@/lib/parsed-triggers";
+
+/**
+ * The trigger catalog of output generated without the triggers step (generateCRUD alone): never
+ * inspected, as generateTriggers first writes it. Used only when the file is missing, so a catalog
+ * a test records (tests/audit-db, tests/trigger-db) is read as written.
+ */
+const notInspectedTriggers = { parsedTriggers: { status: "unavailable", reason: "The database's trigger catalog hasn't been read yet." } };
 
 /** The account every generated handler records as its actor in tests. */
 export const TEST_ACTOR = "test-admin";

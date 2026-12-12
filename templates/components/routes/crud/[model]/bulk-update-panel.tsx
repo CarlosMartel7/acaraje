@@ -49,6 +49,7 @@ const withoutFieldOverrides = imp("withoutFieldOverrides@@/lib/crud/bulk-draft")
 const remainingIds = imp("remainingIds@@/lib/crud/bulk-draft")
 const isDefiniteRefusal = imp("isDefiniteRefusal@@/lib/crud/bulk-draft")
 const bulkOutcomeRows = imp("bulkOutcomeRows@@/lib/crud/bulk-draft")
+const storedDifferenceNote = imp("storedDifferenceNote@@/lib/crud/bulk-draft")
 const BulkOutcomeRow = imp("t:BulkOutcomeRow@@/lib/crud/bulk-draft")
 const BulkDraftOverride = imp("t:BulkDraftOverride@@/lib/crud/bulk-draft")
 const BulkDraftOverrides = imp("t:BulkDraftOverrides@@/lib/crud/bulk-draft")
@@ -315,7 +316,7 @@ function ConflictRow({
 const OUTCOME_TONE = { updated: "text-primary", matching: "text-muted-foreground", excluded: "text-amber-400" } as const;
 
 /** After a committed update: what happened to every record it addressed. */
-function OutcomeSummary({ rows, mode }: { rows: ${BulkOutcomeRow}[]; mode: "selected" | "filter" }) {
+function OutcomeSummary({ rows, mode, note }: { rows: ${BulkOutcomeRow}[]; mode: "selected" | "filter"; note: string | null }) {
   const count = (outcome: ${BulkOutcomeRow}["outcome"]) => rows.filter((row) => row.outcome === outcome).length;
   return (
     <div className="space-y-4">
@@ -324,6 +325,16 @@ function OutcomeSummary({ rows, mode }: { rows: ${BulkOutcomeRow}[]; mode: "sele
         <Count label="already matched" value={count("matching")} />
         <Count label="excluded" value={count("excluded")} tone={count("excluded") > 0 ? "warn" : undefined} />
       </div>
+      {note && (
+        <div className="space-y-1 rounded border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">
+          <p>{note}</p>
+          <ul className="font-mono space-y-0.5">
+            {rows.filter((row) => row.stored).map((row) => (
+              <li key={row.id}>#{row.id} {row.stored!.join("; ")}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <details className="rounded border border-border/50">
         <summary className="cursor-pointer px-3 py-2 text-xs font-mono text-muted-foreground">Each record ({rows.length})</summary>
         <ul className="max-h-72 overflow-auto px-3 pb-2 text-xs font-mono space-y-0.5">
@@ -331,6 +342,7 @@ function OutcomeSummary({ rows, mode }: { rows: ${BulkOutcomeRow}[]; mode: "sele
             <li key={row.outcome + row.id}>
               #{row.id}
               {row.label && <span className="text-muted-foreground"> {row.label}</span>} <span className={OUTCOME_TONE[row.outcome]}>{row.detail}</span>
+              {row.stored && <span className="text-amber-400"> ({row.stored.join("; ")})</span>}
             </li>
           ))}
         </ul>
@@ -371,6 +383,7 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
   const [filterDraft, setFilterDraft] = ${useState}<Crud.FilterGroup>(() => structuredClone(filters));
   const [stage, setStage] = ${useState}<"edit" | "review" | "resolve" | "done">("edit");
   const [outcome, setOutcome] = ${useState}<${BulkOutcomeRow}[]>([]);
+  const [storedNote, setStoredNote] = ${useState}<string | null>(null);
   // One confirmation sends one request, even before the disabled button re-renders.
   const submitting = ${useRef}(false);
   // After a paused attempt: the ids its review fixed (every retry stays within them), the records
@@ -502,6 +515,7 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
             (result.counts.match > 0 ? "; " + result.counts.match + " already matched" : ""),
         );
         setOutcome(${bulkOutcomeRows}(review, result, excludedIds));
+        setStoredNote(${storedDifferenceNote}(result));
         setStage("done");
         onUpdated(result);
         return;
@@ -667,7 +681,7 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
           </div>
         ) : stage === "done" ? (
           <div className="space-y-4">
-            <OutcomeSummary rows={outcome} mode={mode} />
+            <OutcomeSummary rows={outcome} mode={mode} note={storedNote} />
             <div className="flex justify-end">
               <${Button} onClick={onClose}>Close</${Button}>
             </div>

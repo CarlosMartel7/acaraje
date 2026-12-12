@@ -30,7 +30,7 @@ export interface PrismaBulkOptions {
 }
 
 export interface PrismaBulkCommitOptions extends PrismaBulkOptions {
-  /** The model's table (its @@map name), for the storage-engine check on MySQL. */
+  /** The model's table (its @@map name), for the storage-engine check on MySQL and its triggers. */
   table: string;
   /** The datasource provider. */
   provider: string;
@@ -99,6 +99,7 @@ export function commitPrismaBulkUpdate(prisma: any, options: PrismaBulkCommitOpt
     limit: options.limit,
     rules: options.rules,
     reader: prismaBulkReader(prisma, delegate, caseInsensitive),
+    table: options.table,
     unsupported: async () => {
       if (options.provider !== "mysql") return null;
       const rows: { engine: string | null }[] = await prisma.$queryRawUnsafe(
