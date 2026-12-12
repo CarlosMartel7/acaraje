@@ -12,6 +12,10 @@ const bulkValueKey = imp("bulkValueKey@@/lib/crud/bulk-update");
 const plainBulkValue = imp("plainBulkValue@@/lib/crud/bulk-update");
 const resolveBulkToday = imp("resolveBulkToday@@/lib/crud/bulk-update");
 const usesToday = imp("usesToday@@/lib/crud/bulk-update");
+const parseBulkOverrides = imp("parseBulkOverrides@@/lib/crud/bulk-update");
+const rowChanges = imp("rowChanges@@/lib/crud/bulk-update");
+const BulkOverrides = imp("t:BulkOverrides@@/lib/crud/bulk-update");
+const BulkOverrideAssignment = imp("t:BulkOverrideAssignment@@/lib/crud/bulk-update");
 const BULK_ID_FIELD = imp("BULK_ID_FIELD@@/lib/crud/bulk-update");
 const BulkAssignment = imp("t:BulkAssignment@@/lib/crud/bulk-update");
 const BulkChange = imp("t:BulkChange@@/lib/crud/bulk-update");
@@ -46,6 +50,8 @@ export interface BulkRequest {
   changes: ${BulkAssignment}[];
   /** The browser's IANA time zone, which Current date is resolved in. */
   timeZone?: string;
+  /** Records that depart from the shared change on some of its fields, by id (see parseBulkOverrides). */
+  overrides?: Record<string, ${BulkOverrideAssignment}[]>;
 }
 
 /** Why a reviewed record is left out of the attempt. */
@@ -73,6 +79,8 @@ export interface BulkReviewRow {
   current: Record<string, unknown>;
   /** The fields an update of this record would actually change; empty when it already matches. */
   changes: string[];
+  /** What this record would hold for each field it writes, in plain JSON form: the shared value or its own override. A field it keeps is left out. */
+  proposed: Record<string, unknown>;
 }
 
 export interface BulkReview {
@@ -175,6 +183,7 @@ export function parseBulkRequest(input: unknown): BulkRequest {
     target: parsedTarget,
     changes: body.changes as ${BulkAssignment}[],
     ...(typeof body.timeZone === "string" ? { timeZone: body.timeZone } : {}),
+    ...(body.overrides !== undefined ? { overrides: body.overrides as Record<string, ${BulkOverrideAssignment}[]> } : {}),
   };
 }
 
@@ -274,17 +283,29 @@ export function reviewColumns(model: string, changes: ${BulkChange}[]): string[]
   return [...new Set([${BULK_ID_FIELD}, ...(label ? [label] : []), ...changes.map((c) => c.field.name)])];
 }
 
-/** A targeted record as the review shows it. */
-export function reviewRow(model: string, row: Record<string, unknown>, changes: ${BulkChange}[]): BulkReviewRow {
+/**
+ * A targeted record as the review shows it: its current values of every field the change writes
+ * (\`shared\`), and what its own change (\`own\`, the shared one with its overrides) would do.
+ */
+export function reviewRow(model: string, row: Record<string, unknown>, shared: ${BulkChange}[], own: ${BulkChange}[] = shared): BulkReviewRow {
   const label = labelColumnOf(model);
   const current: Record<string, unknown> = {};
-  for (const change of changes) current[change.field.name] = ${plainBulkValue}(change.field, row[change.field.name]);
+  for (const change of shared) current[change.field.name] = ${plainBulkValue}(change.field, row[change.field.name]);
+  const proposed: Record<string, unknown> = {};
+  for (const change of own) proposed[change.field.name] = ${plainBulkValue}(change.field, change.value);
   return {
     id: ${bulkIdKey}(row[${BULK_ID_FIELD}]),
     ...(label && row[label] !== null && row[label] !== undefined ? { label: String(row[label]) } : {}),
     current,
-    changes: ${effectiveChanges}(changes, row).map((c) => c.field.name),
+    changes: ${effectiveChanges}(own, row).map((c) => c.field.name),
+    proposed,
   };
+}
+
+/** The request's overrides, checked against the change; the problems when they can't be used. */
+function overridesOf(request: BulkRequest, changes: ${BulkChange}[]): ${BulkOverrides} | ${BulkFieldIssue}[] {
+  const parsed = ${parseBulkOverrides}(changes, request.overrides);
+  return parsed.ok ? parsed.overrides : parsed.issues;
 }
 
 export function proposedChanges(changes: ${BulkChange}[]): BulkProposedChange[] {
@@ -318,10 +339,15 @@ export async function previewBulkUpdate(options: BulkPreviewOptions): Promise<Bu
   const patch = ${parseBulkPatch}(config, request.changes, today);
   if (!patch.ok) return { status: "invalid", issues: patch.issues };
 
+  const overrides = overridesOf(request, patch.changes);
+  if (Array.isArray(overrides)) return { status: "invalid", issues: overrides };
+
   const target = await readTarget(config, request.target, options.reader, reviewColumns(config.model, patch.changes), options.limit);
   if ("status" in target) return target;
 
-  const rows = target.rows.map((row) => reviewRow(config.model, row, patch.changes));
+  const rows = target.rows.map((row) =>
+    reviewRow(config.model, row, patch.changes, ${rowChanges}(patch.changes, overrides, ${bulkIdKey}(row[${BULK_ID_FIELD}]))),
+  );
   const change = rows.filter((row) => row.changes.length > 0).length;
   return {
     status: "ready",
@@ -488,28 +514,33 @@ const EXCLUSION_MESSAGES: Record<BulkExclusionReason, string> = {
 
 /**
  * Records of the batch that would end up holding the same value of a single-column unique field:
- * every one of them is involved, including one that already holds it. NULLs never collide.
+ * each record's own value where it writes the field (an override included), its current one where
+ * it keeps it. Every record of a shared value is involved, including one that already holds it;
+ * a group only matters when one of its records writes the value. NULLs never collide.
  */
-function collisions(rows: Record<string, unknown>[], changes: ${BulkChange}[]): BulkConflict[] {
+function collisions(rows: Record<string, unknown>[], shared: ${BulkChange}[], changesOf: (id: string) => ${BulkChange}[]): BulkConflict[] {
   const conflicts = new Map<string, BulkConflict>();
-  for (const change of changes) {
-    if (!change.field.unique || change.value === null) continue;
-    const holders = new Map<string, string[]>();
+  for (const sharedChange of shared) {
+    const field = sharedChange.field;
+    if (!field.unique) continue;
+    const holders = new Map<string, { id: string; writes: boolean }[]>();
     for (const row of rows) {
-      // Every record ends up holding the shared value, the ones that already hold it included.
-      const key = ${bulkValueKey}(change.field, change.value);
       const id = ${bulkIdKey}(row[${BULK_ID_FIELD}]);
-      holders.set(key, [...(holders.get(key) ?? []), id]);
+      const own = changesOf(id).find((c) => c.field.name === field.name);
+      const final = own ? own.value : row[field.name];
+      if (final === null || final === undefined) continue;
+      const key = ${bulkValueKey}(field, final);
+      holders.set(key, [...(holders.get(key) ?? []), { id, writes: !!own }]);
     }
-    for (const ids of holders.values()) {
-      if (ids.length < 2) continue;
-      for (const id of ids) {
-        const others = ids.filter((other) => other !== id);
+    for (const group of holders.values()) {
+      if (group.length < 2 || !group.some((holder) => holder.writes)) continue;
+      for (const { id } of group) {
+        const others = group.map((holder) => holder.id).filter((other) => other !== id);
         const existing = conflicts.get(id);
         conflicts.set(id, {
           id,
           reason: "collision",
-          message: (existing ? existing.message + "; " : "") + change.field.label + " must be unique, and records " + others.join(", ") + " would get the same value",
+          message: (existing ? existing.message + "; " : "") + field.label + " must be unique, and records " + others.join(", ") + " would get the same value",
           with: [...new Set([...(existing?.with ?? []), ...others])],
         });
       }
@@ -552,6 +583,9 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
   const patch = ${parseBulkPatch}(config, request.changes, today);
   if (!patch.ok) return { status: "invalid", issues: patch.issues };
   const changes = patch.changes;
+  const overrides = overridesOf(request, changes);
+  if (Array.isArray(overrides)) return { status: "invalid", issues: overrides };
+  const changesOf = (id: string) => ${rowChanges}(changes, overrides, id);
 
   if (reviewed.ids.length === 0) return { status: "invalid", issues: [{ message: "No records are left to update" }] };
   for (const id of reviewed.ids) {
@@ -579,14 +613,18 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
       const conflicts: BulkConflict[] = read.excluded.map((e) => ({ id: e.id, reason: e.reason, message: EXCLUSION_MESSAGES[e.reason] }));
       for (const row of read.rows) {
         const id = ${bulkIdKey}(row[${BULK_ID_FIELD}]);
-        const fields = changedFields(changes, reviewed.current[id], row);
+        // Only the fields this record writes: one it keeps may have changed freely.
+        const fields = changedFields(changesOf(id), reviewed.current[id], row);
         if (fields.length > 0) conflicts.push(changedConflict(id, fields));
       }
       if (conflicts.length > 0) return { status: "conflict", conflicts };
 
-      const pending = read.rows.map((row) => ({ row, id: ${bulkIdKey}(row[${BULK_ID_FIELD}]), write: ${effectiveChanges}(changes, row) }));
+      const pending = read.rows.map((row) => {
+        const id = ${bulkIdKey}(row[${BULK_ID_FIELD}]);
+        return { row, id, write: ${effectiveChanges}(changesOf(id), row) };
+      });
       const changing = pending.filter((p) => p.write.length > 0);
-      conflicts.push(...collisions(read.rows, changes));
+      conflicts.push(...collisions(read.rows, changes, changesOf));
       for (const p of changing) {
         const before = Object.fromEntries(p.write.map((c) => [c.field.name, ${plainBulkValue}(c.field, p.row[c.field.name])]));
         const after = Object.fromEntries(p.write.map((c) => [c.field.name, ${plainBulkValue}(c.field, c.value)]));
@@ -625,7 +663,9 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
       console.error("Bulk update was refused", err.cause);
       return { status: "failed", message: "The database refused the update, so nothing was changed. Try again, or cancel." };
     }
-    if (err instanceof RowChangedDuringWrite) return { status: "conflict", conflicts: [await explainChangedRow(options.reader, config, err.id, filter, changes, reviewed)] };
+    if (err instanceof RowChangedDuringWrite) {
+      return { status: "conflict", conflicts: [await explainChangedRow(options.reader, config, err.id, filter, changesOf(err.id), reviewed)] };
+    }
     throw err;
   }
 }

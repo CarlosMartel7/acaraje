@@ -43,6 +43,11 @@ const groupBulkIssues = imp("groupBulkIssues@@/lib/crud/bulk-draft")
 const describeBulkValue = imp("describeBulkValue@@/lib/crud/bulk-draft")
 const describeProposedChange = imp("describeProposedChange@@/lib/crud/bulk-draft")
 const describeFilter = imp("describeFilter@@/lib/crud/bulk-draft")
+const bulkOverrideAssignments = imp("bulkOverrideAssignments@@/lib/crud/bulk-draft")
+const withoutFieldOverrides = imp("withoutFieldOverrides@@/lib/crud/bulk-draft")
+const remainingIds = imp("remainingIds@@/lib/crud/bulk-draft")
+const BulkDraftOverride = imp("t:BulkDraftOverride@@/lib/crud/bulk-draft")
+const BulkDraftOverrides = imp("t:BulkDraftOverrides@@/lib/crud/bulk-draft")
 const FilterGroupEditor = imp("FilterGroupEditor@./filter-bar")
 
 // The Bulk Update panel, opened from "Update selected" (the table's checked records) or "Update by
@@ -183,10 +188,17 @@ function ReviewSummary({ review, fields, conflicts }: { review: ${BulkReview}; f
                   </td>
                   {review.changes.map((change) => {
                     const changes = row.changes.includes(change.field);
+                    const own = change.field in row.proposed && row.proposed[change.field] !== change.value;
                     return (
                       <td key={change.field} className="px-3 py-1.5 whitespace-nowrap">
                         <span className={changes ? "text-muted-foreground line-through" : undefined}>{${describeBulkValue}(row.current[change.field])}</span>
-                        {changes && <span className="text-primary"> → {${describeBulkValue}(change.value)}</span>}
+                        {changes && (
+                          <span className="text-primary">
+                            {" "}→ {${describeBulkValue}(row.proposed[change.field])}
+                            {own && <span className="text-muted-foreground"> (this record's own)</span>}
+                          </span>
+                        )}
+                        {!(change.field in row.proposed) && <span className="text-muted-foreground"> (kept)</span>}
                       </td>
                     );
                   })}
@@ -216,6 +228,86 @@ function ReviewSummary({ review, fields, conflicts }: { review: ${BulkReview}; f
   );
 }
 
+const SHARED = "__acaraje_shared__";
+
+/** A record that paused the attempt: why, its latest values, and what the admin does about it. */
+function ConflictRow({
+  conflict,
+  label,
+  fields,
+  excluded,
+  onExclude,
+  overrides,
+  onOverride,
+}: {
+  conflict: ${BulkConflict};
+  label?: string;
+  /** The fields the draft changes. */
+  fields: ${BulkField}[];
+  excluded: boolean;
+  onExclude: (excluded: boolean) => void;
+  overrides: Record<string, ${BulkDraftOverride}>;
+  onOverride: (field: string, override: ${BulkDraftOverride} | null) => void;
+}) {
+  const fixable = conflict.reason !== "missing" && conflict.reason !== "not-matching";
+  return (
+    <div className={${cn}("rounded border p-3 space-y-2", excluded ? "border-border/40 opacity-60" : "border-destructive/40 bg-destructive/5")}>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm">
+          <span className="font-mono">#{conflict.id}</span>
+          {label && <span className="text-muted-foreground"> {label}</span>}
+          <span className="text-red-400"> {conflict.message}</span>
+        </p>
+        <label className="flex items-center gap-2 text-xs whitespace-nowrap">
+          <${Checkbox} checked={excluded} onCheckedChange={(checked) => onExclude(checked === true)} />
+          Exclude this record
+        </label>
+      </div>
+      {conflict.fields && (
+        <ul className="text-xs font-mono space-y-0.5">
+          {conflict.fields.map((f) => (
+            <li key={f.field}>
+              {fields.find((field) => field.name === f.field)?.label ?? f.field}: reviewed {${describeBulkValue}(f.reviewed)}, now{" "}
+              <span className="text-foreground">{${describeBulkValue}(f.latest)}</span>, proposed {${describeBulkValue}(f.proposed)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {fixable && !excluded && (
+        <div className="space-y-1.5">
+          {fields.map((field) => {
+            const override = overrides[field.name];
+            return (
+              <div key={field.name} className="flex flex-wrap items-center gap-2">
+                <span className="w-36 truncate text-xs">{field.label}</span>
+                <${Select}
+                  value={override?.action ?? SHARED}
+                  onValueChange={(action) =>
+                    onOverride(field.name, action === SHARED ? null : { action: action as ${BulkDraftOverride}["action"], text: override?.text ?? "" })
+                  }
+                >
+                  <${SelectTrigger} className="h-7 w-40 text-xs" aria-label={"#" + conflict.id + " " + field.label}>
+                    <${SelectValue} />
+                  </${SelectTrigger}>
+                  <${SelectContent}>
+                    <${SelectItem} value={SHARED}>Shared value</${SelectItem}>
+                    <${SelectItem} value="set">Its own value</${SelectItem}>
+                    {field.nullable && <${SelectItem} value="clear">Clear (NULL)</${SelectItem}>}
+                    <${SelectItem} value="keep">Leave unchanged</${SelectItem}>
+                  </${SelectContent}>
+                </${Select}>
+                {override?.action === "set" && (
+                  <ValueInput field={field} text={override.text} onChange={(text) => onOverride(field.name, { action: "set", text })} invalid={false} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export interface BulkUpdatePanelProps {
   model: string;
   /** "selected": the checked records; "filter": the panel's own copy of \`filters\`. */
@@ -241,7 +333,12 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
   const [draft, setDraft] = ${useState}<${BulkDraftField}[]>([]);
   // Copied once: editing it never changes the table's own filters.
   const [filterDraft, setFilterDraft] = ${useState}<Crud.FilterGroup>(() => structuredClone(filters));
-  const [stage, setStage] = ${useState}<"edit" | "review">("edit");
+  const [stage, setStage] = ${useState}<"edit" | "review" | "resolve">("edit");
+  // After a paused attempt: the ids its review fixed (every retry stays within them), the records
+  // the admin excluded, and the values some records get instead of the shared ones.
+  const [fixedIds, setFixedIds] = ${useState}<string[] | null>(null);
+  const [excludedIds, setExcludedIds] = ${useState}<ReadonlySet<string>>(new Set());
+  const [overrides, setOverrides] = ${useState}<${BulkDraftOverrides}>({});
   const [review, setReview] = ${useState}<${BulkReview} | null>(null);
   const [issues, setIssues] = ${useState}<${BulkFieldIssue}[]>([]);
   const [notice, setNotice] = ${useState}<string | null>(null);
@@ -252,8 +349,39 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
   const commitMutation = ${useCrudBulkUpdate}(model);
   const pending = previewMutation.isPending || commitMutation.isPending;
 
-  const target: ${BulkTarget} = mode === "selected" ? { mode: "selected", ids: selectedIds } : { mode: "filter", filters: ${bulkTargetFilter}(filterDraft) };
-  const request = { target, changes: ${bulkAssignments}(fields, draft), timeZone: ${browserTimeZone}() };
+  /** The request as the draft stands, with these records excluded. */
+  const requestFor = (excluded: ReadonlySet<string>) => {
+    const target: ${BulkTarget} =
+      mode === "selected"
+        ? { mode: "selected", ids: ${remainingIds}(fixedIds ?? selectedIds, excluded) }
+        : { mode: "filter", filters: ${bulkTargetFilter}(filterDraft), ...(fixedIds ? { within: ${remainingIds}(fixedIds, excluded) } : {}) };
+    const own = ${bulkOverrideAssignments}(fields, draft, overrides, excluded);
+    return { target, changes: ${bulkAssignments}(fields, draft), timeZone: ${browserTimeZone}(), ...(own ? { overrides: own } : {}) };
+  };
+
+  /** A changed filter is a new target: the paused attempt's ids, exclusions and overrides go. */
+  const changeFilter = (next: Crud.FilterGroup) => {
+    setFilterDraft(next);
+    setFixedIds(null);
+    setExcludedIds(new Set());
+    setOverrides({});
+  };
+  const removeField = (index: number) => {
+    setOverrides(${withoutFieldOverrides}(overrides, draft[index].field));
+    setDraft(draft.filter((_, i) => i !== index));
+  };
+  const setOverride = (id: string, field: string, override: ${BulkDraftOverride} | null) => {
+    const own = { ...(overrides[id] ?? {}) };
+    if (override) own[field] = override;
+    else delete own[field];
+    setOverrides({ ...overrides, [id]: own });
+  };
+  const setExcluded = (id: string, excluded: boolean) => {
+    const next = new Set(excludedIds);
+    if (excluded) next.add(id);
+    else next.delete(id);
+    setExcludedIds(next);
+  };
 
   const unused = fields.filter((f) => !draft.some((d) => d.field === f.name));
   const fieldOf = (name: string) => fields.find((f) => f.name === name)!;
@@ -265,25 +393,28 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
     setDraft([...draft, { field: name, action: "set", text: ${initialBulkText}(field) }]);
   };
 
-  /** Asks the server for the review of the draft as it is now. */
-  const runPreview = async (): Promise<void> => {
+  /** Asks the server for a fresh review of the draft as it is now (with these records excluded). */
+  const runPreview = async (excluded: ReadonlySet<string> = excludedIds): Promise<void> => {
     setIssues([]);
-    setConflicts([]);
+    setNotice(null);
     setWholeTableConfirmed(false);
     let result;
     try {
-      result = await previewMutation.mutateAsync(request);
+      result = await previewMutation.mutateAsync(requestFor(excluded));
     } catch (err) {
       setIssues([{ message: err instanceof Error && err.message ? err.message : "The review couldn't be loaded. Try again." }]);
       setStage("edit");
       return;
     }
     if (result.status === "ready") {
+      // A fresh review: the paused attempt's conflicts are behind it.
+      setConflicts([]);
       setReview(result.review);
       setStage("review");
       return;
     }
-    setStage("edit");
+    // A record's own value that can't be used is fixed where it was entered.
+    setStage(result.status === "invalid" && result.issues.some((issue) => issue.id) && conflicts.length > 0 ? "resolve" : "edit");
     if (result.status === "invalid") setIssues(result.issues);
     else if (result.status === "oversized") setIssues([{ message: result.message }]);
     else setIssues([{ message: result.reason }]);
@@ -299,7 +430,7 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
     };
     let result: ${BulkCommitResult};
     try {
-      result = await commitMutation.mutateAsync({ ...request, reviewed });
+      result = await commitMutation.mutateAsync({ ...requestFor(excludedIds), reviewed });
     } catch (err) {
       setNotice(err instanceof Error && err.message ? err.message : "The update couldn't be sent. Try again.");
       return;
@@ -317,8 +448,11 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
         setNotice("Current date is now " + result.today + ". Check the review and confirm again.");
         return;
       case "conflict":
+        // Retries stay within the records this review fixed.
+        setFixedIds(fixedIds ?? review.ids);
         setConflicts(result.conflicts);
-        setNotice("Nothing was changed. The highlighted records changed since the review or can't take these values.");
+        setStage("resolve");
+        setNotice("Nothing was changed. Fix or exclude these records, or update the rest without them.");
         return;
       case "failed":
         setNotice(result.message);
@@ -339,8 +473,14 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
   };
 
   const conflictsById = new Map(conflicts.map((c) => [c.id, c]));
+  const draftFields = draft.map((d) => fieldOf(d.field));
+  const updateRemaining = () => {
+    const next = new Set([...excludedIds, ...conflicts.map((c) => c.id)]);
+    setExcludedIds(next);
+    void runPreview(next);
+  };
   const nothingToChange = review !== null && review.counts.change === 0;
-  const confirmBlocked = !review || nothingToChange || (review.matchesAll && !wholeTableConfirmed) || conflicts.length > 0;
+  const confirmBlocked = !review || nothingToChange || (review.matchesAll && !wholeTableConfirmed);
 
   const overlay = (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/70 backdrop-blur-sm">
@@ -370,7 +510,7 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
               <div className="space-y-2">
                 <p className="text-xs font-mono text-muted-foreground uppercase tracking-wider">Records matching</p>
                 {filterSchema && filterModel ? (
-                  <${FilterGroupEditor} schema={filterSchema} model={filterModel.name} group={filterDraft} depth={0} onChange={setFilterDraft} />
+                  <${FilterGroupEditor} schema={filterSchema} model={filterModel.name} group={filterDraft} depth={0} onChange={changeFilter} />
                 ) : (
                   <p className="text-xs text-muted-foreground">Loading the filters…</p>
                 )}
@@ -406,7 +546,7 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
                       </${Select}>
                       {entry.action === "set" && <ValueInput field={field} text={entry.text} onChange={(text) => updateDraft(index, { text })} invalid={problems.length > 0} />}
                       {entry.action === "today" && <span className="text-xs text-muted-foreground">today in {${browserTimeZone}()}, resolved when you review</span>}
-                      <${Button} variant="ghost" size="icon-sm" aria-label={"Remove " + field.label} onClick={() => setDraft(draft.filter((_, i) => i !== index))}>
+                      <${Button} variant="ghost" size="icon-sm" aria-label={"Remove " + field.label} onClick={() => removeField(index)}>
                         <${X} className="w-3.5 h-3.5" />
                       </${Button}>
                     </div>
@@ -452,15 +592,57 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
               <${Button} variant="outline" onClick={onClose} disabled={pending}>
                 Cancel
               </${Button}>
-              <${Button} onClick={runPreview} disabled={pending || draft.length === 0}>
+              <${Button} onClick={() => runPreview()} disabled={pending || draft.length === 0}>
                 {previewMutation.isPending && <${Loader2} className="w-3.5 h-3.5 animate-spin" />}
                 Review update
+              </${Button}>
+            </div>
+          </div>
+        ) : stage === "resolve" ? (
+          <div className="space-y-4">
+            {notice && <Problems messages={[notice]} />}
+            <Problems messages={issues.map((issue) => issue.message)} />
+            <div className="space-y-2">
+              {conflicts.map((conflict) => (
+                <ConflictRow
+                  key={conflict.id}
+                  conflict={conflict}
+                  label={review?.rows.find((row) => row.id === conflict.id)?.label}
+                  fields={draftFields}
+                  excluded={excludedIds.has(conflict.id)}
+                  onExclude={(excluded) => setExcluded(conflict.id, excluded)}
+                  overrides={overrides[conflict.id] ?? {}}
+                  onOverride={(field, override) => setOverride(conflict.id, field, override)}
+                />
+              ))}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Every retry is reviewed again before it is written, and stays within the records of the first review.
+            </p>
+            <div className="flex justify-end gap-2">
+              <${Button} variant="outline" onClick={onClose} disabled={pending}>
+                Cancel
+              </${Button}>
+              <${Button} variant="outline" onClick={() => setStage("edit")} disabled={pending}>
+                Edit shared values
+              </${Button}>
+              <${Button} variant="outline" onClick={updateRemaining} disabled={pending}>
+                Update remaining
+              </${Button}>
+              <${Button} onClick={() => runPreview()} disabled={pending}>
+                {previewMutation.isPending && <${Loader2} className="w-3.5 h-3.5 animate-spin" />}
+                Review again
               </${Button}>
             </div>
           </div>
         ) : (
           review && (
             <div className="space-y-4">
+              {excludedIds.size > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {excludedIds.size === 1 ? "1 record you excluded is" : excludedIds.size + " records you excluded are"} left out.
+                </p>
+              )}
               {mode === "filter" && (
                 <p className="text-xs font-mono text-muted-foreground">
                   Records matching: <span className="text-foreground">{${describeFilter}(${bulkTargetFilter}(filterDraft))}</span>
@@ -498,17 +680,10 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
                 >
                   Back to edit
                 </${Button}>
-                {conflicts.length > 0 ? (
-                  <${Button} onClick={runPreview} disabled={pending}>
-                    {previewMutation.isPending && <${Loader2} className="w-3.5 h-3.5 animate-spin" />}
-                    Review again
-                  </${Button}>
-                ) : (
-                  <${Button} onClick={confirm} disabled={pending || confirmBlocked}>
-                    {commitMutation.isPending && <${Loader2} className="w-3.5 h-3.5 animate-spin" />}
-                    {review.counts.change === 1 ? "Update 1 record" : "Update " + review.counts.change + " records"}
-                  </${Button}>
-                )}
+                <${Button} onClick={confirm} disabled={pending || confirmBlocked}>
+                  {commitMutation.isPending && <${Loader2} className="w-3.5 h-3.5 animate-spin" />}
+                  {review.counts.change === 1 ? "Update 1 record" : "Update " + review.counts.change + " records"}
+                </${Button}>
               </div>
             </div>
           )

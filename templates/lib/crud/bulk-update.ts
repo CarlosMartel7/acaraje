@@ -254,9 +254,11 @@ export interface BulkChange {
   action: BulkAssignment["action"];
 }
 
-/** A problem with the shared values: names the field, when it is about one. */
+/** A problem with the shared values: names the field, when it is about one, and the record, for a record's own value. */
 export interface BulkFieldIssue {
   field?: string;
+  /** The record whose override (see parseBulkOverrides) the problem is about. */
+  id?: string;
   message: string;
 }
 
@@ -376,6 +378,77 @@ export function parseBulkPatch(config: ModelBulkConfig, raw: unknown, today: str
   }
 
   return issues.length > 0 ? { ok: false, issues } : { ok: true, changes };
+}
+
+/**
+ * How one record departs from the shared change, on a field the change writes: its own value, a
+ * NULL clear, or "keep" to leave that field of this record unchanged.
+ */
+export type BulkOverrideAssignment =
+  | { field: string; action: "set"; value: unknown }
+  | { field: string; action: "clear" }
+  | { field: string; action: "keep" };
+
+/** Per record id, per field: the record's own action and value (null for a clear). */
+export type BulkOverrides = Map<string, Map<string, { action: "set" | "clear" | "keep"; value: unknown }>>;
+
+/**
+ * Validates per-record overrides ({ [id]: BulkOverrideAssignment[] }) against the change: only
+ * fields the change writes can be overridden, and values follow the field's rules. Every problem
+ * is reported at once, naming the record and the field.
+ */
+export function parseBulkOverrides(changes: BulkChange[], raw: unknown): { ok: true; overrides: BulkOverrides } | { ok: false; issues: BulkFieldIssue[] } {
+  const overrides: BulkOverrides = new Map();
+  if (raw === undefined || raw === null) return { ok: true, overrides };
+  if (typeof raw !== "object" || Array.isArray(raw)) return { ok: false, issues: [{ message: "overrides must map record ids to field assignments" }] };
+
+  const byName = new Map(changes.map((c) => [c.field.name, c.field]));
+  const issues: BulkFieldIssue[] = [];
+  for (const [id, entries] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(entries)) {
+      issues.push({ id, message: "Record " + id + ": overrides must be a list of field assignments" });
+      continue;
+    }
+    const own = new Map<string, { action: "set" | "clear" | "keep"; value: unknown }>();
+    for (const entry of entries) {
+      const assignment = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+      const name = typeof assignment.field === "string" ? assignment.field : "";
+      const field = byName.get(name);
+      if (!field) {
+        issues.push({ id, field: name || undefined, message: "Record " + id + ": " + (name || "a field") + " isn't part of this update" });
+        continue;
+      }
+      if (own.has(name)) {
+        issues.push({ id, field: name, message: "Record " + id + ": " + field.label + " is overridden more than once" });
+        continue;
+      }
+      if (assignment.action === "keep") own.set(name, { action: "keep", value: undefined });
+      else if (assignment.action === "clear") {
+        if (field.nullable) own.set(name, { action: "clear", value: null });
+        else issues.push({ id, field: name, message: "Record " + id + ": " + field.label + " requires a value, so it can't be cleared" });
+      } else if (assignment.action === "set") {
+        const read = readBulkValue(field, assignment.value);
+        if (read.ok) own.set(name, { action: "set", value: read.value });
+        else issues.push({ id, field: name, message: "Record " + id + ": " + field.label + ": " + read.error });
+      } else {
+        issues.push({ id, field: name, message: "Record " + id + ': the action must be "set", "clear" or "keep"' });
+      }
+    }
+    if (own.size > 0) overrides.set(id, own);
+  }
+  return issues.length > 0 ? { ok: false, issues } : { ok: true, overrides };
+}
+
+/** The change one record gets: the shared change with its overrides applied (a kept field is left out). */
+export function rowChanges(changes: BulkChange[], overrides: BulkOverrides, id: string): BulkChange[] {
+  const own = overrides.get(id);
+  if (!own) return changes;
+  return changes.flatMap((change): BulkChange[] => {
+    const override = own.get(change.field.name);
+    if (!override) return [change];
+    if (override.action === "keep") return [];
+    return [{ field: change.field, value: override.value, action: override.action }];
+  });
 }
 
 /** Whether a change uses Current date, so the attempt resolves one. */

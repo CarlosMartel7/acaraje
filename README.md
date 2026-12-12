@@ -888,6 +888,19 @@ already hold every value are skipped, so their timestamps and triggers aren't to
 update uses **Current date** and local midnight passes before you confirm, it asks you to confirm
 the new date first.
 
+### When an update pauses
+
+A paused update lists the records that stopped it, with their latest values next to the reviewed
+and proposed ones. For each record you can exclude it, or give it its own value, a NULL clear or
+**Leave unchanged** on any field the update writes. **Update remaining** excludes every listed
+record at once. **Edit shared values** goes back to the form: the records' own values stay for
+the fields still in the update, and those of a removed field are discarded.
+
+Every retry is a new update: it is reviewed again (showing the latest values) and confirmed again
+before anything is written, and it may find new conflicts. A retry stays within the records of the
+first review, so records that start matching a filter later are never pulled in, and those that
+stop matching are left out. Changing the filter starts over with a new target.
+
 On MySQL, Bulk Update needs tables that can roll back a failed update (InnoDB). On a table using
 another storage engine, it is unavailable and says why.
 

@@ -72,8 +72,8 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a %s panel", (api) => {
     expect(filterBar).toContain("export function FilterGroupEditor(");
     const view = read("components/routes/crud/[model]/bulk-update-panel.tsx");
     expect(view).toContain("useState<Crud.FilterGroup>(() => structuredClone(filters))");
-    expect(view).toMatch(/<FilterGroupEditor schema=\{filterSchema\} model=\{filterModel\.name\} group=\{filterDraft\} depth=\{0\} onChange=\{setFilterDraft\} \/>/);
-    expect(view).toContain('target: BulkTarget = mode === "selected" ? { mode: "selected", ids: selectedIds } : { mode: "filter", filters: bulkTargetFilter(filterDraft) }');
+    expect(view).toMatch(/<FilterGroupEditor schema=\{filterSchema\} model=\{filterModel\.name\} group=\{filterDraft\} depth=\{0\} onChange=\{changeFilter\} \/>/);
+    expect(view).toContain('mode === "selected" ? { mode: "selected", ids: remainingIds(fixedIds ?? selectedIds, excluded) } : { mode: "filter", filters: bulkTargetFilter(filterDraft),');
   });
 
   test("reviews before confirming, explains empty and already-matching batches, and asks again for a whole-table filter", () => {
@@ -87,11 +87,11 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a %s panel", (api) => {
       "Back to edit",
       "Fields that can't be changed in bulk",
       "Current date is now ",
-      "Nothing was changed. The highlighted records changed since the review or can't take these values.",
+      "Nothing was changed. Fix or exclude these records, or update the rest without them.",
     ]) {
       expect(view).toContain(text);
     }
-    expect(view).toContain("const confirmBlocked = !review || nothingToChange || (review.matchesAll && !wholeTableConfirmed) || conflicts.length > 0;");
+    expect(view).toContain("const confirmBlocked = !review || nothingToChange || (review.matchesAll && !wholeTableConfirmed);");
     // One request at a time: both actions wait while either is pending.
     expect(view).toContain("const pending = previewMutation.isPending || commitMutation.isPending;");
     expect(view).toContain("disabled={pending || confirmBlocked}");

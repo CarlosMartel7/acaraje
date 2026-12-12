@@ -3,6 +3,7 @@ import { code, imp } from "ts-poet";
 const BulkField = imp("t:BulkField@@/lib/crud/bulk-update");
 const BulkAssignment = imp("t:BulkAssignment@@/lib/crud/bulk-update");
 const BulkFieldIssue = imp("t:BulkFieldIssue@@/lib/crud/bulk-update");
+const BulkOverrideAssignment = imp("t:BulkOverrideAssignment@@/lib/crud/bulk-update");
 const BulkProposedChange = imp("t:BulkProposedChange@@/lib/crud/bulk-records");
 const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters");
 
@@ -76,6 +77,56 @@ export function bulkAssignments(fields: ${BulkField}[], draft: BulkDraftField[])
     if (entry.action === "today") return [{ field: field.name, action: "today" }];
     return [{ field: field.name, action: "set", value: bulkRawValue(field, entry.text) }];
   });
+}
+
+/** A record's own action on a field of the change, after a paused attempt: its own value, NULL, or keep it unchanged. */
+export interface BulkDraftOverride {
+  action: "set" | "clear" | "keep";
+  text: string;
+}
+
+/** Per record id, per field. */
+export type BulkDraftOverrides = Record<string, Record<string, BulkDraftOverride>>;
+
+/**
+ * The request's overrides: for each record still in the update, its own actions on fields the
+ * draft still changes. Undefined when there are none.
+ */
+export function bulkOverrideAssignments(
+  fields: ${BulkField}[],
+  draft: BulkDraftField[],
+  overrides: BulkDraftOverrides,
+  excluded: ReadonlySet<string>,
+): Record<string, ${BulkOverrideAssignment}[]> | undefined {
+  const inDraft = new Set(draft.map((d) => d.field));
+  const result: Record<string, ${BulkOverrideAssignment}[]> = {};
+  for (const [id, own] of Object.entries(overrides)) {
+    if (excluded.has(id)) continue;
+    const assignments = Object.entries(own).flatMap(([name, override]): ${BulkOverrideAssignment}[] => {
+      const field = fields.find((f) => f.name === name);
+      if (!field || !inDraft.has(name)) return [];
+      if (override.action === "keep") return [{ field: name, action: "keep" }];
+      if (override.action === "clear") return [{ field: name, action: "clear" }];
+      return [{ field: name, action: "set", value: bulkRawValue(field, override.text) }];
+    });
+    if (assignments.length > 0) result[id] = assignments;
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+/** The overrides without a field the draft no longer changes. */
+export function withoutFieldOverrides(overrides: BulkDraftOverrides, field: string): BulkDraftOverrides {
+  const result: BulkDraftOverrides = {};
+  for (const [id, own] of Object.entries(overrides)) {
+    const rest = Object.fromEntries(Object.entries(own).filter(([name]) => name !== field));
+    if (Object.keys(rest).length > 0) result[id] = rest;
+  }
+  return result;
+}
+
+/** The ids still in the update: the given ones without the excluded. */
+export function remainingIds(ids: string[], excluded: ReadonlySet<string>): string[] {
+  return ids.filter((id) => !excluded.has(id));
 }
 
 /** The filter a filtered update sends: the draft's complete conditions (half-written ones are left out). */

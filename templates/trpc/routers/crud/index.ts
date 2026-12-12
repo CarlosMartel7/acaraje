@@ -64,7 +64,12 @@ const relationFilter: ${z}.ZodType<Crud.RelationFilter> = ${z}.lazy(() =>
 );
 
 // A bulk request's shape is checked against the model by lib/crud/bulk-records.ts in the handler.
-const bulkInput = modelInput.extend({ target: ${z}.unknown(), changes: ${z}.unknown(), timeZone: ${z}.string().optional() });
+const bulkInput = modelInput.extend({
+  target: ${z}.unknown(),
+  changes: ${z}.unknown(),
+  timeZone: ${z}.string().optional(),
+  overrides: ${z}.unknown().optional(),
+});
 
 /** The model's handlers, when they implement Bulk Update; a protected handler file written before
  *  it existed doesn't. */

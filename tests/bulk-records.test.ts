@@ -124,7 +124,13 @@ describe("preview on pure SQL (SQLite), REST and tRPC", () => {
     expect(review.ids).toEqual([...Array.from({ length: 25 }, (_, i) => String(i + 1)), "30"]);
     // Employee 30 already earns 1200 and is TIER_2; the others change.
     expect(review.counts).toEqual({ target: 26, change: 26 - 1, match: 1, excluded: 0 });
-    expect(review.rows[0]).toEqual({ id: "1", label: "Employee 1", current: { salary: "1000", grade: "TIER_1" }, changes: ["salary", "grade"] });
+    expect(review.rows[0]).toEqual({
+      id: "1",
+      label: "Employee 1",
+      current: { salary: "1000", grade: "TIER_1" },
+      changes: ["salary", "grade"],
+      proposed: { salary: "1200", grade: "TIER_2" },
+    });
     expect(review.rows[1].changes).toEqual(["salary"]);
     expect(review.rows.at(-1)).toMatchObject({ id: "30", changes: [] });
     expect(review.changes).toEqual([
