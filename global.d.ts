@@ -977,6 +977,77 @@ declare namespace Views {
     message: string;
     synchronize: boolean;
   }
+
+  /** Where a proposal applies, without credentials: host, port and database, or the SQLite file. */
+  interface ProposalTarget {
+    dialect: SchemaMetadata.Dialect;
+    database: string;
+  }
+
+  interface ProposalViewName {
+    schema: string | null;
+    name: string;
+  }
+
+  /** What a view change does to its output columns, as far as the SQL tells before it runs. */
+  interface ProposalColumns {
+    /** The installed columns and their types; null for a new view. */
+    installed: { name: string; type: string | null }[] | null;
+    /** The columns the proposed SQL names; null when dropped, or when the SQL can't tell (see undetermined). */
+    proposed: string[] | null;
+    added: string[];
+    removed: string[];
+    /** Why the proposed columns can't be read from the SQL, or null. */
+    undetermined: string | null;
+  }
+
+  /** An installed view that reads the changed one: from the catalog's dependencies, or found by name in its definition. */
+  interface ProposalDependent {
+    schema: string | null;
+    name: string;
+    found: "catalog" | "definition";
+  }
+
+  /** A reviewed change to one view, as the panel writes it to .acaraje/view-proposals/<id>.json. */
+  interface Proposal {
+    format: 1;
+    /** The first 16 hex digits of the SHA-256 of the rest of the proposal, as canonical JSON. */
+    id: string;
+    kind: "view";
+    project: string;
+    target: ProposalTarget;
+    operation: "create" | "edit" | "drop";
+    view: ProposalViewName;
+    /** The installed view the proposal was reviewed against; null for a new view. */
+    installed: { verifiedAt: string; definition: string; columns: { name: string; type: string | null }[] } | null;
+    /** The view as the change creates it; null when it is dropped. */
+    proposed: { definition: string } | null;
+    columns: ProposalColumns;
+    dependents: ProposalDependent[];
+    /** The statements the change runs, in order. */
+    statements: string[];
+    notes: string[];
+  }
+
+  type ProposalInput =
+    | { operation: "create"; sql: string }
+    | { operation: "edit"; id: string; sql: string }
+    | { operation: "drop"; id: string };
+
+  interface ProposalReview {
+    proposal: Proposal;
+    /** Set once the proposal was saved for the CLI. */
+    saved: { file: string; command: string } | null;
+  }
+
+  /** What the local manager starts an edit from: the installed definition as one CREATE VIEW statement. */
+  interface Definition {
+    id: string;
+    schema: string | null;
+    name: string;
+    sql: string;
+    dependents: ProposalDependent[];
+  }
 }
 
 /** Boards — manually-configured dashboard pages and chart widgets */

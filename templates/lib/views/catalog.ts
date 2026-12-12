@@ -12,8 +12,8 @@ const exposureProblem = imp("exposureProblem@@/lib/views/exposure");
 /**
  * lib/views/catalog.ts: the views the Database Views pages serve, from lib/parsed-views.ts (the last
  * verified catalog read). Server-only, and the only importer of lib/parsed-views.ts: what leaves it
- * is what a page needs to show and query a view (its id, name and columns), never a definition or
- * a dependency. It is also where removed pages (lib/views/exposure.ts) are left out: every page,
+ * for a page is what the page needs to show and query a view (its id, name and columns), never a
+ * definition or a dependency; only the local SQL manager reads those (verifiedViews). It is also where removed pages (lib/views/exposure.ts) are left out: every page,
  * endpoint and export reaches a view through viewList or findView.
  */
 export const writeViewCatalog = () => code`
@@ -83,6 +83,16 @@ export function findView(id: string): { view: SchemaMetadata.View; summary: View
   if (${removedViewIds}()?.has(id) !== false) return null;
   const view = snapshot.views?.find((candidate) => candidate.id === id);
   return view ? { view, summary: summary(view), verifiedAt: snapshot.verifiedAt } : null;
+}
+
+/**
+ * The whole last verified read, definitions and dependencies included, removed pages too: only for
+ * the local SQL manager (lib/views/proposal-store.ts), which checks a change against every installed
+ * view. null when the views weren't read.
+ */
+export function verifiedViews(): { verifiedAt: string; dialect: SchemaMetadata.Dialect; views: SchemaMetadata.View[] } | null {
+  if (snapshot.status === "unavailable" || snapshot.views === null) return null;
+  return { verifiedAt: snapshot.verifiedAt, dialect: snapshot.dialect, views: snapshot.views };
 }
 
 /** Whether the last catalog read verified a view with this id, shown or not. */

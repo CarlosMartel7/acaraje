@@ -16,6 +16,7 @@ import { generateFrontEnd } from "../steps/generate-front-end";
 import { generateQuery } from "../steps/generate-query";
 import { generateConfigFiles } from "../steps/generate-config-files";
 import { generateTriggers } from "../steps/generate-triggers";
+import { generateViews } from "../steps/generate-views";
 import { RefreshResult, refreshParsedTriggers } from "../triggers/inspect";
 import { generateSchemaMetadata } from "../steps/generate-metadata";
 import { inspectCatalog } from "../metadata/inspect";
@@ -433,6 +434,7 @@ function generatePanel({ name, schema, orm, api, storage, provider, fieldMapping
   generateQuery(api)
   generateSchemaMetadata(schema, orm)
   generateTriggers(name, provider, orm)
+  generateViews(name)
 }
 
 // The trigger catalog is read once the project can reach its database. A failure doesn't stop
