@@ -20,6 +20,9 @@ import writeDuplicateRecords from '../../templates/lib/crud/duplicate-records'
 import writePrismaDuplication from '../../templates/lib/crud/prisma-duplication'
 import writeKyselyDuplication from '../../templates/lib/crud/kysely-duplication'
 import writeBulkUpdate from '../../templates/lib/crud/bulk-update'
+import writeBulkRecords from '../../templates/lib/crud/bulk-records'
+import writePrismaBulkUpdate from '../../templates/lib/crud/prisma-bulk-update'
+import writeKyselyBulkUpdate from '../../templates/lib/crud/kysely-bulk-update'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
 import writeExportRequest from '../../templates/lib/export/request'
@@ -123,6 +126,7 @@ export function generateCRUD(
   // Bulk Update policy (eligible fields, record identity, value checks, the per-attempt limit),
   // shared by the bulk handlers and the table's Bulk Update panel.
   fs.writeFileSync(path.join(libCrudDir, "bulk-update.ts"), writeBulkUpdate().toString())
+  fs.writeFileSync(path.join(libCrudDir, "bulk-records.ts"), writeBulkRecords().toString())
   // Data export: which columns each model exports, derived from lib/parsed-schema.ts like the
   // filter schema, so `acaraje update schema` keeps them in step with the schema.
   const libExportDir = path.join(libDir, "export")
@@ -164,6 +168,7 @@ export function generateCRUD(
     generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
     fs.writeFileSync(path.join(libCrudDir, "prisma-duplication.ts"), writePrismaDuplication().toString())
+    fs.writeFileSync(path.join(libCrudDir, "prisma-bulk-update.ts"), writePrismaBulkUpdate().toString())
     fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
@@ -174,6 +179,7 @@ export function generateCRUD(
     // Creating and updating a record, answered with the record as stored on this database.
     fs.writeFileSync(path.join(libCrudDir, "kysely-writes.ts"), writeKyselyWrites(dbProvider).toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
+    fs.writeFileSync(path.join(libCrudDir, "kysely-bulk-update.ts"), writeKyselyBulkUpdate().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
@@ -329,6 +335,8 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
     ${P.writeReadFoo(currModel, prisma, caseInsensitive)}
 
     ${P.writeDeleteFoo(prisma, idKind)}
+
+    ${P.writeBulkUpdateFoo(currModel.name, modelVar, caseInsensitive)}
   `
 
   const idCode = code`
@@ -367,6 +375,8 @@ function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
     ${S.writeReadFoo(currModel, db, table, sqlDialect(schema))}
 
     ${S.writeDeleteFoo(db, table)}
+
+    ${S.writeBulkUpdateFoo(db, table, sqlDialect(schema))}
   `
 
   const idCode = code`

@@ -312,7 +312,8 @@ describe("the per-attempt limit", () => {
 
   test("an oversized target is explained with its count", () => {
     expect(bulk.bulkLimitProblem(100, 100)).toBeNull();
-    expect(bulk.bulkLimitProblem(1250, 100)).toBe("1,250 records match, but one update can change at most 100. Narrow the filter or deselect records.");
+    expect(bulk.bulkLimitProblem(1250, 100)).toBe("1,250 records match, but one update can change at most 100. Narrow the filter.");
+    expect(bulk.bulkLimitProblem(101, 100, "selected")).toBe("101 records are selected, but one update can change at most 100. Deselect records.");
   });
 });
 

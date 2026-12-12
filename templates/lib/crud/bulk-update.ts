@@ -227,11 +227,12 @@ export function readBulkUpdateLimit(setting: string | undefined): number {
   return Number(raw);
 }
 
-/** Why a target can't be changed as it stands: too many records for one attempt. */
-export function bulkLimitProblem(count: number, limit: number): string | null {
+/** Why a target can't be changed as it stands: too many records (selected, or matching a filter) for one attempt. */
+export function bulkLimitProblem(count: number, limit: number, target: "selected" | "filter" = "filter"): string | null {
   if (count <= limit) return null;
-  return count.toLocaleString("en-US") + " records match, but one update can change at most " + limit.toLocaleString("en-US") +
-    ". Narrow the filter or deselect records.";
+  const many = count.toLocaleString("en-US") + (target === "selected" ? " records are selected" : " records match");
+  return many + ", but one update can change at most " + limit.toLocaleString("en-US") +
+    (target === "selected" ? ". Deselect records." : ". Narrow the filter.");
 }
 
 /**
@@ -420,6 +421,34 @@ export function bulkValueKey(field: Pick<BulkField, "kind">, value: unknown): st
       return "s:" + String(value);
     default:
       return ${valueKey}(field.kind, value);
+  }
+}
+
+/**
+ * A field's value in the plain JSON form reviews and results carry, whatever the database client
+ * returned: dates as "YYYY-MM-DD", date-times as ISO instants, decimals and bigints as their
+ * digits, booleans as true/false. Comparing two of these with sameBulkValue agrees with comparing
+ * the originals.
+ */
+export function plainBulkValue(field: Pick<BulkField, "kind">, value: unknown): unknown {
+  if (value === null || value === undefined) return null;
+  switch (field.kind) {
+    case "date":
+      return dateOnlyKey(value);
+    case "datetime": {
+      const key = bulkValueKey(field, value);
+      return key.startsWith("\\u0000") ? null : key;
+    }
+    case "bigint":
+    case "decimal":
+      return typeof value === "bigint" ? value.toString() : String(value);
+    case "boolean":
+      return bulkValueKey(field, value) === "true";
+    case "int":
+    case "float":
+      return typeof value === "number" ? value : Number(value);
+    default:
+      return String(value);
   }
 }
 

@@ -15,6 +15,9 @@ const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 const insertRecord = imp("insertRecord@@/lib/crud/kysely-writes");
 const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
 const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
+const previewKyselyBulkUpdate = imp("previewKyselyBulkUpdate@@/lib/crud/kysely-bulk-update");
+const BulkUpdateError = imp("BulkUpdateError@@/lib/crud/bulk-records");
+const readBulkUpdateLimit = imp("readBulkUpdateLimit@@/lib/crud/bulk-update");
 
 /** The database a pure-SQL project targets, as the Kysely adapter (lib/crud/kysely-filters.ts) names it. */
 export type SqlDialect = "postgresql" | "mysql" | "sqlite";
@@ -167,3 +170,26 @@ export async function DELETE(
 
   return body
 }
+
+// PATCH /api/crud/<Model> is Bulk Update (lib/crud/bulk-records.ts). Its body names the intent:
+// "preview" answers the read-only review of a change; nothing is written.
+export const writeBulkUpdateFoo = (db: string, table: string, dialect: SqlDialect) => code`
+export async function PATCH(req: ${NextRequest}) {
+  try {
+    const body = await req.json().catch(() => null);
+    const options = {
+      model: ${JSON.stringify(table)},
+      request: body,
+      limit: ${readBulkUpdateLimit}(process.env.ACARAJE_BULK_UPDATE_MAX_RECORDS),
+      dialect: ${JSON.stringify(dialect)} as const,
+    };
+    if (body?.intent === "preview") return ${NextResponse}.json(await ${previewKyselyBulkUpdate}(${db}, options));
+    return ${NextResponse}.json({ error: 'A bulk request needs an intent: "preview"' }, { status: 400 });
+  } catch (err: any) {
+    if (err instanceof ${BulkUpdateError}) return ${NextResponse}.json({ error: err.message }, { status: err.status });
+    // Unexpected: the driver's message can carry hosts, credentials or row values, so it stays in the server log.
+    console.error("Bulk update failed", err);
+    return ${NextResponse}.json({ error: "Bulk update failed" }, { status: 500 });
+  }
+}
+`

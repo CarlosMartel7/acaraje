@@ -59,7 +59,10 @@ export declare class NextResponse extends Response {
         strict: true,
         noEmit: true,
         skipLibCheck: true,
-        types: [],
+        // Panels always have Node's types (Next.js ships them); routes read their settings from
+        // process.env, like the Data Export and Bulk Update limits.
+        types: ["node"],
+        typeRoots: [path.join(ROOT, "node_modules", "@types")],
         paths: {
           "@/lib/db": ["./stubs/db.d.ts"],
           "@/lib/auth/session": ["./stubs/auth-session.d.ts"],
