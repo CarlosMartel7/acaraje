@@ -33,6 +33,7 @@ const BulkReview = imp("t:BulkReview@@/lib/crud/bulk-records")
 const BulkCommitResult = imp("t:BulkCommitResult@@/lib/crud/bulk-records")
 const BulkConflict = imp("t:BulkConflict@@/lib/crud/bulk-records")
 const BulkTarget = imp("t:BulkTarget@@/lib/crud/bulk-records")
+const BulkRequest = imp("t:BulkRequest@@/lib/crud/bulk-records")
 const BulkDraftField = imp("t:BulkDraftField@@/lib/crud/bulk-draft")
 const BulkDraftAction = imp("t:BulkDraftAction@@/lib/crud/bulk-draft")
 const bulkActionsFor = imp("bulkActionsFor@@/lib/crud/bulk-draft")
@@ -392,6 +393,8 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
   const [excludedIds, setExcludedIds] = ${useState}<ReadonlySet<string>>(new Set());
   const [overrides, setOverrides] = ${useState}<${BulkDraftOverrides}>({});
   const [review, setReview] = ${useState}<${BulkReview} | null>(null);
+  // The request the review answers: Confirm sends exactly this, never the form as it is later.
+  const [reviewedRequest, setReviewedRequest] = ${useState}<${BulkRequest} | null>(null);
   const [issues, setIssues] = ${useState}<${BulkFieldIssue}[]>([]);
   const [notice, setNotice] = ${useState}<string | null>(null);
   const [conflicts, setConflicts] = ${useState}<${BulkConflict}[]>([]);
@@ -402,7 +405,7 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
   const pending = previewMutation.isPending || commitMutation.isPending;
 
   /** The request as the draft stands, with these records excluded. */
-  const requestFor = (excluded: ReadonlySet<string>) => {
+  const requestFor = (excluded: ReadonlySet<string>): ${BulkRequest} => {
     const target: ${BulkTarget} =
       mode === "selected"
         ? { mode: "selected", ids: ${remainingIds}(fixedIds ?? selectedIds, excluded) }
@@ -410,6 +413,11 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
     const own = ${bulkOverrideAssignments}(fields, draft, overrides, excluded);
     return { target, changes: ${bulkAssignments}(fields, draft), timeZone: ${browserTimeZone}(), ...(own ? { overrides: own } : {}) };
   };
+
+  // The request the form would send now, for a review that arrives later to compare with.
+  const currentRequest = ${useRef}(() => requestFor(excludedIds));
+  currentRequest.current = () => requestFor(excludedIds);
+  const draftChangedSince = (request: ${BulkRequest}) => JSON.stringify(currentRequest.current()) !== JSON.stringify(request);
 
   /** A changed filter is a new target: the paused attempt's ids, exclusions and overrides go. */
   const changeFilter = (next: Crud.FilterGroup) => {
@@ -450,18 +458,23 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
     setIssues([]);
     setNotice(null);
     setWholeTableConfirmed(false);
+    const request = requestFor(excluded);
     let result;
     try {
-      result = await previewMutation.mutateAsync(requestFor(excluded));
+      result = await previewMutation.mutateAsync(request);
     } catch (err) {
+      if (draftChangedSince(request)) return discardStaleReview();
       setIssues([{ message: err instanceof Error && err.message ? err.message : "The review couldn't be loaded. Try again." }]);
       setStage("edit");
       return;
     }
+    // The form changed while the review loaded: the answer is about a draft that no longer exists.
+    if (draftChangedSince(request)) return discardStaleReview();
     if (result.status === "ready") {
       // A fresh review: the paused attempt's conflicts are behind it.
       setConflicts([]);
       setReview(result.review);
+      setReviewedRequest(request);
       setStage("review");
       return;
     }
@@ -472,17 +485,21 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
     else setIssues([{ message: result.reason }]);
   };
 
+  const discardStaleReview = () => {
+    setNotice("The update changed while its review was loading, so that review was discarded. Review it again.");
+  };
+
   const confirm = async () => {
-    if (!review || submitting.current) return;
+    if (!review || !reviewedRequest || submitting.current) return;
     submitting.current = true;
     try {
-      await submit(review);
+      await submit(review, reviewedRequest);
     } finally {
       submitting.current = false;
     }
   };
 
-  const submit = async (review: ${BulkReview}) => {
+  const submit = async (review: ${BulkReview}, request: ${BulkRequest}) => {
     setNotice(null);
     const reviewed = {
       ids: review.ids,
@@ -491,7 +508,7 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
     };
     let result: ${BulkCommitResult};
     try {
-      result = await commitMutation.mutateAsync({ ...requestFor(excludedIds), reviewed });
+      result = await commitMutation.mutateAsync({ ...request, reviewed });
     } catch (err) {
       if (${isDefiniteRefusal}(err)) {
         // The server refused it: nothing was written.

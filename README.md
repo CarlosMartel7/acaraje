@@ -871,6 +871,9 @@ the filter matches, across pages), their current values for the fields it writes
 values, and how many records would change, already match or are excluded. Nothing is written
 until you confirm, and a confirmed update applies to exactly the reviewed records.
 
+Confirm sends exactly the changes the review shows. If you edit the form while a review is loading,
+that review is discarded when it arrives and you review again.
+
 A confirmed update runs in one transaction, recorded in Audit Logs as an Update. Inside it, each
 reviewed record is read again (and locked, on PostgreSQL and MySQL). The update stops, with
 nothing written, when a record:

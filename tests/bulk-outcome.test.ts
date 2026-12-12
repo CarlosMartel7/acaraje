@@ -85,7 +85,7 @@ describe("the panel", () => {
   });
 
   test("sends one request per confirmation", () => {
-    expect(view).toContain("if (!review || submitting.current) { return; } submitting.current = true;");
+    expect(view).toContain("if (!review || !reviewedRequest || submitting.current) { return; } submitting.current = true;");
   });
 
   test("after a lost response, reloads and asks for a fresh review instead of resending", () => {
