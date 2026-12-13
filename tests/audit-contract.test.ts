@@ -179,6 +179,7 @@ describe("lib/audit/contract.ts", () => {
     ["a record without a key", { version: 1, fields: [], records: [{ after: {} }] }, "a record in the payload has no valid key"],
     ["a key that isn't text", { version: 1, fields: [], records: [{ key: { id: 7 } }] }, "a record in the payload has no valid key"],
     ["values that aren't an object", { version: 1, fields: [], records: [{ key: { id: "7" }, after: [] }] }, "a record in the payload has invalid values"],
+    ["invalid capture coverage", { version: 1, fields: [], records: [{ key: { id: "7" }, uncapturedFields: [42] }] }, "a record in the payload has an invalid list of uncaptured fields"],
   ])("reports a payload with %s instead of guessing", (_, payload, reason) => {
     expect(contract.readAuditPayload(payload)).toEqual({ ok: false, reason });
     // The event's metadata stays readable.

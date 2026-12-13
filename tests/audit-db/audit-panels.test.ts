@@ -378,6 +378,33 @@ suite("Audit Logs in generated panels on real databases", () => {
           }
         });
 
+        test("rejects a partial History reversal when the edit also changed an unmonitored field", async () => {
+          const { panel } = rig;
+          const lamp = await create("Partially captured lamp");
+          const desk = await create("Fully captured desk");
+          await rig.setCapture({ ...DETAILED, fields: ["status"] });
+          try {
+            ok(await panel.update(lamp, { name: "Renamed lamp", status: "SOLD" }));
+            const [mixed] = await history(lamp);
+            expect(mixed).toMatchObject({
+              operation: "UPDATE", revertible: false, changes: [{ before: { status: "DRAFT" }, after: { status: "SOLD" } }],
+            });
+            expect(mixed).not.toHaveProperty("uncapturedFields");
+            const refusal = { status: 422, body: { error: expect.stringContaining("Not every value") } };
+            expect(await panel.reviewRestore(lamp, mixed.id)).toMatchObject(refusal);
+            expect(await panel.restore(lamp, mixed.id, "unreviewed-version")).toMatchObject(refusal);
+            expect(await product(lamp)).toMatchObject({ name: "Renamed lamp", status: "SOLD" });
+
+            ok(await panel.update(desk, { status: "SOLD" }));
+            const [complete] = await history(desk);
+            expect(complete).toMatchObject({ operation: "UPDATE", revertible: true });
+            const { version } = ok(await panel.reviewRestore(desk, complete.id));
+            expect(ok(await panel.restore(desk, complete.id, version))).toMatchObject({ record: { status: "DRAFT" } });
+          } finally {
+            await rig.setCapture(DETAILED);
+          }
+        });
+
         test("refuses expired and unauthorized tickets, reused keys, credentials and cascading writes", async () => {
           const { database, panel } = rig;
           const created = await panel.createWithUndo({ name: "Attached lamp" });
