@@ -54,7 +54,9 @@ export default function DeleteModal({
         <p className="text-sm text-muted-foreground mb-5">
           {isDeleteAll
             ? "This will remove every row for this model. This cannot be undone."
-            : \`This action cannot be undone. The record\${count > 1 ? "s will" : " will"} be permanently removed.\`}
+            : count === 1
+              ? "This will delete the record. If it can be restored, Undo will appear briefly after deletion."
+              : "This will permanently delete the selected records."}
         </p>
         <div className="flex gap-3">
           <${Button} variant="destructive" onClick={onConfirm} disabled={loading} className="flex-1">

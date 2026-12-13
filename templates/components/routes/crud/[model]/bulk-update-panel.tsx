@@ -544,10 +544,9 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
           title:
             "Updated " + result.counts.updated + (result.counts.updated === 1 ? " record" : " records") +
             (result.counts.match > 0 ? "; " + result.counts.match + " already matched" : ""),
-          // A bulk update has no Undo. When its audit event kept the changed values, each record's
-          // part of it can be reverted from that record's History.
+          // An eligible record's part of a bulk update can be reverted from its History.
           ...(result.revertible && result.counts.updated > 0
-            ? { description: "To reverse it for a record, open the record and use History → Revert." }
+            ? { description: "Open an updated record and look for Revert in History." }
             : {}),
         });
         setOutcome(${bulkOutcomeRows}(review, result, excludedIds));

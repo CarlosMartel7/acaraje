@@ -35,17 +35,20 @@ generateCRUD(schema, "pure-sql", "rest", dir);
 const json = (body: unknown) => ({ json: async () => body, headers: new Headers() }) as any;
 
 /** Opens the database with Employee captured in `mode`, or not audited at all. */
-async function open(mode: "Detailed" | "Summary" | null) {
+async function open(mode: "Detailed" | "Summary" | null, fields = ["name", "salary"]) {
   let sql = SQL_SCHEMA;
   if (mode) {
     const table = auditTableFromModel(schema.models[0], ["Employee"]);
-    const triggers = auditTriggerSql("sqlite", table, { operations: ["INSERT", "UPDATE", "DELETE"], fields: ["name", "salary"], mode, summaryKeys: true });
+    const triggers = auditTriggerSql("sqlite", table, { operations: ["INSERT", "UPDATE", "DELETE"], fields, mode, summaryKeys: true });
     sql += `\n${auditLogSql("sqlite")};\n${triggers.create.join(";\n")};`;
   }
   const { db, close } = createSqliteKysely(sql);
   await db.insertInto("Employee").values([{ name: "Ana", salary: 1000 }, { name: "Bea", salary: 1000 }]).execute();
   const route = loadGeneratedModule(dir, "app/api/crud/Employee/route.ts", { "next/server": nextServerStub, "@/lib/db": { db }, "@/lib/parsed-schema": { parsedSchema: schema } });
-  const request = { target: { mode: "selected", ids: ["1", "2"] }, changes: [{ field: "salary", action: "set", value: 1200 }] };
+  const request = {
+    target: { mode: "selected", ids: ["1", "2"] },
+    changes: [{ field: "name", action: "set", value: "Alex" }, { field: "salary", action: "set", value: 1200 }],
+  };
   const preview = await route.PATCH(json({ intent: "preview", ...request }));
   const review = preview.body.review;
   const commit = await route.PATCH(
@@ -61,6 +64,10 @@ test("a Detailed audit event lets History revert a record's part, so the toast s
 
 test("a Summary event keeps no values to revert", async () => {
   expect(await open("Summary")).toMatchObject({ status: "updated", revertible: false });
+});
+
+test("Detailed capture that omits a written field does not promise a reversal", async () => {
+  expect(await open("Detailed", ["name"])).toMatchObject({ status: "updated", revertible: false });
 });
 
 test("without Audit Logs there is no history to point to", async () => {

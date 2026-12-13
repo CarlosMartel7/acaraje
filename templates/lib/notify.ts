@@ -105,6 +105,7 @@ function options(id: string, { kind, title, description, action }: Shown) {
           children: offered.label,
           onClick: () => {
             if (!live(offered) || !open.get(id)?.hasAction) return;
+            forget(id);
             toastManager.close(id);
             offered.onClick();
           },

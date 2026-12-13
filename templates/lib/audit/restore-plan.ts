@@ -37,7 +37,7 @@ export interface RestoreField {
 export type RestorePlan = { ok: true; fields: RestoreField[] } | { ok: false; reason: string };
 
 // A Prisma field's column: its @map name, or the field's own.
-function columnOf(field: PrismaSchema.PrismaField): string {
+export function auditColumnOf(field: PrismaSchema.PrismaField): string {
   for (const attribute of field.attributes) {
     const mapped = attribute.match(/^@map\\("([^"]+)"\\)$/);
     if (mapped) return mapped[1];
@@ -53,7 +53,10 @@ function columnOf(field: PrismaSchema.PrismaField): string {
  * database or Prisma sets on every write (@updatedAt and the like), which a revert leaves to them.
  * A credential or binary field is never restored: the panel never keeps their values.
  */
-export function restorePlan(model: string, item: ${RecordHistoryItem}): RestorePlan {
+export function restorePlan(
+  model: string,
+  item: Pick<${RecordHistoryItem}, "operation" | "changes" | "payloadError" | "batchFields" | "keyChangedFrom">,
+): RestorePlan {
   if (item.payloadError) return { ok: false, reason: "The captured details of this event can't be read." };
   if (item.operation !== "UPDATE") return { ok: false, reason: "Only edits can be reverted." };
   if (item.batchFields !== null) return { ok: false, reason: "This event keeps the record's key but not its values." };
@@ -81,7 +84,7 @@ export function restorePlan(model: string, item: ${RecordHistoryItem}): RestoreP
 
   const restored: RestoreField[] = [];
   for (const [column, captured] of before) {
-    const field = fields.find((candidate) => columnOf(candidate) === column);
+    const field = fields.find((candidate) => auditColumnOf(candidate) === column);
     if (!field) return { ok: false, reason: column + " is no longer a field of " + schemaModel.name + "." };
     if (found.model.sensitive.has(field.name)) return { ok: false, reason: "This edit changed " + field.name + ", whose values the panel never keeps." };
     if (generated.has(field.name)) continue;

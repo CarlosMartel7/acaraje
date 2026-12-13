@@ -4,23 +4,22 @@
  * the ticket back (query/hooks/use-crud.ts), run as generated with stand-ins for TanStack Query and
  * fetch. The pages' wiring, in both API layers, is checked in tests/record-history-view.test.ts.
  */
-import fs from "fs";
-import os from "os";
-import path from "path";
-
 import { generateComponents } from "../src/steps/generate-components";
 import { generateQuery } from "../src/steps/generate-query";
 import { loadGeneratedModule } from "./helpers/generated-module";
+import { cleanupProjects, generatedProject } from "./helpers/generated-project";
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-undo-toast-"));
-afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+const dir = generatedProject({ orm: "pure-sql", api: "rest" });
+afterAll(cleanupProjects);
 generateComponents("Acaraje", "rest", dir);
 generateQuery("rest", dir);
 
 describe("the Undo action", () => {
-  const { undoAction, undoneMessage, undoFailure, UNDO_CLOCK_MARGIN_MS } = loadGeneratedModule(dir, "components/routes/crud/[model]/undo-toast.ts", {
-    "@/query/hooks/use-crud": { useCrudUndo: () => ({}) },
-    "@/lib/notify": { notify: {} },
+  const mutateAsync = jest.fn();
+  const track = jest.fn((work: Promise<unknown>, _messages: unknown) => work);
+  const { undoAction, undoneMessage, undoFailure, useOfferUndo, UNDO_CLOCK_MARGIN_MS } = loadGeneratedModule(dir, "components/routes/crud/[model]/undo-toast.ts", {
+    "@/query/hooks/use-crud": { useCrudUndo: () => ({ mutateAsync }) },
+    "@/lib/notify": { notify: { track } },
   });
 
   test("is offered for the ticket's window, and stops before the server's hold ends", () => {
@@ -33,6 +32,30 @@ describe("the Undo action", () => {
 
   test("isn't offered when the write can't be undone", () => {
     expect(undoAction(null, jest.fn())).toBeUndefined();
+  });
+
+  test("a clicked offer can report success and refresh the form after the offer expires", async () => {
+    let resolve!: (value: unknown) => void;
+    const work = new Promise((done) => { resolve = done; });
+    mutateAsync.mockReturnValueOnce(work);
+    const refreshForm = jest.fn();
+    const offer = useOfferUndo("Product")({ id: "t1", windowMs: 5000, holdMs: 60000 }, refreshForm);
+    const clock = jest.spyOn(Date, "now");
+    try {
+      offer.onClick();
+      expect(mutateAsync).toHaveBeenCalledWith("t1");
+      expect(refreshForm).not.toHaveBeenCalled();
+
+      clock.mockReturnValue(offer.expiresAt + 1);
+      const outcome = { model: "Product", id: "1", operation: "UPDATE", record: { id: 1, name: "Lamp" } };
+      resolve(outcome);
+      await work;
+
+      expect(refreshForm).toHaveBeenCalledWith(outcome);
+      expect(track.mock.lastCall?.[1]).toMatchObject({ success: expect.any(Function), error: expect.any(Function) });
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test("reports what the Undo did, with no further Undo", () => {
@@ -64,6 +87,7 @@ describe("the REST hooks", () => {
   const cache = { invalidateQueries: jest.fn(), setQueryData: jest.fn() };
   const hooks = loadGeneratedModule(dir, "query/hooks/use-crud.ts", {
     "@tanstack/react-query": { useMutation: (options: unknown) => options, useQueryClient: () => cache, useQuery: () => ({}), useInfiniteQuery: () => ({}) },
+    "@/components/routes/crud/[model]/delete-modal": { CRUD_DELETE_ALL_SENTINEL: "__DELETE_ALL__" },
   });
   const calls: { url: string; init: any }[] = [];
   let answer: { status: number; body: unknown; headers?: Record<string, string> };
@@ -103,6 +127,7 @@ describe("the REST hooks", () => {
     undo.onSuccess(done);
     expect(cache.setQueryData).toHaveBeenCalledWith(["crud", "Product", "detail", "7"], outcome.record);
     expect(cache.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["crud", "Product"] });
+    expect(cache.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["audit", "history", "Product", "7"] });
 
     answer = { status: 409, body: { error: "This Product record changed since that change, so nothing was reversed.", reason: "changed" } };
     await expect(undo.mutationFn("t1")).rejects.toMatchObject({ status: 409, reason: "changed" });
