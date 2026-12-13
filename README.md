@@ -667,8 +667,15 @@ views too, together with the rest of the schema metadata.
 Each model's CRUD table has an **Export** button. It downloads every record matching the table's
 current filters, search and sort, across all pages, not just the one on screen, whatever the page
 size. After a preset is applied, the export follows the table as it is now, including changes made
-since. Database View pages have no Export yet. The download
-starts only once the whole file is ready.
+since. The download starts only once the whole file is ready.
+
+Database View pages have an **Export** button too, with the same formats, options and limits. It
+exports the view's verified columns (**Visible** follows the page's **Columns** control, **All
+fields** is every column in the view's order) and every row matching the page's search, filters and
+sort, ordered as the page orders them. The rows are read in one statement, so the file is one
+consistent result even though a view has no key. A column the catalog gave no type (such as
+SQLite's `COUNT(*)`) is exported as text. A view whose page was removed can't be exported, and an
+export is refused if the name is no longer a view in the database.
 
 | Format | What you get |
 | --- | --- |

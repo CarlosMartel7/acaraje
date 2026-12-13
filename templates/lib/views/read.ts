@@ -45,19 +45,25 @@ function jsonValue(value: unknown): unknown {
   return value;
 }
 
-function source(view: SchemaMetadata.View) {
+/** The view as the FROM of a query, aliased "v" (lib/crud/kysely-filters.ts builds conditions on that alias). */
+export function viewSource(view: SchemaMetadata.View) {
   const name = view.schema === null ? ${sql}.id(view.name) : ${sql}.id(view.schema, view.name);
   return ${sql}\`\${name}\`.as("v");
 }
 
 /** True while \`view\` is still installed as a view: part of every read, so nothing else is ever read in its place. */
-function stillAView(view: SchemaMetadata.View) {
+export function stillAView(view: SchemaMetadata.View) {
   return ${sql}<boolean>\`EXISTS (\${installedQuery(view)})\`;
 }
 
 // Drivers return EXISTS as a boolean (PostgreSQL) or as 1 and 0 (MySQL, SQLite), some as strings or bigints.
-function truthy(value: unknown): boolean {
+export function isInstalled(value: unknown): boolean {
   return value === true || Number(value) === 1;
+}
+
+/** What a read says when the name is no longer a view. */
+export function driftMessage(view: SchemaMetadata.View): string {
+  return "The view " + label(view) + " is no longer a view in the database. " + SYNCHRONIZE;
 }
 
 /** One page of a view's rows, ordered as viewOrdering decides, or why it couldn't be read. */
@@ -85,7 +91,7 @@ export async function readViewRows(id: string, request: Views.RowsRequest): Prom
       ${buildKyselyWhere}(eb, { table: "v", filter: query.filter, search, searchFields: config.searchFields, dialect: ${VIEW_DIALECT} });
     const rowsQuery = ${applyKyselyOrder}(
       ${viewQueryBuilder}
-        .selectFrom(source(found.view))
+        .selectFrom(viewSource(found.view))
         .select(found.view.columns.map((column) => ${sql}\`\${${sql}.id(column.name)}\`.as(column.name)))
         .where(applyWhere)
         .where(stillAView(found.view)),
@@ -97,7 +103,7 @@ export async function readViewRows(id: string, request: Views.RowsRequest): Prom
       .offset((page - 1) * pageSize);
     // One row whatever matches; \`installed\` says whether the object is still a view at all.
     const countQuery = ${viewQueryBuilder}
-      .selectFrom(source(found.view))
+      .selectFrom(viewSource(found.view))
       .select((eb) => [eb.fn.countAll<number | string | bigint>().as("count"), stillAView(found.view).as("installed")])
       .where(applyWhere)
       .where(stillAView(found.view));
@@ -106,8 +112,8 @@ export async function readViewRows(id: string, request: Views.RowsRequest): Prom
       ${runViewQuery}<Record<string, unknown>>(rowsQuery.compile()),
       ${runViewQuery}<{ count: number | string | bigint; installed: unknown }>(countQuery.compile()),
     ]);
-    if (!truthy(counted?.installed)) {
-      const message = "The view " + label(found.view) + " is no longer a view in the database. " + SYNCHRONIZE;
+    if (!isInstalled(counted?.installed)) {
+      const message = driftMessage(found.view);
       return { ok: false, status: 500, error: message, failure: { kind: "drift", message, synchronize: true } };
     }
     const total = Number(counted.count ?? 0);

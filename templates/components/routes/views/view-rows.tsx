@@ -31,6 +31,10 @@ const ConfirmDialog = imp("ConfirmDialog@@/components/ui/confirm-dialog")
 const EyeOff = imp("EyeOff@lucide-react")
 const Pencil = imp("Pencil@lucide-react")
 const Trash2 = imp("Trash2@lucide-react")
+const Download = imp("Download@lucide-react")
+const SourceExportDialog = imp("SourceExportDialog@@/components/routes/crud/[model]/export-dialog")
+const viewExportSource = imp("viewExportSource@@/lib/views/export-source")
+const viewExportTarget = imp("viewExportTarget@@/lib/export/download")
 const ViewEditor = imp("ViewEditor@@/components/routes/views/editor")
 const ViewChange = imp("t:ViewChange@@/components/routes/views/editor")
 const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters")
@@ -122,6 +126,10 @@ export function ViewRowsContent() {
   const exposure = ${useViewExposureAction}();
   const [confirmingRemoval, setConfirmingRemoval] = ${useState}(false);
   const [change, setChange] = ${useState}<${ViewChange} | null>(null);
+  const [exportOpen, setExportOpen] = ${useState}(false);
+  // What the view exports: its verified columns, with types from the catalog.
+  const exportSource = ${useMemo}(() => (view ? ${viewExportSource}(view) : null), [view]);
+  const exportTarget = ${useMemo}(() => (view ? ${viewExportTarget}({ id: view.id, name: ${viewLabel}(view) }) : null), [view]);
   const manageable = list.data?.status === "verified" && list.data.manageable;
 
   if (list.isLoading) return <${CrudListSkeleton} />;
@@ -163,6 +171,10 @@ export function ViewRowsContent() {
         actions={
           <>
             <${ReadOnlyBadge} />
+            <${Button} variant="outline" size="sm" onClick={() => setExportOpen(true)} disabled={view.columns.length === 0}>
+              <${Download} className="h-3.5 w-3.5" />
+              Export
+            </${Button}>
             {manageable && (
               <>
                 <${Button} variant="outline" size="sm" onClick={() => setChange({ operation: "edit", view })}>
@@ -197,6 +209,14 @@ export function ViewRowsContent() {
       />
       {change && list.data?.status === "verified" && (
         <${ViewEditor} key={change.operation} change={change} dialect={list.data.dialect} onClose={() => setChange(null)} />
+      )}
+      {exportOpen && exportTarget && (
+        <${SourceExportDialog}
+          target={exportTarget}
+          source={exportSource}
+          list={{ filters, search: settings.search, sortField, sortOrder, columns: shown.map((column) => column.name) }}
+          onClose={() => setExportOpen(false)}
+        />
       )}
       <OrderingNote ordering={ordering} />
 

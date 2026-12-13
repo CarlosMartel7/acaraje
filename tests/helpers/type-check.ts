@@ -192,6 +192,8 @@ export declare function isKnownStorageError(err: unknown): err is Error;
         "../lib/views/database.ts",
         "../lib/views/exposure.ts",
         "../lib/views/manage.ts",
+        "../lib/views/export-source.ts",
+        "../lib/views/export.ts",
         // The local SQL manager, when the panel has it (generateViews).
         "../lib/views/proposal.ts",
         "../lib/views/proposal-store.ts",

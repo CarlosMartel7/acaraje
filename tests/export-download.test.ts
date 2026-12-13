@@ -63,10 +63,18 @@ function installFakes(response: Response): Fakes {
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
+test("a view's export goes to the view export route, named after the view", async () => {
+  const fakes = installFakes(new Response(JSON.stringify({ matching: 1, limit: 10 }), { status: 200 }));
+  const target = download.viewExportTarget({ id: "public/Active%20Users", name: "Active Users" });
+  expect(target).toEqual({ endpoint: "/api/views/export?view=public%2FActive%2520Users", name: "Active Users" });
+  await download.previewExport(target, LIST, CHOICE);
+  expect(fakes.requests[0].url).toBe("/api/views/export?view=public%2FActive%2520Users");
+});
+
 test("previews with the list's completed filters, search and sort", async () => {
   const fakes = installFakes(new Response(JSON.stringify({ matching: 3, limit: 10 }), { status: 200 }));
 
-  expect(await download.previewExport("Order Item", LIST, CHOICE)).toEqual({ matching: 3, limit: 10 });
+  expect(await download.previewExport(download.modelExportTarget("Order Item"), LIST, CHOICE)).toEqual({ matching: 3, limit: 10 });
   expect(fakes.requests).toHaveLength(1);
   expect(fakes.requests[0].url).toBe("/api/export/Order%20Item");
   expect(fakes.requests[0].init.method).toBe("POST");
@@ -87,7 +95,7 @@ test("sends the table's shown columns, in order, for visible columns only", asyn
   const bodies: any[] = [];
   for (const columns of ["visible", "all"]) {
     const fakes = installFakes(new Response(JSON.stringify({ matching: 1, limit: 10 }), { status: 200 }));
-    await download.previewExport("Product", list, { ...CHOICE, columns });
+    await download.previewExport(download.modelExportTarget("Product"), list, { ...CHOICE, columns });
     bodies.push(JSON.parse(fakes.requests[0].init.body));
   }
   expect(bodies[0]).toMatchObject({ columns: "visible", columnKeys: ["price", "name"] });
@@ -103,7 +111,7 @@ test("downloads the whole file under the server's filename and reports its row c
     }),
   );
 
-  const result = await download.downloadExport("User", LIST, CHOICE);
+  const result = await download.downloadExport(download.modelExportTarget("User"), LIST, CHOICE);
 
   expect(result).toEqual({ rows: 1, filename: "User-2026-12-04.csv" });
   expect(JSON.parse(fakes.requests[0].init.body).preview).toBe(false);
@@ -119,7 +127,7 @@ test("a refusal throws the route's message, code and details, and downloads noth
     }),
   );
 
-  await expect(download.downloadExport("User", LIST, { ...CHOICE, format: "xlsx" })).rejects.toMatchObject({
+  await expect(download.downloadExport(download.modelExportTarget("User"), LIST, { ...CHOICE, format: "xlsx" })).rejects.toMatchObject({
     name: "ExportRequestError",
     message: 'A value in column "bio" is too long',
     code: "cell-too-large",
@@ -131,5 +139,5 @@ test("a refusal throws the route's message, code and details, and downloads noth
 test("a failure without a JSON body still reports something", async () => {
   installFakes(new Response("<html>gateway timeout</html>", { status: 504, statusText: "Gateway Timeout" }));
 
-  await expect(download.downloadExport("User", LIST, CHOICE)).rejects.toMatchObject({ message: "Gateway Timeout", code: "failed" });
+  await expect(download.downloadExport(download.modelExportTarget("User"), LIST, CHOICE)).rejects.toMatchObject({ message: "Gateway Timeout", code: "failed" });
 });

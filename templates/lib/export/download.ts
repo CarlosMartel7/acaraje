@@ -15,8 +15,24 @@ export interface ExportListState {
   search: string;
   sortField: string;
   sortOrder: Crud.SortOrder;
-  /** The columns the table shows, in its order: what "visible" exports. Absent: the model's default visible columns. */
+  /** The columns the table shows, in its order: what "visible" exports. Absent: the source's default visible columns. */
   columns?: string[];
+}
+
+/** Where an export is requested, and how its file is named when the server doesn't say. */
+export interface ExportTarget {
+  endpoint: string;
+  name: string;
+}
+
+/** A model's export: /api/export/[model]. */
+export function modelExportTarget(model: string): ExportTarget {
+  return { endpoint: "/api/export/" + encodeURIComponent(model), name: model };
+}
+
+/** A view page's export: /api/views/export?view=<id>. */
+export function viewExportTarget(view: { id: string; name: string }): ExportTarget {
+  return { endpoint: "/api/views/export?view=" + encodeURIComponent(view.id), name: view.name };
 }
 
 export interface ExportChoice {
@@ -51,8 +67,8 @@ function bodyOf(list: ExportListState, choice: ExportChoice, preview: boolean) {
   };
 }
 
-async function post(model: string, body: unknown): Promise<Response> {
-  const res = await fetch("/api/export/" + encodeURIComponent(model), {
+async function post(target: ExportTarget, body: unknown): Promise<Response> {
+  const res = await fetch(target.endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -64,8 +80,8 @@ async function post(model: string, body: unknown): Promise<Response> {
 }
 
 /** How many rows the export would hold, and the server's limit. Generates nothing. */
-export async function previewExport(model: string, list: ExportListState, choice: ExportChoice): Promise<{ matching: number; limit: number }> {
-  const res = await post(model, bodyOf(list, choice, true));
+export async function previewExport(target: ExportTarget, list: ExportListState, choice: ExportChoice): Promise<{ matching: number; limit: number }> {
+  const res = await post(target, bodyOf(list, choice, true));
   return res.json();
 }
 
@@ -78,10 +94,10 @@ function filenameOf(res: Response, fallback: string): string {
  * Generates the export and, once the whole file has arrived, starts the browser download.
  * Resolves with the number of rows the file holds.
  */
-export async function downloadExport(model: string, list: ExportListState, choice: ExportChoice): Promise<{ rows: number; filename: string }> {
-  const res = await post(model, bodyOf(list, choice, false));
+export async function downloadExport(target: ExportTarget, list: ExportListState, choice: ExportChoice): Promise<{ rows: number; filename: string }> {
+  const res = await post(target, bodyOf(list, choice, false));
   const blob = await res.blob();
-  const filename = filenameOf(res, model + "." + choice.format);
+  const filename = filenameOf(res, target.name + "." + choice.format);
 
   const url = URL.createObjectURL(blob);
   try {
