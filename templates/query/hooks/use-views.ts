@@ -62,7 +62,7 @@ export function useViewDefinition(id: string | null) {
   });
 }
 
-export type ViewProposalRequest = { input: Views.ProposalInput; save: boolean };
+export type ViewProposalRequest = { input: Views.ProposalInput; save: boolean; expectedId?: string };
 
 /** Reviews a view change (save: false) or saves it for the CLI (save: true). Local panels only; nothing runs the SQL. */
 export function useProposeView() {

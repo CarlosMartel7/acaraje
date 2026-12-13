@@ -2,10 +2,12 @@ import { code, imp } from "ts-poet";
 
 const useState = imp("useState@react")
 const useEffect = imp("useEffect@react")
+const useRef = imp("useRef@react")
 const Copy = imp("Copy@lucide-react")
 const Card = imp("Card@@/components/ui/card")
 const Button = imp("Button@@/components/ui/button")
 const useProposeView = imp("useProposeView@@/query/hooks/use-views")
+const ViewReviewGate = imp("ViewReviewGate@@/lib/views/review-gate")
 const useViewDefinition = imp("useViewDefinition@@/query/hooks/use-views")
 const viewLabel = imp("viewLabel@@/lib/views/paths")
 
@@ -146,6 +148,7 @@ export function ViewEditor({ change, dialect, onClose }: { change: ViewChange; d
   const [sql, setSql] = ${useState}(change.operation === "create" ? EXAMPLE : "");
   const [loaded, setLoaded] = ${useState}(false);
   const [review, setReview] = ${useState}<Views.ProposalReview | null>(null);
+  const reviewGate = ${useRef}(new ${ViewReviewGate}());
   const propose = ${useProposeView}();
 
   ${useEffect}(() => {
@@ -159,7 +162,23 @@ export function ViewEditor({ change, dialect, onClose }: { change: ViewChange; d
     if (change.operation === "drop") return { operation: "drop", id: change.view.id };
     return change.operation === "create" ? { operation: "create", sql } : { operation: "edit", id: change.view.id, sql };
   };
-  const submit = (save: boolean) => propose.mutate({ input: input(), save }, { onSuccess: (result) => setReview(result) });
+  const submit = (save: boolean) => {
+    const version = reviewGate.current.currentVersion();
+    const savedDraft = save ? reviewGate.current.saveRequest() : null;
+    if (save && !savedDraft) return;
+    const attempt = save ? null : reviewGate.current.begin(input());
+    const requestInput = savedDraft?.input ?? attempt!.input;
+    propose.mutate(
+      { input: requestInput, save, ...(savedDraft ? { expectedId: savedDraft.expectedId } : {}) },
+      { onSuccess: (result) => {
+        if (save) {
+          if (reviewGate.current.isCurrent(version) && result.proposal.id === savedDraft!.expectedId) setReview(result);
+        } else if (reviewGate.current.accept(attempt!, result.proposal.id)) {
+          setReview(result);
+        }
+      } },
+    );
+  };
   const waiting = change.operation === "edit" && !loaded;
 
   return (
@@ -189,6 +208,7 @@ export function ViewEditor({ change, dialect, onClose }: { change: ViewChange; d
           <textarea
             value={sql}
             onChange={(e) => {
+              reviewGate.current.invalidate();
               setSql(e.target.value);
               // Any edit after a review needs a fresh review before it can be saved.
               setReview(null);

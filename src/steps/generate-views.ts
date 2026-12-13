@@ -8,6 +8,7 @@ import writeViewProposalRoute from "../../templates/api/views/proposal/route";
 import writeViewDefinitionRoute from "../../templates/api/views/definition/route";
 import writeViewChangesRouter from "../../templates/trpc/routers/view-changes";
 import writeViewVerify from "../../templates/lib/views/verify";
+import writeViewReviewGate from "../../templates/lib/views/review-gate";
 import writeViewsScript from "../../templates/scripts/acaraje-views";
 import { sanitizeProjectName } from "./generate-folders";
 
@@ -24,6 +25,7 @@ const VIEW_MANAGER_FILES: Record<string, (project: string) => { toString(): stri
   "proposal.ts": writeViewProposal,
   "proposal-store.ts": writeViewProposalStore,
   "verify.ts": writeViewVerify,
+  "review-gate.ts": writeViewReviewGate,
 };
 
 /** The project script `acaraje views` checks, confirms and (raw SQL panels) applies changes through. */

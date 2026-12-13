@@ -39,6 +39,7 @@ export const viewProposalRequestSchema = ${z}.object({
     ${z}.object({ operation: ${z}.literal("drop"), id }),
   ]),
   save: ${z}.boolean().default(false),
+  expectedId: ${z}.string().regex(/^[a-f0-9]{16}$/).optional(),
 });
 
 export type ViewProposalRequest = ${z}.infer<typeof viewProposalRequestSchema>;
@@ -108,6 +109,9 @@ export function prepareViewProposal(
   const proposal = built.proposal;
   proposal.id = createHash("sha256").update(${viewProposalContent}(proposal)).digest("hex").slice(0, 16);
   if (!request.save) return { ok: true, review: { proposal, saved: null } };
+  if (!request.expectedId || request.expectedId !== proposal.id) {
+    return { ok: false, status: 409, errors: ["The draft changed after it was reviewed. Review the change again before saving it for the CLI."] };
+  }
 
   const file = path.join(PROPOSALS_DIR, proposal.id + ".json");
   fs.mkdirSync(path.join(projectDir, PROPOSALS_DIR), { recursive: true });

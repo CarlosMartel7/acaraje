@@ -359,7 +359,7 @@ describe("the proposal store", () => {
     expect(reviewed.review.proposal.target).toEqual({ dialect: "postgresql", database: "db.internal:5433/app?schema=public" });
     expect(fs.existsSync(path.join(dir, ".acaraje"))).toBe(false);
 
-    const saved = withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareViewProposal({ ...request, save: true }, sources(dir)));
+    const saved = withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareViewProposal({ ...request, save: true, expectedId: reviewed.review.proposal.id }, sources(dir)));
     const { proposal } = saved.review;
     expect(proposal.id).toMatch(/^[0-9a-f]{16}$/);
     expect(proposal.id).toBe(reviewed.review.proposal.id);
@@ -372,6 +372,42 @@ describe("the proposal store", () => {
     const { viewProposalContent } = loadGeneratedModule(dir, "lib/views/proposal.ts");
     expect(createHash("sha256").update(viewProposalContent(proposal)).digest("hex").slice(0, 16)).toBe(proposal.id);
     expect(fs.readFileSync(path.join(dir, ".acaraje", "view-proposals", ".gitignore"), "utf-8")).toContain("*");
+  });
+
+  test("refuses to save a draft that does not match the reviewed proposal id", () => {
+    const dir = managerDir();
+    const { prepareViewProposal, viewProposalRequestSchema } = store(dir);
+    const request = viewProposalRequestSchema.parse({
+      input: { operation: "create", sql: "CREATE VIEW v AS SELECT 1 AS one" },
+      save: true,
+      expectedId: "0000000000000000",
+    });
+    const result = withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareViewProposal(request, sources(dir)));
+    expect(result).toMatchObject({ ok: false, status: 409, errors: [expect.stringContaining("Review the change again")] });
+    expect(fs.existsSync(path.join(dir, ".acaraje"))).toBe(false);
+  });
+
+  test("a delayed review cannot restore Save after the draft changes", async () => {
+    const dir = managerDir();
+    const { ViewReviewGate } = loadGeneratedModule(dir, "lib/views/review-gate.ts");
+    const gate = new ViewReviewGate();
+    const oldInput = { operation: "create", sql: "CREATE VIEW v AS SELECT 1 AS one" };
+    const attempt = gate.begin(oldInput);
+    let finish!: (id: string) => void;
+    const pending = new Promise<string>((resolve) => {
+      finish = resolve;
+    });
+    const accepted = pending.then((id) => gate.accept(attempt, id));
+
+    gate.invalidate();
+    finish("aaaaaaaaaaaaaaaa");
+    await expect(accepted).resolves.toBe(false);
+    expect(gate.saveRequest()).toBeNull();
+
+    const currentInput = { operation: "create", sql: "CREATE VIEW v AS SELECT 2 AS two" };
+    const current = gate.begin(currentInput);
+    expect(gate.accept(current, "bbbbbbbbbbbbbbbb")).toBe(true);
+    expect(gate.saveRequest()).toEqual({ input: currentInput, expectedId: "bbbbbbbbbbbbbbbb" });
   });
 
   test("a refused change is a 400 with its reasons, and nothing is saved", () => {
