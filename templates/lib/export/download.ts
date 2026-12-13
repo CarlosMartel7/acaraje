@@ -35,6 +35,17 @@ export function viewExportTarget(view: { id: string; name: string }): ExportTarg
   return { endpoint: "/api/views/export?view=" + encodeURIComponent(view.id), name: view.name };
 }
 
+/**
+ * What previewExport and downloadExport export: a target, or a model's name. update-schema rewrites
+ * this file but never a panel's components, so Export dialogs generated before export targets
+ * existed still call these with the model's name, and keep working.
+ */
+export type ExportOf = ExportTarget | string;
+
+function targetOf(of: ExportOf): ExportTarget {
+  return typeof of === "string" ? modelExportTarget(of) : of;
+}
+
 export interface ExportChoice {
   format: ${ExportFormat};
   columns: ${ExportColumnMode};
@@ -80,8 +91,8 @@ async function post(target: ExportTarget, body: unknown): Promise<Response> {
 }
 
 /** How many rows the export would hold, and the server's limit. Generates nothing. */
-export async function previewExport(target: ExportTarget, list: ExportListState, choice: ExportChoice): Promise<{ matching: number; limit: number }> {
-  const res = await post(target, bodyOf(list, choice, true));
+export async function previewExport(of: ExportOf, list: ExportListState, choice: ExportChoice): Promise<{ matching: number; limit: number }> {
+  const res = await post(targetOf(of), bodyOf(list, choice, true));
   return res.json();
 }
 
@@ -94,7 +105,8 @@ function filenameOf(res: Response, fallback: string): string {
  * Generates the export and, once the whole file has arrived, starts the browser download.
  * Resolves with the number of rows the file holds.
  */
-export async function downloadExport(target: ExportTarget, list: ExportListState, choice: ExportChoice): Promise<{ rows: number; filename: string }> {
+export async function downloadExport(of: ExportOf, list: ExportListState, choice: ExportChoice): Promise<{ rows: number; filename: string }> {
+  const target = targetOf(of);
   const res = await post(target, bodyOf(list, choice, false));
   const blob = await res.blob();
   const filename = filenameOf(res, target.name + "." + choice.format);
