@@ -148,7 +148,8 @@ interface GroupEditorProps {
 }
 
 /** A group's children joined by all/any, optionally negated; groups and relations nest. */
-function FilterGroupEditor({ schema, model, group, depth, onChange, onRemove }: GroupEditorProps) {
+/** The filter tree editor; Bulk Update edits its own copy of the table filters with it. */
+export function FilterGroupEditor({ schema, model, group, depth, onChange, onRemove }: GroupEditorProps) {
   const config = schema.models[model];
   const fields = Object.keys(config.fieldKinds);
   const relations = Object.values(config.relations);

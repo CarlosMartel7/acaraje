@@ -28,6 +28,8 @@ const LEDGER = "acarajeImportBatch";
  * - `created`: every committed create outside the ledger, in order.
  * - `tables()`: the committed rows.
  * - `hooks.beforeCreate`: runs before each create; throw from it to fail an insert part-way.
+ * - `hooks.beforeUpdate`: runs before each updateMany (see its type).
+ * - `hooks.queryRaw`: answers raw queries the test recognizes (see its type).
  * - `transactions`: the options each $transaction call was given.
  * - `raw`: every raw statement. The database has no AuditLogs table, so Audit Logs' presence check
  *   answers 0 and no context marker is written.
@@ -36,13 +38,23 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
   const copy = (tables: Tables): Tables => Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.map((r) => ({ ...r }))]));
   let committed: Tables = copy({ [LEDGER]: [], ...seed });
   const created: { model: string; data: Row }[] = [];
-  const hooks: { beforeCreate?: (model: string, data: Row) => void } = {};
+  const hooks: {
+    beforeCreate?: (model: string, data: Row) => void;
+    /**
+     * Runs before each updateMany with the rows it sees (a transaction's own); throw from it to
+     * fail an update part-way, change a row to simulate a concurrent edit, or return "skip" to
+     * leave the matching rows unwritten and count none, as a trigger that skips a row does.
+     */
+    beforeUpdate?: (model: string, where: Record<string, unknown>, data: Row, rows: Row[]) => void | "skip";
+    /** Answers a raw query ($queryRawUnsafe) the test recognizes; undefined leaves the default answer. */
+    queryRaw?: (sql: string, params: unknown[]) => unknown[] | undefined;
+  } = {};
   const transactions: unknown[] = [];
   const raw: RawStatement[] = [];
   const rawClient = (inTransaction: boolean) => ({
     $queryRawUnsafe: async (sql: string, ...params: unknown[]) => {
       raw.push({ sql, params, inTransaction });
-      return [{ present: 0 }];
+      return hooks.queryRaw?.(sql, params) ?? [{ present: 0 }];
     },
     $executeRawUnsafe: async (sql: string, ...params: unknown[]) => {
       raw.push({ sql, params, inTransaction });
@@ -51,12 +63,52 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
   });
   let nextTextId = 1;
 
+  // Prisma's where: AND/OR/NOT, plain equality, and the scalar filters the panel's filter adapter
+  // (lib/crud/prisma-filters.ts) emits. Comparisons are type-strict, like Prisma's; text filters
+  // honor mode: "insensitive".
+  const comparable = (v: unknown) => (v instanceof Date ? v.getTime() : v);
+  const scalarMatches = (value: unknown, cond: Record<string, any>): boolean => {
+    const fold = (v: unknown) => (cond.mode === "insensitive" && typeof v === "string" ? v.toLowerCase() : v);
+    return Object.entries(cond).every(([op, arg]) => {
+      const a = comparable(value) as any;
+      const b = comparable(arg) as any;
+      switch (op) {
+        case "mode": return true;
+        case "in": return (arg as unknown[]).some((v) => comparable(v) === a);
+        case "equals": return fold(a) === fold(b);
+        case "not": return arg && typeof arg === "object" && !(arg instanceof Date) ? !scalarMatches(value, arg) : fold(a) !== fold(b);
+        case "gt": return a !== null && a > b;
+        case "gte": return a !== null && a >= b;
+        case "lt": return a !== null && a < b;
+        case "lte": return a !== null && a <= b;
+        case "contains": return typeof a === "string" && (fold(a) as string).includes(fold(b) as string);
+        case "startsWith": return typeof a === "string" && (fold(a) as string).startsWith(fold(b) as string);
+        case "endsWith": return typeof a === "string" && (fold(a) as string).endsWith(fold(b) as string);
+        default: throw new Error(`fakePrisma: unsupported filter ${op}`);
+      }
+    });
+  };
   const matches = (row: Row, where: Record<string, any> = {}): boolean =>
     Object.entries(where).every(([key, cond]) => {
       if (key === "OR") return (cond as Record<string, any>[]).some((w) => matches(row, w));
-      if (cond && typeof cond === "object" && "in" in cond) return (cond.in as unknown[]).some((v) => v === row[key]);
-      return cond === row[key];
+      if (key === "AND") return (Array.isArray(cond) ? cond : [cond]).every((w: Record<string, any>) => matches(row, w));
+      if (key === "NOT") return !(Array.isArray(cond) ? cond : [cond]).some((w: Record<string, any>) => matches(row, w));
+      if (cond && typeof cond === "object" && !(cond instanceof Date)) return scalarMatches(row[key], cond);
+      return comparable(cond) === comparable(row[key]);
     });
+  const ordered = (rows: Row[], orderBy?: Record<string, "asc" | "desc"> | Record<string, "asc" | "desc">[]) => {
+    const keys = orderBy ? (Array.isArray(orderBy) ? orderBy : [orderBy]).flatMap((o) => Object.entries(o)) : [];
+    return keys.length === 0
+      ? rows
+      : [...rows].sort((x, y) => {
+          for (const [key, dir] of keys) {
+            const a = comparable(x[key]) as any;
+            const b = comparable(y[key]) as any;
+            if (a !== b) return (a < b ? -1 : 1) * (dir === "desc" ? -1 : 1);
+          }
+          return 0;
+        });
+  };
   const pick = (row: Row, select?: Record<string, unknown>) =>
     select ? Object.fromEntries(Object.keys(select).map((k) => [k, row[k]])) : row;
 
@@ -75,7 +127,25 @@ export function fakePrisma(seed: Tables, options: FakePrismaOptions = {}) {
         .map((name) => [
           name,
           {
-            findMany: async ({ where, select }: any = {}) => tables()[name].filter((r) => matches(r, where)).map((r) => pick(r, select)),
+            findMany: async ({ where, select, orderBy, take }: any = {}) =>
+              ordered(tables()[name].filter((r) => matches(r, where)), orderBy)
+                .slice(0, take ?? undefined)
+                .map((r) => pick(r, select)),
+            count: async ({ where }: any = {}) => tables()[name].filter((r) => matches(r, where)).length,
+            updateMany: async ({ where, data }: any) => {
+              if (hooks.beforeUpdate?.(name, where, data, tables()[name]) === "skip") return { count: 0 };
+              const rows = tables()[name].filter((r) => matches(r, where));
+              const uniques = options.uniques?.[name] ?? [];
+              for (const row of rows) {
+                for (const key of uniques) {
+                  if (key in data && tables()[name].some((r) => r !== row && r[key] === data[key])) {
+                    throw Object.assign(new Error(`Unique constraint failed on the fields: (\`${key}\`)`), { code: "P2002", meta: { target: [key] } });
+                  }
+                }
+                Object.assign(row, data);
+              }
+              return { count: rows.length };
+            },
             findUnique: async ({ where, select }: any) => {
               const row = tables()[name].find((r) => matches(r, where));
               return row ? pick(row, select) : null;

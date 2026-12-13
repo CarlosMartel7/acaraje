@@ -36,6 +36,9 @@ The generated app comes with:
   **Relations** (foreign keys with their columns and actions) and **Functions & Procedures**
   (PostgreSQL and MySQL routines, with their definitions where the database shows them), each
   compared with the database's own catalog (see [Schema metadata](#schema-metadata)).
+- A **trigger manager**: the database's installed triggers, and the audit capture of each table,
+  with changes reviewed in the panel and applied by the CLI once you confirm (see
+  [Trigger Manager](#trigger-manager)).
 - **Database Views** — read-only pages over the views installed in your database, with the same
   search, filters and sorting as model tables (see [Database Views](#database-views)).
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
@@ -818,6 +821,145 @@ again.
 A route protected in `acaraje-design.json` keeps its code, so a model whose `[id]` route (REST) or
 handlers (tRPC) are protected doesn't get duplication until you adopt the regenerated code.
 
+## Bulk Update
+
+Bulk Update applies the same changes to several records of a model at once.
+
+### What can be changed
+
+Records are addressed by their `id` column, the same one the record pages use. A model without a
+single `id` column that identifies one record (a composite primary key, say) can't be bulk
+updated, and the panel says why.
+
+Writable scalar and enum fields can be changed. The record's keys, relationships and foreign keys,
+values the database writes itself (computed and identity columns, `@updatedAt`), the
+`createdAt`/`updatedAt` timestamps, audit fields (`createdBy`, `deletedAt`, ...), credentials
+(passwords, hashes, tokens, secrets), file fields and unsupported types (JSON, binary) are left
+out. The server enforces this on every request, whatever the panel sends.
+
+For each field, a bulk change either leaves it unchanged, sets a value (an empty string is a
+value), or clears a nullable field to NULL. Values are read like Data Import's JSON values: whole
+numbers for integer fields, `true`/`false` for booleans, ISO 8601 for dates and date-times, one of
+the allowed values for enums, `#RRGGBB` for color fields. Date-only fields (SQL `DATE`, Prisma
+`@db.Date`) also offer **Current date**: the date it is in your browser's time zone when you
+review the update, resolved once for every record.
+
+One update changes at most 100 records. Set `ACARAJE_BULK_UPDATE_MAX_RECORDS` in the panel's `.env`
+to change that limit; every update runs in one transaction, so raise it only as far as your
+database's lock and request timeouts allow.
+
+The limit bounds every read too: a filter is read at most one record past it (records can start
+matching while a review is read), and a retry's list of records is checked against it before the
+database is queried.
+
+### In the panel
+
+The record table offers **Update N selected** next to Delete selected while records are checked
+(across pages), and **Update by filter** beside the filters. Update by filter starts from a copy
+of the table's active filters that you can change without touching the table's own; the search
+box isn't part of it. Both open the same panel: add the fields to change, choose for each whether
+to set a value, clear it to NULL (nullable fields) or use Current date (date-only fields), then
+review. Fields that can't be changed in bulk are listed with the reason. When a model can't be
+bulk updated at all, both actions are disabled, and hovering them says why.
+
+The review lists every targeted record with its current and proposed values, and counts the
+records that will change, already match and are excluded. When nothing would change, it says so
+and offers to go back to the form. A filter that matches every record of the model asks you to
+confirm that once more. The draft lasts while the panel is open: Back to edit keeps it, and
+closing the panel discards it without changing the table's selection or filters.
+
+### Review, then confirm
+
+Every update starts with a review: the exact records it targets (your selection, or every record
+the filter matches, across pages), their current values for the fields it writes, the proposed
+values, and how many records would change, already match or are excluded. Nothing is written
+until you confirm, and a confirmed update applies to exactly the reviewed records.
+
+Confirm sends exactly the changes the review shows. If you edit the form while a review is loading,
+that review is discarded when it arrives and you review again.
+
+A confirmed update runs in one transaction, recorded in Audit Logs as an Update. Inside it, each
+reviewed record is read again (and locked, on PostgreSQL and MySQL). The update stops, with
+nothing written, when a record:
+
+- no longer exists, or no longer matches the filter (records that started matching after the
+  review are never included);
+- changed since the review in a field the update writes (changes to other fields don't matter);
+- would hold the same unique value as another record of the update;
+- is refused by your own update rules (see below), or by a database constraint on its own
+  statement;
+- isn't updated by the database even though its statement succeeded: a trigger skipped it
+  (PostgreSQL and SQLite triggers can; MySQL's can only fail the statement).
+
+The update then names those records and leaves you to decide. When the database refuses the
+update without naming a record, the whole update fails, and nothing is changed. Records that
+already hold every value are skipped, so their timestamps and triggers aren't touched. If the
+update uses **Current date** and local midnight passes before you confirm, it asks you to confirm
+the new date first.
+
+### After the update
+
+A saved update shows how many records were updated, already matched or were excluded, with an
+expandable list of every record and what happened to it. The table refreshes with the stored
+values. After **Update N selected**, the updated and matching records leave the selection and the
+excluded ones stay selected; canceling leaves the selection as it was.
+
+The updated records are read back inside the same transaction. When the database stored a value
+other than the one submitted (a trigger rewrote it, or the column's type changed it), the result
+lists those records with the stored and submitted values side by side; they still count as updated.
+The result names the table's triggers as the likely cause only when the last verified trigger catalog
+lists enabled triggers that run on update for that table. The table is the one the database wrote,
+as the database identifies it inside the update: on PostgreSQL its schema and exact name (`Employee`
+and `employee` are different tables), on MySQL the current database (names compared as its
+`lower_case_table_names` setting does), and on SQLite its name in any case. Otherwise, or when the
+table can't be identified, it gives no cause.
+
+The confirm button is disabled while the update is being sent, so one confirmation sends one
+request. If the response is lost (the connection drops, or the server fails without answering), the
+panel can't know whether the update was saved. It says so, reloads the records and reviews the
+remaining differences afresh; nothing is sent again until you confirm that new review.
+
+Both automatic re-reviews (after a lost response, and after midnight) stay within the records of the
+review you confirmed: records that started matching the filter since are left out until you change
+the filter, which starts a new update.
+
+### When an update pauses
+
+A paused update lists the records that stopped it, with their latest values next to the reviewed
+and proposed ones. For each record you can exclude it, or give it its own value, a NULL clear or
+**Leave unchanged** on any field the update writes. **Update remaining** excludes every listed
+record at once. **Edit shared values** goes back to the form: the records' own values stay for
+the fields still in the update, and those of a removed field are discarded.
+
+Every retry is a new update: it is reviewed again (showing the latest values) and confirmed again
+before anything is written, and it may find new conflicts. A retry stays within the records of the
+first review, so records that start matching a filter later are never pulled in, and those that
+stop matching are left out. Changing the filter starts over with a new target.
+
+On MySQL, Bulk Update needs tables that can roll back a failed update (InnoDB). On a table using
+another storage engine, it is unavailable and says why.
+
+### Your own update rules
+
+The panel's own checks (eligible fields, value types, the limit) always apply. To add rules of
+your own, fill in `BULK_RULES` in the model's bulk handler (`app/api/crud/<Model>/route.ts`, or
+`server/trpc/routers/crud/models/<Model>.ts` with tRPC) and protect that route in
+`acaraje-design.json`. Its `checkRow` runs inside the update's transaction for every record the
+update would change, before anything is written, and can refuse a record with a message:
+
+```ts
+const BULK_RULES: BulkUpdateRules | null = {
+  checkRow: (tx, { id, before, changes }) =>
+    Number(changes.salary) > 10_000 ? "Salaries over 10,000 need a director's approval" : null,
+};
+```
+
+With REST, a model whose record route (`Product/[id]`) is protected but whose collection route
+(`Product`) isn't may enforce rules of its own in its single-record update, which Bulk Update
+would bypass. Its regenerated collection route sets `BULK_RULES` to `null`, which keeps Bulk
+Update off for the model until you add those rules there. A protected route written before Bulk
+Update existed doesn't offer it until you adopt the regenerated code.
+
 ## Audit Logs
 
 Audit Logs records changes to the tables you choose, made from the panel or from anywhere else
@@ -980,11 +1122,14 @@ the panel only reads the table.
 
 ### Capture triggers
 
-The table only stores events. Changes are recorded once a table has capture triggers, and this
-release doesn't install them: the Trigger Manager, which will review, install and keep them in
-step with your schema, comes separately. Until a table has its triggers, nothing about it is
-recorded, and the viewer says that no table is being captured. It recognizes capture triggers by
-their names, which start with `acaraje_audit_`, and lists the tables that have them.
+The table only stores events. Changes are recorded once a table has capture triggers, which you
+configure on the **Audit Triggers** page and install with the CLI (see
+[Trigger Manager](#trigger-manager)). Until a table has its triggers, nothing about it is
+recorded, and the viewer says that no table is being captured. The viewer lists the tables that
+have capture triggers, recognised by their ownership marker whatever their names, as the trigger
+catalog showed them when it was last read (it says when). Run `npx acaraje triggers sync` after
+changing triggers outside the panel. Until the catalog has been read, the viewer says which tables
+are captured is unknown.
 
 On MySQL, foreign-key actions (`ON DELETE CASCADE`, `ON UPDATE CASCADE`, `SET NULL`) don't fire
 triggers, so rows a cascade changes or deletes leave no event; only the change to the parent row
@@ -1074,8 +1219,9 @@ record lookup.
 
 Each answer says whether capture is set up: `unconfigured` without an `AuditLogs` table,
 `incompatible` (with the missing columns) when the table doesn't follow the contract, `ready`
-otherwise. A `ready` answer also lists `capturedTables`, the tables with capture triggers
-installed; it is empty while nothing is being recorded. The list reads only event metadata and changed field names. A record lookup has no
+otherwise. A `ready` answer also has `capture`: `{ status: "verified", inspectedAt, tables }`
+with the tables that had capture triggers when the trigger catalog was last read (empty while
+nothing is recorded), or `{ status: "unavailable", reason }` before it has been read. For older panels, the response also includes the same table names in `capturedTables`, or an empty list while the catalog is unavailable. The list reads only event metadata and changed field names. A record lookup has no
 index of its own: it reads the payloads of the events the other filters leave, so on a large log
 combine it with a table or a period.
 
@@ -1105,6 +1251,121 @@ changed the record's key (when the key column is captured) is marked with the ol
 records audit events can't identify (no primary key, a composite one, or a key column the
 triggers never store) answers why (`unidentifiable`) instead of events. On MySQL this needs
 8.0.17 or later (`JSON_OVERLAPS`).
+
+## Trigger Manager
+
+The **Triggers** page lists the triggers installed in your database, and **Audit Triggers** the
+audit capture of each table. Both show the database's trigger catalog as last read. You review a
+change in the panel, and the CLI applies it to the database, only after you confirm. The panel
+never changes the database itself.
+
+The guided editor refuses a MySQL edit that could reorder triggers for the same action or a capture change that names audit triggers in multiple PostgreSQL schemas. Use an explicit migration for those cases, then run `npx acaraje triggers sync`.
+
+Guided apply on a Prisma panel requires its standard datasource with `url = env("DATABASE_URL")`. If your schema has a separate migration URL, use `prepare --prepare-only` and review the SQL in your own migration workflow.
+
+### Reading the catalog
+
+The catalog is read by `scripts/acaraje-triggers.ts`. The CLI runs it with your project's tsx,
+through your panel's own client and `.env`; the CLI never connects to the database itself. It runs
+one fixed `SELECT` on the catalog, so reading never fires a trigger or writes anything. The result
+goes to `lib/parsed-triggers.ts`, which the pages read. That happens:
+
+- during `acaraje init`;
+- after every change `acaraje triggers` applies;
+- whenever you run `npx acaraje triggers sync`.
+
+If a read fails, the last verified state stays. If no read has succeeded yet, the pages say the
+triggers are unavailable, never that there are none. Each page also explains what its database's
+catalog can't show: MySQL, for instance, lists only the triggers on tables you hold the `TRIGGER`
+privilege for.
+
+Triggers Acaraje generated carry an ownership marker (`acaraje:managed-trigger`) in their SQL and
+are shown as managed. Any other trigger is yours: its SQL is shown and kept exactly as installed.
+
+### Changing a trigger
+
+Changes can only be prepared while the panel runs in local development (`next dev`), against the
+database in your `DATABASE_URL`. A deployed panel shows the triggers but refuses changes.
+
+1. On **Triggers**, create, edit or remove a trigger. On PostgreSQL you can also give the
+   function it runs. The review shows every statement that will run, and the triggers it was
+   checked against. A function is dropped only when no other trigger uses it.
+2. **Save for the CLI** writes the reviewed change to `.acaraje/trigger-proposals/<id>.json` and
+   shows the command that prepares it. These files only carry a change to the CLI, so the folder
+   keeps itself out of version control with its own `.gitignore`. Your project's `.gitignore` isn't
+   touched.
+3. Run `npx acaraje triggers prepare <id>`. The CLI reads the catalog again and refuses a change
+   that no longer applies:
+   - a proposal edited after it was saved;
+   - a proposal for another panel, or for a database other than the one `DATABASE_URL` points to;
+   - a trigger it changes that changed or disappeared since the review;
+   - a new trigger holding a name it creates;
+   - a function it drops or replaces that is now used by other triggers.
+
+   If it refuses, review the change again in the panel.
+4. Otherwise it writes the migration file:
+   - in a Prisma project that keeps `prisma/migrations`, a Prisma migration
+     (`<timestamp>_acaraje_triggers_<id>/migration.sql`), so every database that runs your
+     migrations gets it;
+   - otherwise a SQL file in `trigger-migrations/` next to your schema, to add to however you
+     migrate your other databases.
+
+   Then it asks whether to apply the change to the database it names. The answer defaults to no.
+   `--prepare-only` writes the file without asking. `npx acaraje triggers apply <id>` applies a
+   prepared change later, with the same checks and the same question.
+
+When you confirm, the CLI checks the catalog once more and runs the statements:
+
+- **Prisma panels:** through your project's `prisma db execute`. Afterwards it records the Prisma
+  migration as applied (`prisma migrate resolve --applied`), so it doesn't run again on this
+  database.
+- **Raw SQL panels:** through `scripts/acaraje-triggers.ts`, with your Kysely client.
+
+On PostgreSQL and SQLite the statements run in one transaction, so a failure changes nothing.
+MySQL commits each trigger statement on its own, so a failure there can leave a change partly
+applied.
+
+The CLI then reads the catalog again and reports what it shows:
+
+- **applied:** every expected change is there;
+- **not applied:** the database still holds the previous triggers;
+- **partly applied:** it lists what was confirmed and what is missing.
+
+The pages show the triggers as they actually are, so review the change again from there.
+
+### Changes made outside the panel
+
+If you change triggers with SQL of your own (a migration you wrote, a statement run by hand), run:
+
+```bash
+npx acaraje triggers sync
+```
+
+It reads the catalog, updates the pages and lists the triggers added, changed and removed since
+the last read, plus those the catalog shows only in part. It writes nothing to the database.
+
+### Configuring audit capture
+
+On **Audit Triggers**, **Configure capture** sets a table's capture:
+
+- the operations to record;
+- the columns whose values are kept;
+- Detailed or Summary mode, and in Summary whether record keys are kept.
+
+The `AuditLogs` table must exist first (see [Create the AuditLogs table
+first](#create-the-auditlogs-table-first)). Saving, preparing and applying work as for any other
+trigger. Disabling capture removes the table's capture triggers. Events already recorded always
+stay.
+
+Capture triggers record their settings, and a checksum of their SQL, in a comment in their own
+definition (on PostgreSQL, in their function). That is how the page shows what is installed,
+including triggers generated by a migration you applied yourself. How the page treats a table's
+installed triggers:
+
+- **SQL changed by hand:** if the checksum no longer matches, the triggers are kept as they are
+  and shown as something the guided editor can't represent. You can still disable them.
+- **Older or missing checksum:** older capture triggers show their settings marked as not verified.
+  The current checksum preserves whitespace in quoted values and identifiers. Saving a change regenerates them from the settings shown.
 
 ## Dashboard Technologies
 

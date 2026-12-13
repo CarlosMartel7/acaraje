@@ -1,12 +1,12 @@
 /**
- * Audit Logs' capture triggers (src/audit/triggers.ts): what they record for each operation and
+ * Audit Logs' capture triggers (the panel's lib/audit/triggers.ts): what they record for each operation and
  * capture mode, run against a real SQLite database. tests/audit-db runs the same scenarios on
  * PostgreSQL and MySQL (opt-in).
  */
 import path from "path";
 
 import { AUDIT_LOG_COLUMNS } from "../src/shared/audit-log";
-import { auditTableFromModel, auditTriggerSql, isCapturable, isCredentialColumn } from "../src/audit/triggers";
+import { auditTableFromModel, auditTriggerSql, isCapturable, isCredentialColumn } from "./helpers/audit-triggers";
 import { prismaParser } from "../src/steps/prisma-parser";
 import { sqlParser } from "../src/steps/sql-parser";
 import { cleanupProjects, generatedProject, SAMPLE_DBS } from "./helpers/generated-project";

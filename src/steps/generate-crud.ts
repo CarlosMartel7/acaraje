@@ -19,6 +19,11 @@ import writeDuplication from '../../templates/lib/crud/duplication'
 import writeDuplicateRecords from '../../templates/lib/crud/duplicate-records'
 import writePrismaDuplication from '../../templates/lib/crud/prisma-duplication'
 import writeKyselyDuplication from '../../templates/lib/crud/kysely-duplication'
+import writeBulkUpdate from '../../templates/lib/crud/bulk-update'
+import writeBulkRecords from '../../templates/lib/crud/bulk-records'
+import writeBulkDraft from '../../templates/lib/crud/bulk-draft'
+import writePrismaBulkUpdate from '../../templates/lib/crud/prisma-bulk-update'
+import writeKyselyBulkUpdate from '../../templates/lib/crud/kysely-bulk-update'
 import writeReversals from '../../templates/lib/crud/reversals'
 import writePrismaReversals from '../../templates/lib/crud/prisma-reversals'
 import writeKyselyReversals from '../../templates/lib/crud/kysely-reversals'
@@ -61,6 +66,8 @@ import writeImportInfoRoute from '../../templates/api/import/[model]/route'
 import writeAuditContract from '../../templates/lib/audit/contract'
 import { writeAuditActor, writeAuditContext } from '../../templates/lib/audit/context'
 import { writeAuditDatabase, writeAuditQueries } from '../../templates/lib/audit/queries'
+import writeAuditTriggers from '../../templates/lib/audit/triggers'
+import { writeAuditEventRoute, writeAuditListRoute, writeRecordHistoryRoute } from '../../templates/api/audit/routes'
 import { writeAuditEventRoute, writeAuditListRoute, writeRecordHistoryRoute, writeRestoreRoute } from '../../templates/api/audit/routes'
 import writeAuditRestorePlan from '../../templates/lib/audit/restore-plan'
 import writeAuditRestore from '../../templates/lib/audit/restore'
@@ -97,6 +104,9 @@ export function generateCRUD(
   baseDir: string = process.cwd(),
   // FIELDS.config.mappings from acaraje-design.json, already checked against `schema`.
   fieldMappings: FieldMapping[] = [],
+  // PANEL.config.routes.protected: routes update-schema keeps, whose custom rules generated code
+  // must not bypass (see bulkRulesPending).
+  protectedRoutes: string[] = [],
 ): void {
   if (orm !== "prisma" && orm !== "pure-sql") {
     throw new Error(`CRUD generation for orm "${orm}" is not implemented yet`);
@@ -124,6 +134,12 @@ export function generateCRUD(
   // Record duplication policy, shared by the duplicate handlers and the table's duplicate controls.
   fs.writeFileSync(path.join(libCrudDir, "duplication.ts"), writeDuplication().toString())
   fs.writeFileSync(path.join(libCrudDir, "duplicate-records.ts"), writeDuplicateRecords().toString())
+  // Bulk Update policy (eligible fields, record identity, value checks, the per-attempt limit),
+  // shared by the bulk handlers and the table's Bulk Update panel.
+  fs.writeFileSync(path.join(libCrudDir, "bulk-update.ts"), writeBulkUpdate().toString())
+  fs.writeFileSync(path.join(libCrudDir, "bulk-records.ts"), writeBulkRecords().toString())
+  // The Bulk Update panel's draft, turned into the request the bulk handlers check.
+  fs.writeFileSync(path.join(libCrudDir, "bulk-draft.ts"), writeBulkDraft().toString())
   // Record Restoration: the inverse of one record's change, run by the client's adapter below.
   fs.writeFileSync(path.join(libCrudDir, "reversals.ts"), writeReversals().toString())
   // Short-lived Undo of single-record writes: kept in server memory, redeemed with the project's
@@ -174,6 +190,7 @@ export function generateCRUD(
     generateDatabaseClient("prisma", undefined, baseDir)
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
     fs.writeFileSync(path.join(libCrudDir, "prisma-duplication.ts"), writePrismaDuplication().toString())
+    fs.writeFileSync(path.join(libCrudDir, "prisma-bulk-update.ts"), writePrismaBulkUpdate().toString())
     fs.writeFileSync(path.join(libCrudDir, "prisma-reversals.ts"), writePrismaReversals().toString())
     fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
@@ -185,6 +202,7 @@ export function generateCRUD(
     // Creating and updating a record, answered with the record as stored on this database.
     fs.writeFileSync(path.join(libCrudDir, "kysely-writes.ts"), writeKyselyWrites(dbProvider).toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
+    fs.writeFileSync(path.join(libCrudDir, "kysely-bulk-update.ts"), writeKyselyBulkUpdate().toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-reversals.ts"), writeKyselyReversals().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
@@ -220,8 +238,8 @@ export function generateCRUD(
 
     const { indexCode, idCode, optionsCode } =
       orm === "prisma"
-        ? generatePrismaRoutes(schema, currModel)
-        : generateKyselyRoutes(schema, currModel);
+        ? generatePrismaRoutes(schema, currModel, bulkRulesPending(currModel.name, protectedRoutes))
+        : generateKyselyRoutes(schema, currModel, bulkRulesPending(currModel.name, protectedRoutes));
 
     fs.mkdirSync(modelDir, { recursive: true })
     fs.mkdirSync(idDir, { recursive: true })
@@ -269,7 +287,8 @@ function generateImport(schema: PrismaSchema.ParsedSchema, orm: string, baseDir:
 
 // Audit Logs' server code, under lib/audit/: the event contract the panel reads and writes, the
 // audit context its writes carry to the triggers (for the project's client and database), the
-// actor of the current request, and the viewer's read-only queries. They are served by
+// actor of the current request, the viewer's read-only queries, and the SQL of the capture
+// triggers the Audit Triggers page proposes. They are served by
 // app/api/audit/** (REST) or server/trpc/routers/audit.ts (tRPC).
 function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-sql", api: ApiLayer, baseDir: string) {
   const auditDir = path.join(baseDir, "lib", "audit")
@@ -280,6 +299,7 @@ function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-
   fs.writeFileSync(path.join(auditDir, "actor.ts"), writeAuditActor().toString())
   fs.writeFileSync(path.join(auditDir, "queries.ts"), writeAuditQueries(dialect).toString())
   fs.writeFileSync(path.join(auditDir, "database.ts"), writeAuditDatabase(orm).toString())
+  fs.writeFileSync(path.join(auditDir, "triggers.ts"), writeAuditTriggers().toString())
   // Record History: each model's audit identity, from this schema, and the record lookup.
   fs.writeFileSync(path.join(auditDir, "record-history.ts"), writeAuditRecordHistory(schema).toString())
   // Record History's Revert: which edits it can revert, and the revert on the project's client.
@@ -333,7 +353,15 @@ function sqlDialect(schema: PrismaSchema.ParsedSchema): S.SqlDialect {
   return schema.datasource!.provider as S.SqlDialect
 }
 
-function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: PrismaSchema.PrismaModel) {
+// A REST model whose record route ([id], its single-record update) is protected while its
+// collection route isn't: the regenerated Bulk Update handler stays off until the developer adds
+// the record route's custom rules to it (BULK_RULES). On tRPC one protected file holds every
+// handler of the model, so it never gets a Bulk Update its own code didn't opt into.
+function bulkRulesPending(model: string, protectedRoutes: string[]): boolean {
+  return protectedRoutes.includes(`${model}/[id]`) && !protectedRoutes.includes(model)
+}
+
+function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: PrismaSchema.PrismaModel, rulesPending: boolean) {
   // Prisma's `mode: "insensitive"` is supported on PostgreSQL/MongoDB but not in sqlite
   const caseInsensitive = schema.datasource?.provider !== "sqlite";
 
@@ -350,6 +378,8 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
     ${P.writeReadFoo(currModel, prisma, caseInsensitive)}
 
     ${P.writeDeleteFoo(prisma, idKind)}
+
+    ${P.writeBulkUpdateFoo(currModel.name, modelVar, caseInsensitive, currModel.mapName ?? currModel.name, schema.datasource?.provider ?? "unknown", rulesPending)}
   `
 
   const idCode = code`
@@ -373,7 +403,7 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
   return { indexCode, idCode, optionsCode }
 }
 
-function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: PrismaSchema.PrismaModel) {
+function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: PrismaSchema.PrismaModel, rulesPending: boolean) {
   // Raw SQL's `ilike` is only understood by PostgreSQL — MySQL and SQLite fall back to `like`.
   const caseInsensitive = schema.datasource?.provider === "postgresql";
 
@@ -388,6 +418,8 @@ function generateKyselyRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
     ${S.writeReadFoo(currModel, db, table, sqlDialect(schema))}
 
     ${S.writeDeleteFoo(db, table)}
+
+    ${S.writeBulkUpdateFoo(db, table, sqlDialect(schema), rulesPending)}
   `
 
   const idCode = code`

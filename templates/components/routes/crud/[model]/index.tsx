@@ -42,6 +42,9 @@ const parseCopies = imp("parseCopies@@/lib/crud/duplication")
 const MIN_COPIES = imp("MIN_COPIES@@/lib/crud/duplication")
 const MAX_COPIES = imp("MAX_COPIES@@/lib/crud/duplication")
 const DuplicateModal = imp("DuplicateModal=./duplicate-modal")
+const BulkUpdatePanel = imp("BulkUpdatePanel=./bulk-update-panel")
+const remainingSelection = imp("remainingSelection@@/lib/crud/bulk-draft")
+const PencilLine = imp("PencilLine@lucide-react")
 const Table = imp("Table@@/components/ui/table")
 const TableBody = imp("TableBody@@/components/ui/table")
 const TableCell = imp("TableCell@@/components/ui/table")
@@ -175,10 +178,14 @@ export default function CrudListContent() {
     confirmDuplicate,
     duplicateLoading,
     duplicateError,
+    bulk,
   } = ${AcarajeCalls_crud}();
 
   const router = ${useRouter}();
   const [exportOpen, setExportOpen] = ${useState}(false);
+  // Bulk Update: the open panel, for the checked records or by its own copy of the filters.
+  const [bulkMode, setBulkMode] = ${useState}<"selected" | "filter" | null>(null);
+  const bulkBlocked = bulk === null ? "Loading the schema…" : bulk.available ? null : bulk.reason;
 
   // Data Import: whether this table takes imports (asked once per table), and the open dialog.
   const [importInfo, setImportInfo] = ${useState}<${ImportInfo} | null>(null);
@@ -430,6 +437,20 @@ export default function CrudListContent() {
         <${ImportDialog} info={importInfo} onClose={() => setImportOpen(false)} onImported={fetchData} />
       )}
 
+      {bulkMode && bulk && (
+        <${BulkUpdatePanel}
+          model={model}
+          mode={bulkMode}
+          selectedIds={Array.from(selectedIds)}
+          filters={filters}
+          config={bulk}
+          // In the selection flow, processed records leave the selection and excluded ones stay.
+          onUpdated={(result) => bulkMode === "selected" && setSelectedIds(${remainingSelection}(selectedIds, result))}
+          onReload={fetchData}
+          onClose={() => setBulkMode(null)}
+        />
+      )}
+
       {duplicating?.editing && duplication?.plan && (
         <${DuplicateModal}
           model={model}
@@ -462,6 +483,14 @@ export default function CrudListContent() {
           </div>
         ) : (
           <div className="flex items-center gap-2">
+            {selectedIds.size > 0 && (
+              <Explained reason={bulkBlocked}>
+                <${Button} variant="outline" disabled={bulkBlocked !== null} onClick={() => setBulkMode("selected")}>
+                  <${PencilLine} className="w-3.5 h-3.5" />
+                  Update {selectedIds.size} selected
+                </${Button}>
+              </Explained>
+            )}
             {selectedIds.size > 0 && (
               <${Button} variant="destructive" onClick={() => openDeleteModal(Array.from(selectedIds))}>
                 <${Trash2} className="w-3.5 h-3.5" />
@@ -517,14 +546,24 @@ export default function CrudListContent() {
             />
           </div>
 
-          <${FilterBar}
-            model={model}
-            filters={filters}
-            sortField={sortField}
-            sortOrder={sortOrder}
-            onFiltersChange={handleFiltersChange}
-            onSortChange={handleSortChange}
-          />
+          <div className="flex items-start gap-4">
+            <div className="flex-1 min-w-0">
+              <${FilterBar}
+                model={model}
+                filters={filters}
+                sortField={sortField}
+                sortOrder={sortOrder}
+                onFiltersChange={handleFiltersChange}
+                onSortChange={handleSortChange}
+              />
+            </div>
+            <Explained reason={bulkBlocked}>
+              <${Button} variant="outline" disabled={bulkBlocked !== null} onClick={() => setBulkMode("filter")}>
+                <${PencilLine} className="w-3.5 h-3.5" />
+                Update by filter
+              </${Button}>
+            </Explained>
+          </div>
 
           {error && (
             <div className="flex items-center gap-3 px-4 py-3 rounded border border-destructive/30 bg-destructive/5 text-red-400 text-sm">

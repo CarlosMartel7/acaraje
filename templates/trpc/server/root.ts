@@ -9,6 +9,7 @@ const viewsRouter = imp("viewsRouter@@/server/trpc/routers/views")
 const statsRouter = imp("statsRouter@@/server/trpc/routers/stats")
 const seedRouter = imp("seedRouter@@/server/trpc/routers/seed")
 const driveRouter = imp("driveRouter@@/server/trpc/routers/drive")
+const triggersRouter = imp("triggersRouter@@/server/trpc/routers/triggers")
 const auditRouter = imp("auditRouter@@/server/trpc/routers/audit")
 
 export const writeTrpcRoot = () => code`
@@ -23,6 +24,7 @@ export const appRouter = ${router}({
   stats: ${statsRouter},
   seed: ${seedRouter},
   drive: ${driveRouter},
+  triggers: ${triggersRouter},
   audit: ${auditRouter},
 });
 

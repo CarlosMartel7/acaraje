@@ -25,6 +25,7 @@ import writeCrudListContent from '../../templates/components/routes/crud/[model]
 import writeDeleteModal from '../../templates/components/routes/crud/[model]/delete-modal'
 import writeDeleteOutcome from '../../templates/components/routes/crud/[model]/delete-outcome'
 import writeDuplicateModal from '../../templates/components/routes/crud/[model]/duplicate-modal'
+import writeBulkUpdatePanel from '../../templates/components/routes/crud/[model]/bulk-update-panel'
 import writeExportDialog from '../../templates/components/routes/crud/[model]/export-dialog'
 import writeImportDialog from '../../templates/components/routes/crud/[model]/import-dialog'
 import writeFilterBar from '../../templates/components/routes/crud/[model]/filter-bar'
@@ -72,6 +73,11 @@ import writeSchemaModelViewer from '../../templates/components/routes/schemas/vi
 import writeSchemaDiagramView from '../../templates/components/routes/schemas/diagram'
 import writeDiagramCard from '../../templates/components/routes/schemas/diagram-card'
 
+import writeTriggersContent from '../../templates/components/routes/triggers/index'
+import writeTriggerDetail from '../../templates/components/routes/triggers/detail'
+import writeTriggerEditor from '../../templates/components/routes/triggers/editor'
+import writeAuditCaptureEditor from '../../templates/components/routes/triggers/audit-editor'
+
 import writeSeederApiCallsComponent from '../../templates/components/routes/seeder/[[api-calls]]'
 import writeSeederConfigPanelComponent from '../../templates/components/routes/seeder/config-panel'
 import writeSeederIndexComponent from '../../templates/components/routes/seeder/index'
@@ -115,6 +121,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/delete-modal.tsx': writeDeleteModal,
   'routes/crud/[model]/delete-outcome.ts': writeDeleteOutcome,
   'routes/crud/[model]/duplicate-modal.tsx': writeDuplicateModal,
+  'routes/crud/[model]/bulk-update-panel.tsx': writeBulkUpdatePanel,
   'routes/crud/[model]/export-dialog.tsx': writeExportDialog,
   'routes/crud/[model]/import-dialog.tsx': writeImportDialog,
   'routes/crud/[model]/filter-bar.tsx': writeFilterBar,
@@ -171,6 +178,11 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/schemas/viewer.tsx': writeSchemaModelViewer,
   'routes/schemas/diagram.tsx': writeSchemaDiagramView,
   'routes/schemas/diagram-card.tsx': writeDiagramCard,
+
+  'routes/triggers/index.tsx': writeTriggersContent,
+  'routes/triggers/detail.tsx': writeTriggerDetail,
+  'routes/triggers/editor.tsx': writeTriggerEditor,
+  'routes/triggers/audit-editor.tsx': writeAuditCaptureEditor,
 
   'routes/seeder/[[api-calls]].tsx': writeSeederApiCallsComponent,
   'routes/seeder/config-panel.tsx': writeSeederConfigPanelComponent,

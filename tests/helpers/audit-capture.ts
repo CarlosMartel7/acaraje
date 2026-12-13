@@ -1,5 +1,5 @@
 import { auditLogSql } from "../../src/shared/audit-log";
-import { AuditCapture, AuditTable, auditTriggerSql } from "../../src/audit/triggers";
+import { AuditCapture, AuditTable, auditTriggerSql } from "./audit-triggers";
 import type { TestDatabase } from "../audit-db/databases";
 
 // Capture checks written once and run on every database: tests/audit-capture.test.ts on SQLite,

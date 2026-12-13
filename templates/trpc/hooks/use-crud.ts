@@ -9,6 +9,10 @@ const useTRPCClient = imp("useTRPCClient@@/lib/trpc/client")
 const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters")
 const DuplicateOutcome = imp("t:DuplicateOutcome@@/lib/crud/duplicate-records")
 const CRUD_DELETE_ALL_SENTINEL = imp("CRUD_DELETE_ALL_SENTINEL@@/components/routes/crud/[model]/delete-modal")
+const BulkPreviewResult = imp("t:BulkPreviewResult@@/lib/crud/bulk-records")
+const BulkCommitResult = imp("t:BulkCommitResult@@/lib/crud/bulk-records")
+const BulkRequest = imp("t:BulkRequest@@/lib/crud/bulk-records")
+const BulkReviewed = imp("t:BulkReviewed@@/lib/crud/bulk-records")
 
 // tRPC flavor of templates/query/hooks/use-crud.ts — same exports, same return shapes.
 export const writeTrpcUseCrudHook = () => code`
@@ -143,6 +147,30 @@ export function useCrudDelete(model: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries(modelFilter);
+    },
+  });
+}
+
+/** A Bulk Update request (lib/crud/bulk-records.ts); a confirmed one carries back its review. */
+export type CrudBulkInput = ${BulkRequest} & { reviewed?: ${BulkReviewed} };
+
+/** The read-only review of a bulk change. Nothing is written. */
+export function useCrudBulkPreview(model: string) {
+  const trpcClient = ${useTRPCClient}();
+  return ${useMutation}({
+    mutationFn: async (request: CrudBulkInput) => (await trpcClient.crud.bulkPreview.mutate({ model, ...request })) as ${BulkPreviewResult},
+  });
+}
+
+/** Commits a reviewed bulk change, all or nothing; the list refreshes after an update. */
+export function useCrudBulkUpdate(model: string) {
+  const trpcClient = ${useTRPCClient}();
+  const queryClient = ${useQueryClient}();
+  const modelFilter = useCrudModelFilter(model);
+  return ${useMutation}({
+    mutationFn: async (request: CrudBulkInput) => (await trpcClient.crud.bulkUpdate.mutate({ model, ...request })) as ${BulkCommitResult},
+    onSuccess: (result) => {
+      if (result.status === "updated") queryClient.invalidateQueries(modelFilter);
     },
   });
 }

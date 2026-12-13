@@ -39,6 +39,10 @@ ${auth === "env" ? ENV_AUTH : BETTER_AUTH}
 # Most bytes one export may read and generate (default 67108864, i.e. 64 MiB).
 # ACARAJE_EXPORT_MAX_BYTES=67108864
 
+# Bulk Update (optional). Most records one bulk update may change (default 100). Each update runs
+# in one transaction, so raise it only as far as the database's lock and request timeouts allow.
+# ACARAJE_BULK_UPDATE_MAX_RECORDS=100
+
 # Data Import limits per uploaded file (defaults: 2 MB and 10,000 rows). Raise them only as far as
 # the server's memory and request timeout allow.
 # ACARAJE_IMPORT_MAX_BYTES=2097152

@@ -16,6 +16,8 @@ const ScrollText = imp("ScrollText@lucide-react")
 const Eye = imp("Eye@lucide-react")
 const ChevronDown = imp("ChevronDown@lucide-react")
 const Shrimp = imp("Shrimp@lucide-react")
+const Zap = imp("Zap@lucide-react")
+const ShieldCheck = imp("ShieldCheck@lucide-react")
 const LucideIcon = imp("t:LucideIcon@lucide-react")
 const cn = imp("cn@@/lib/utils")
 const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
@@ -162,9 +164,15 @@ export function Sidebar() {
       <nav className="sidebar-scroll -mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-1 pb-4" aria-label="Main">
         <div className="space-y-0.5">
           <NavLink href={${acarajePath}("/dashboard")} label="Overview" icon={${LayoutDashboard}} pathname={pathname} />
+        </div>
+
+        <p className="mx-3 mb-2 mt-[18px] text-[10px] font-semibold tracking-[0.14em] text-muted-foreground">SCHEMA</p>
+        <div className="space-y-0.5">
           <NavLink href={${acarajePath}("/schemas")} label="Models" icon={${Table2}} count={schemaData?.models?.length} pathname={pathname} />
           <NavLink href={${acarajePath}("/relations")} label="Relations" icon={${GitBranch}} count={relationsData?.relations?.length} pathname={pathname} />
           <NavLink href={${acarajePath}("/routines")} label="Functions & Procedures" icon={${Braces}} pathname={pathname} />
+          <NavLink href={${acarajePath}("/triggers")} label="Triggers" icon={${Zap}} pathname={pathname} />
+          <NavLink href={${acarajePath}("/audit-triggers")} label="Audit Triggers" icon={${ShieldCheck}} pathname={pathname} />
         </div>
 
         <p className="mx-3 mb-2 mt-[18px] text-[10px] font-semibold tracking-[0.14em] text-muted-foreground">DATA</p>
