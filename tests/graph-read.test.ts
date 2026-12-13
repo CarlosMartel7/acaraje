@@ -147,6 +147,29 @@ async function checkGraph(request: ReturnType<typeof graphRequest>) {
 }
 
 describe("generated bounded graph queries", () => {
+  test.each([
+    ["rest", "incoming"], ["rest", "outgoing"], ["trpc", "incoming"], ["trpc", "outgoing"],
+  ] as const)("%s marks an omitted %s group link when the budget is full", async (api, direction) => {
+    const dir = generate(api, "pure-sql", { initialNodes: 2, nodes: 4, edges: 1 });
+    const outside = direction === "incoming" ? "(3, 1)" : "(1, 3)";
+    for (const omitted of [false, true]) {
+      const { db } = createSqliteKysely(graphSql + `
+        INSERT INTO Subject VALUES (1,'Root',1,''),(2,'Same group',2,''),(3,'Other group',3,'');
+        INSERT INTO Formation VALUES (1,'Engineering'),(2,'Math');
+        INSERT INTO Membership VALUES (1,1),(2,1),(3,2);
+        INSERT INTO Prerequisite VALUES (1,2)${omitted ? "," + outside : ""};
+      `);
+      try {
+        const request = graphRequest(dir, api, { "@/lib/db": { db } });
+        const expanded = await request({ action: "expand", graph: "subjects", id: "1", group: "1" });
+        expect(expanded.page.links).toEqual([expect.objectContaining({ id: "2", outsideGroup: false })]);
+        expect(expanded.page.partial).toBe(omitted);
+      } finally {
+        await db.destroy();
+      }
+    }
+  });
+
   test.each(["rest", "trpc"] as const)("%s preserves cycles, honors groups and finds records beyond the first page", async (api) => {
     const dir = generate(api, "pure-sql");
     const { db } = createSqliteKysely(graphSql + fixtures);

@@ -103,9 +103,10 @@ async function expand(graph: ${GraphDefinition}, id: ${GraphId}, scope: ${Scope}
         else partial = true;
       }
 
-      if (scope.group !== undefined && links.length < graph.limits.edges) {
+      if (scope.group !== undefined && (!partial || links.length < graph.limits.edges)) {
         const outsideLimit = Math.min(10, graph.limits.edges - links.length);
-        const outside = await db.neighbors(graph, edge.relation, ["id", graph.node.titleField], id, reverse, { ...scope, outside: true }, outsideLimit + 1);
+        const fields = outsideLimit > 0 ? ["id", graph.node.titleField] : ["id"];
+        const outside = await db.neighbors(graph, edge.relation, fields, id, reverse, { ...scope, outside: true }, outsideLimit + 1);
         if (outside.length > outsideLimit) partial = true;
         for (const peer of choices(outside.slice(0, outsideLimit), graph.node.titleField)) {
           links.push({ id: peer.id, title: peer.label, relation: index, direction, label, outsideGroup: true });
