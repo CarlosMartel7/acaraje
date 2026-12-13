@@ -91,7 +91,9 @@ export function useRestoreEdit(model: string, id: string) {
       if (!res.ok) throw Object.assign(new Error(data?.error ?? res.statusText), { reason: data?.reason as string | undefined });
       return data as ${ReversalOutcome};
     },
-    onSuccess: () => {
+    onSuccess: (outcome) => {
+      // The record as stored now, for the edit form; refetched with the rest.
+      if (outcome.record) queryClient.setQueryData(${queryKeys}.crud.detail(model, id), outcome.record);
       void queryClient.invalidateQueries({ queryKey: ${queryKeys}.crud.all(model) });
       void queryClient.invalidateQueries({ queryKey: ${queryKeys}.audit.history(model, id) });
     },

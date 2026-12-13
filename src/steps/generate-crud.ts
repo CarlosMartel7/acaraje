@@ -27,7 +27,7 @@ import writeKyselyBulkUpdate from '../../templates/lib/crud/kysely-bulk-update'
 import writeReversals from '../../templates/lib/crud/reversals'
 import writePrismaReversals from '../../templates/lib/crud/prisma-reversals'
 import writeKyselyReversals from '../../templates/lib/crud/kysely-reversals'
-import writeUndo, { writeUndoRedeem, writeUndoRoute, writeUndoRouter } from '../../templates/lib/crud/undo'
+import writeUndo, { writeUndoContract, writeUndoRedeem, writeUndoRoute, writeUndoRouter } from '../../templates/lib/crud/undo'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
 import writeExportRequest from '../../templates/lib/export/request'
@@ -143,6 +143,7 @@ export function generateCRUD(
   fs.writeFileSync(path.join(libCrudDir, "reversals.ts"), writeReversals().toString())
   // Short-lived Undo of single-record writes: kept in server memory, redeemed with the project's
   // client. Redemption is a plain route (REST) or crud.redeemUndo (tRPC).
+  fs.writeFileSync(path.join(libCrudDir, "undo-contract.ts"), writeUndoContract().toString())
   fs.writeFileSync(path.join(libCrudDir, "undo.ts"), writeUndo().toString())
   fs.writeFileSync(
     path.join(libCrudDir, "undo-redeem.ts"),

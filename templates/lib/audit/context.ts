@@ -149,6 +149,8 @@ export interface RecordedAuditEvent {
   id: number;
   tableName: string;
   operation: string;
+  /** Detailed events keep the changed values; Summary events only the keys (if anything). */
+  captureMode: string;
 }
 
 /** One event to record: a group of pending rows, its payload already serialized. */
@@ -343,7 +345,7 @@ export async function closeAuditContext(trx: ${Kysely}<any>, handle: AuditContex
   for (const event of events) {
     const insert = trx.insertInto("AuditLogs").values({ ...event, action, actor, source: ${AUDIT_SOURCE_PANEL}, ...link });
 ${kyselyEventId(dialect)}
-    recorded.push({ id: Number(id), tableName: event.tableName, operation: event.operation });
+    recorded.push({ id: Number(id), tableName: event.tableName, operation: event.operation, captureMode: event.captureMode });
   }
   const marker = await trx.deleteFrom("AuditLogs").where("id", "=", handle.markerId).executeTakeFirst();
   if (Number(marker.numDeletedRows) !== 1) throw new AuditContextError("The audit context of this change couldn't be closed");
@@ -454,7 +456,7 @@ export async function closeAuditContext(tx: any, handle: AuditContextHandle | nu
       await tx.$executeRawUnsafe(statement, ...params);
       [{ id }] = await tx.$queryRawUnsafe(SQL.lastInsertId);
     }
-    recorded.push({ id: Number(id), tableName: event.tableName, operation: event.operation });
+    recorded.push({ id: Number(id), tableName: event.tableName, operation: event.operation, captureMode: event.captureMode });
   }
   const marker = await tx.$executeRawUnsafe(SQL.deleteMarker, handle.markerId);
   if (Number(marker) !== 1) throw new AuditContextError("The audit context of this change couldn't be closed");

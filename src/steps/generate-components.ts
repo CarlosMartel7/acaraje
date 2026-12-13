@@ -24,6 +24,7 @@ import writeCrudListApiCalls from '../../templates/components/routes/crud/[model
 import writeCrudListContent from '../../templates/components/routes/crud/[model]/index'
 import writeDeleteModal from '../../templates/components/routes/crud/[model]/delete-modal'
 import writeDeleteOutcome from '../../templates/components/routes/crud/[model]/delete-outcome'
+import writeUndoToast from '../../templates/components/routes/crud/[model]/undo-toast'
 import writeDuplicateModal from '../../templates/components/routes/crud/[model]/duplicate-modal'
 import writeBulkUpdatePanel from '../../templates/components/routes/crud/[model]/bulk-update-panel'
 import writeExportDialog from '../../templates/components/routes/crud/[model]/export-dialog'
@@ -120,6 +121,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/index.tsx': writeCrudListContent,
   'routes/crud/[model]/delete-modal.tsx': writeDeleteModal,
   'routes/crud/[model]/delete-outcome.ts': writeDeleteOutcome,
+  'routes/crud/[model]/undo-toast.ts': writeUndoToast,
   'routes/crud/[model]/duplicate-modal.tsx': writeDuplicateModal,
   'routes/crud/[model]/bulk-update-panel.tsx': writeBulkUpdatePanel,
   'routes/crud/[model]/export-dialog.tsx': writeExportDialog,

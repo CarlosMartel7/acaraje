@@ -148,9 +148,9 @@ export async function commitKyselyBulkUpdate(db: ${Kysely}<any>, options: Kysely
     rules: options.rules,
     reader: kyselyBulkReader(db, model, dialect),
     unsupported: () => unsupportedTable(db, model, dialect),
-    transaction: async (work) => {
+    transaction: async (work, recorded) => {
       const prepared = await ${prepareAuditContext}(db, options.audit);
-      return db.transaction().execute(async (trx) => {
+      const { outcome, events } = await db.transaction().execute(async (trx) => {
         const audited = await ${openAuditContext}(trx, prepared);
         const outcome = await work({
           tx: trx,
@@ -167,9 +167,10 @@ export async function commitKyselyBulkUpdate(db: ${Kysely}<any>, options: Kysely
             return dialect === "mysql" || Number(result.numUpdatedRows) === 1;
           },
         });
-        await ${closeAuditContext}(trx, audited);
-        return outcome;
+        return { outcome, events: await ${closeAuditContext}(trx, audited) };
       });
+      recorded?.(events);
+      return outcome;
     },
     describeError: ${describeKyselyError},
   });

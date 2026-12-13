@@ -8,6 +8,54 @@ const reversalModel = imp("reversalModel@@/lib/crud/reversals");
 const recordVersion = imp("recordVersion@@/lib/crud/duplication");
 const AuditContext = imp("t:AuditContext@@/lib/audit/context");
 const RecordedAuditEvent = imp("t:RecordedAuditEvent@@/lib/audit/context");
+const UNDO_HEADER = imp("UNDO_HEADER@@/lib/crud/undo-contract");
+const UNDO_WINDOW_MS = imp("UNDO_WINDOW_MS@@/lib/crud/undo-contract");
+const UNDO_HOLD_MS = imp("UNDO_HOLD_MS@@/lib/crud/undo-contract");
+const UndoTicket = imp("t:UndoTicket@@/lib/crud/undo-contract");
+
+/**
+ * lib/crud/undo-contract.ts: what the server and the browser share about Undo (the header, the
+ * windows, the ticket), free of server code so client components can import it.
+ */
+export const writeUndoContract = () => code`
+/** How long the toast offers Undo, in milliseconds, while the pointer or focus isn't on it. */
+export const UNDO_WINDOW_MS = 5_000;
+
+/**
+ * How long the server keeps an Undo redeemable, in milliseconds: the longest a toast paused under
+ * the pointer can keep offering it. The toast stops offering Undo before then.
+ */
+export const UNDO_HOLD_MS = 60_000;
+
+/**
+ * The REST header of an undoable write: a request asks for Undo with the value "1", and the
+ * response answers with its UndoTicket as JSON (absent when the write can't be undone). Nothing is
+ * kept for a request that doesn't ask.
+ */
+export const UNDO_HEADER = "X-Acaraje-Undo";
+
+/** What the browser receives for an undoable write: an opaque id and the windows it is good for. */
+export interface UndoTicket {
+  id: string;
+  /** How long to offer Undo, from when the write's answer arrives. */
+  windowMs: number;
+  /** How long the server accepts it, from when it answered: a paused toast must stop offering it before then. */
+  holdMs: number;
+}
+
+/** A REST response header's ticket, or null when it carries none (or something else). */
+export function readUndoTicket(header: string | null): UndoTicket | null {
+  if (!header) return null;
+  try {
+    const ticket = JSON.parse(header) as Partial<UndoTicket>;
+    return typeof ticket.id === "string" && typeof ticket.windowMs === "number" && typeof ticket.holdMs === "number"
+      ? { id: ticket.id, windowMs: ticket.windowMs, holdMs: ticket.holdMs }
+      : null;
+  } catch {
+    return null;
+  }
+}
+`;
 
 /**
  * lib/crud/undo.ts: short-lived Undo actions for single-record writes. A write that can be undone
@@ -21,42 +69,20 @@ const RecordedAuditEvent = imp("t:RecordedAuditEvent@@/lib/audit/context");
  * Nothing is added to the project's schema.
  */
 export const writeUndo = () => code`
-/** How long the toast offers Undo, in milliseconds, unless the pointer pauses it. */
-export const UNDO_WINDOW_MS = 5_000;
-
-/**
- * How long the server keeps an Undo redeemable, in milliseconds: the longest a toast paused under
- * the pointer can keep offering it. The toast decides when to stop offering Undo within it.
- */
-export const UNDO_HOLD_MS = 60_000;
+export { UNDO_HEADER, UNDO_HOLD_MS, UNDO_WINDOW_MS } from "@/lib/crud/undo-contract";
+export type { UndoTicket } from "@/lib/crud/undo-contract";
 
 /** The most Undo actions kept at once; the oldest is discarded first. */
 export const MAX_PENDING_UNDOS = 1_000;
 
-/**
- * The REST header of an undoable write: a request asks for Undo with the value "1", and the
- * response answers with its UndoTicket as JSON (absent when the write can't be undone). Nothing is
- * kept for a request that doesn't ask.
- */
-export const UNDO_HEADER = "X-Acaraje-Undo";
-
 /** Whether a REST write asks for Undo: its request carries UNDO_HEADER with the value "1". */
 export function wantsUndo(req: Request): boolean {
-  return req.headers.get(UNDO_HEADER) === "1";
+  return req.headers.get(${UNDO_HEADER}) === "1";
 }
 
 /** The REST response headers carrying \`ticket\`: none when the write can't be undone. */
-export function undoHeaders(ticket: UndoTicket | null): Record<string, string> {
-  return ticket ? { [UNDO_HEADER]: JSON.stringify(ticket) } : {};
-}
-
-/** What the browser receives for an undoable write: an opaque id and the windows it is good for. */
-export interface UndoTicket {
-  id: string;
-  /** How long to offer Undo, from when the write's answer arrives. */
-  windowMs: number;
-  /** How long the server accepts it, from the same moment: a paused toast must stop offering it by then. */
-  holdMs: number;
+export function undoHeaders(ticket: ${UndoTicket} | null): Record<string, string> {
+  return ticket ? { [${UNDO_HEADER}]: JSON.stringify(ticket) } : {};
 }
 
 /** The inverse an Undo runs: a reversal without its action and actor, which redemption supplies. */
@@ -94,17 +120,17 @@ function discard(id: string): void {
  * Keeps \`reversal\` redeemable by \`actor\` for UNDO_HOLD_MS and answers with its ticket. Null
  * without a verified account: an Undo always belongs to one.
  */
-export function issueUndo(actor: string | null, reversal: UndoableReversal, now = Date.now()): UndoTicket | null {
+export function issueUndo(actor: string | null, reversal: UndoableReversal, now = Date.now()): ${UndoTicket} | null {
   if (!actor) return null;
   // The oldest go first (a Map keeps insertion order), so memory stays bounded.
   while (pending.size >= MAX_PENDING_UNDOS) discard(pending.keys().next().value!);
   // 192 random bits from Web Crypto (Node and every edge runtime), as hex.
   const id = Array.from(crypto.getRandomValues(new Uint8Array(24)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  const timer = setTimeout(() => pending.delete(id), UNDO_HOLD_MS);
+  const timer = setTimeout(() => pending.delete(id), ${UNDO_HOLD_MS});
   // The timer only discards data: it never keeps the server process alive.
   (timer as { unref?: () => void }).unref?.();
-  pending.set(id, { actor, reversal, expiresAt: now + UNDO_HOLD_MS, timer });
-  return { id, windowMs: UNDO_WINDOW_MS, holdMs: UNDO_HOLD_MS };
+  pending.set(id, { actor, reversal, expiresAt: now + ${UNDO_HOLD_MS}, timer });
+  return { id, windowMs: ${UNDO_WINDOW_MS}, holdMs: ${UNDO_HOLD_MS} };
 }
 
 /**
@@ -215,7 +241,7 @@ export async function undoableWrite<Tx, T>(
   request: UndoableWrite<Tx, T>,
   run: (work: (tx: Tx) => Promise<T & {}>) => Promise<{ result: T & {}; events: ${RecordedAuditEvent}[] }>,
   state: (tx: Tx) => UndoState,
-): Promise<{ result: T; undo: UndoTicket | null }> {
+): Promise<{ result: T; undo: ${UndoTicket} | null }> {
   const found = request.undoable && request.audit.actor ? ${reversalModel}(request.model) : null;
   const model = found?.ok ? found.model : null;
   let change: UndoableChange | null = null;

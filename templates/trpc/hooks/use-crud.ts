@@ -13,6 +13,8 @@ const BulkPreviewResult = imp("t:BulkPreviewResult@@/lib/crud/bulk-records")
 const BulkCommitResult = imp("t:BulkCommitResult@@/lib/crud/bulk-records")
 const BulkRequest = imp("t:BulkRequest@@/lib/crud/bulk-records")
 const BulkReviewed = imp("t:BulkReviewed@@/lib/crud/bulk-records")
+const UndoTicket = imp("t:UndoTicket@@/lib/crud/undo-contract")
+const ReversalOutcome = imp("t:ReversalOutcome@@/lib/crud/reversals")
 
 // tRPC flavor of templates/query/hooks/use-crud.ts — same exports, same return shapes.
 export const writeTrpcUseCrudHook = () => code`
@@ -106,6 +108,83 @@ export function useCrudUpdate(model: string, id: string) {
     onSuccess: (updated) => {
       queryClient.invalidateQueries(modelFilter);
       queryClient.setQueryData(trpc.crud.get.queryKey({ model, id }), updated);
+    },
+  });
+}
+
+/** A single-record write made offering Undo: its result, and the ticket (null when it can't be undone). */
+export interface Undoable<T> {
+  result: T;
+  undo: ${UndoTicket} | null;
+}
+
+/** useCrudCreate, offering Undo: answers { result, undo }. */
+export function useCrudCreateWithUndo(model: string) {
+  const trpcClient = ${useTRPCClient}();
+  const queryClient = ${useQueryClient}();
+  const modelFilter = useCrudModelFilter(model);
+  return ${useMutation}({
+    mutationFn: async (data: Record<string, unknown>) =>
+      (await trpcClient.crud.createWithUndo.mutate({ model, data })) as unknown as Undoable<Crud.RecordRow>,
+    onSuccess: () => {
+      queryClient.invalidateQueries(modelFilter);
+    },
+  });
+}
+
+/** useCrudUpdate, offering Undo: answers { result, undo }. */
+export function useCrudUpdateWithUndo(model: string, id: string) {
+  const trpcClient = ${useTRPCClient}();
+  const trpc = ${useTRPC}();
+  const queryClient = ${useQueryClient}();
+  const modelFilter = useCrudModelFilter(model);
+  return ${useMutation}({
+    mutationFn: async (data: Record<string, unknown>) =>
+      (await trpcClient.crud.updateWithUndo.mutate({ model, id, data })) as unknown as Undoable<Crud.RecordRow>,
+    onSuccess: ({ result }) => {
+      queryClient.invalidateQueries(modelFilter);
+      queryClient.setQueryData(trpc.crud.get.queryKey({ model, id }), result);
+    },
+  });
+}
+
+/** Deletes one record offering Undo: answers { result, undo }. */
+export function useCrudDeleteWithUndo(model: string) {
+  const trpcClient = ${useTRPCClient}();
+  const queryClient = ${useQueryClient}();
+  const modelFilter = useCrudModelFilter(model);
+  return ${useMutation}({
+    mutationFn: async (id: string) => (await trpcClient.crud.deleteWithUndo.mutate({ model, id })) as unknown as Undoable<{ success: true }>,
+    onSuccess: () => {
+      queryClient.invalidateQueries(modelFilter);
+    },
+  });
+}
+
+/**
+ * Redeems an Undo ticket (undo.redeem). A refusal throws an Error whose reason says why
+ * (unavailable, changed, key-in-use, related-records, ...). Success refreshes the model's lists
+ * and records, and the reversed record's history.
+ */
+export function useCrudUndo(model: string) {
+  const trpcClient = ${useTRPCClient}();
+  const trpc = ${useTRPC}();
+  const queryClient = ${useQueryClient}();
+  const modelFilter = useCrudModelFilter(model);
+  return ${useMutation}({
+    mutationFn: async (ticketId: string) => {
+      try {
+        return (await trpcClient.undo.redeem.mutate({ id: ticketId })) as unknown as ${ReversalOutcome};
+      } catch (err) {
+        const reason = (err as { data?: { reason?: unknown } } | null)?.data?.reason;
+        throw Object.assign(err instanceof Error ? err : new Error(String(err)), { reason: typeof reason === "string" ? reason : undefined });
+      }
+    },
+    onSuccess: (outcome) => {
+      // The record as stored now, for a page showing it (an edit form); refetched with the rest.
+      if (outcome.record) queryClient.setQueryData(trpc.crud.get.queryKey({ model, id: outcome.id }), outcome.record as Crud.RecordRow);
+      void queryClient.invalidateQueries(modelFilter);
+      void queryClient.invalidateQueries({ queryKey: trpc.audit.history.infiniteQueryKey({ model: outcome.model, id: outcome.id }) });
     },
   });
 }

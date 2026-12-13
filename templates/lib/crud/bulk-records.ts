@@ -27,6 +27,7 @@ const resolveListQuery = imp("resolveListQuery@@/lib/crud/resolve-filters");
 const ResolvedGroup = imp("t:ResolvedGroup@@/lib/crud/resolve-filters");
 const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
 const parsedSchema = imp("parsedSchema@@/lib/parsed-schema");
+const RecordedAuditEvent = imp("t:RecordedAuditEvent@@/lib/audit/context");
 
 // Written to lib/crud/bulk-records.ts: the Bulk Update workflow both ORMs run, against the small
 // reader (and, to commit, writer) each adapter provides (lib/crud/prisma-bulk-update.ts or
@@ -434,6 +435,11 @@ export type BulkCommitResult =
        * verified trigger catalog; given only with \`stored\` differences and when the catalog names them.
        */
       triggers?: string[];
+      /**
+       * Whether the audit log kept this update's changed values (a Detailed UPDATE event), so an
+       * updated record's History can revert its part of it. Absent when nothing was audited.
+       */
+      revertible?: boolean;
       counts: { updated: number; match: number };
     }
   /** Nothing was written: these reviewed records need the admin's decision. */
@@ -530,8 +536,11 @@ export interface BulkCommitOptions {
   reader: BulkReader;
   /** Why this database can't run the attempt atomically, or null when it can. */
   unsupported?(): Promise<string | null>;
-  /** Runs the work in one database transaction, rolled back if it throws. */
-  transaction<T>(work: (store: BulkStore) => Promise<T>): Promise<T>;
+  /**
+   * Runs the work in one database transaction, rolled back if it throws. \`recorded\` receives the
+   * audit events the transaction recorded, once it commits.
+   */
+  transaction<T>(work: (store: BulkStore) => Promise<T>, recorded?: (events: ${RecordedAuditEvent}[]) => void): Promise<T>;
   /** The adapter's reading of a constraint error. */
   describeError(err: unknown): { kind: "unique" | "reference"; detail?: string } | null;
   now?: Date;
@@ -687,8 +696,9 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
   const filter = target.mode === "filter" ? resolveTargetFilter(config.model, target.filters) : null;
   const columns = reviewColumns(config.model, changes);
 
+  let events: ${RecordedAuditEvent}[] = [];
   try {
-    return await options.transaction(async (store): Promise<BulkCommitResult> => {
+    const result = await options.transaction(async (store): Promise<BulkCommitResult> => {
       const read = await readTarget(config, target, store.reader, columns, options.limit);
       if ("status" in read) return read;
 
@@ -741,7 +751,11 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
         ...(triggers.length > 0 ? { triggers } : {}),
         counts: { updated: updated.length, match: matching.length },
       };
+    }, (recorded) => {
+      events = recorded;
     });
+    if (result.status !== "updated" || events.length === 0) return result;
+    return { ...result, revertible: events.some((event) => event.operation === "UPDATE" && event.captureMode === "Detailed") };
   } catch (err) {
     if (err instanceof RowWriteFailure) {
       const described = options.describeError(err.cause);
