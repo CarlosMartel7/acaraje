@@ -67,7 +67,6 @@ import writeAuditContract from '../../templates/lib/audit/contract'
 import { writeAuditActor, writeAuditContext } from '../../templates/lib/audit/context'
 import { writeAuditDatabase, writeAuditQueries } from '../../templates/lib/audit/queries'
 import writeAuditTriggers from '../../templates/lib/audit/triggers'
-import { writeAuditEventRoute, writeAuditListRoute, writeRecordHistoryRoute } from '../../templates/api/audit/routes'
 import { writeAuditEventRoute, writeAuditListRoute, writeRecordHistoryRoute, writeRestoreRoute } from '../../templates/api/audit/routes'
 import writeAuditRestorePlan from '../../templates/lib/audit/restore-plan'
 import writeAuditRestore from '../../templates/lib/audit/restore'
@@ -301,7 +300,7 @@ function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-
   fs.writeFileSync(path.join(auditDir, "database.ts"), writeAuditDatabase(orm).toString())
   fs.writeFileSync(path.join(auditDir, "triggers.ts"), writeAuditTriggers().toString())
   // Record History: each model's audit identity, from this schema, and the record lookup.
-  fs.writeFileSync(path.join(auditDir, "record-history.ts"), writeAuditRecordHistory(schema).toString())
+  fs.writeFileSync(path.join(auditDir, "record-history.ts"), writeAuditRecordHistory().toString())
   // Record History's Revert: which edits it can revert, and the revert on the project's client.
   fs.writeFileSync(path.join(auditDir, "restore-plan.ts"), writeAuditRestorePlan().toString())
   fs.writeFileSync(path.join(auditDir, "restore.ts"), writeAuditRestore(orm, dialect).toString())
