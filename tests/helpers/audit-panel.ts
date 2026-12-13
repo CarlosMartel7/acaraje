@@ -6,7 +6,7 @@ import writeTrpcInit from "../../templates/trpc/server/init";
 import { ApiLayer } from "../../src/shared/api-layer";
 import { loadGeneratedModule, nextServerStub, TEST_ACTOR, TRPCErrorStub } from "./generated-module";
 
-// A generated panel's write, audit and record history APIs, called the way its UI calls them, for the Audit Logs
+// A generated panel's write, Bulk Update, audit and record history APIs, called the way its UI calls them, for the Audit Logs
 // end-to-end tests (tests/audit-panel-e2e.test.ts on SQLite, tests/audit-db on every database).
 // The panel's own route handlers or tRPC routers run, with its own server/trpc/init.ts and
 // lib/audit/actor.ts; only the database client, Next.js and the session are provided.
@@ -127,6 +127,11 @@ export function auditPanel({ dir, api, model, client, readRow }: AuditPanelOptio
     remove: (id: number): Promise<Answer> => (crud ? viaTrpc(() => crud.delete.call({ model, id: String(id) })) : byId().DELETE({}, params(id))),
     removeMany: (ids: number[]): Promise<Answer> =>
       crud ? viaTrpc(() => crud.deleteMany.call({ model, ids: ids.map(String) })) : index().DELETE(json({ ids })),
+    /** A Bulk Update request: REST's PATCH with its intent, or tRPC's bulkPreview and bulkUpdate. */
+    bulk: (intent: "preview" | "commit", request: Record<string, unknown>): Promise<Answer> =>
+      crud
+        ? viaTrpc(() => crud[intent === "preview" ? "bulkPreview" : "bulkUpdate"].call({ model, ...request }))
+        : index().PATCH(json({ intent, ...request })),
     importBatch: (requestId: string, work: (trx: any) => Promise<unknown>, context?: unknown) =>
       route("lib/import/ledger.ts").runImportBatch(requestId, model, work, context),
     /** Audit Logs' list or an event's detail; input values may be text, as a query string sends them. */

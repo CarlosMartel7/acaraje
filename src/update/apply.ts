@@ -80,7 +80,7 @@ export function stageGeneratedState(config: UpdateConfig, plan: UpdatePlan, stag
   const schema = plan.currentSchema;
   fs.mkdirSync(stagingDir, { recursive: true });
   createFolderStructure(config.panelName, schema, config.api, stagingDir);
-  generateCRUD(schema, config.orm, config.api, stagingDir, config.design.FIELDS.config.mappings);
+  generateCRUD(schema, config.orm, config.api, stagingDir, config.design.FIELDS.config.mappings, config.protectedRoutes);
   generateSeeder(schema, config.api, stagingDir);
   generateSchemaMetadata(schema, config.orm, stagingDir);
   generateTriggers(config.panelName, panelDialect(config, plan.parsedSchema), config.orm, stagingDir);

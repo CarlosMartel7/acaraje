@@ -821,6 +821,145 @@ again.
 A route protected in `acaraje-design.json` keeps its code, so a model whose `[id]` route (REST) or
 handlers (tRPC) are protected doesn't get duplication until you adopt the regenerated code.
 
+## Bulk Update
+
+Bulk Update applies the same changes to several records of a model at once.
+
+### What can be changed
+
+Records are addressed by their `id` column, the same one the record pages use. A model without a
+single `id` column that identifies one record (a composite primary key, say) can't be bulk
+updated, and the panel says why.
+
+Writable scalar and enum fields can be changed. The record's keys, relationships and foreign keys,
+values the database writes itself (computed and identity columns, `@updatedAt`), the
+`createdAt`/`updatedAt` timestamps, audit fields (`createdBy`, `deletedAt`, ...), credentials
+(passwords, hashes, tokens, secrets), file fields and unsupported types (JSON, binary) are left
+out. The server enforces this on every request, whatever the panel sends.
+
+For each field, a bulk change either leaves it unchanged, sets a value (an empty string is a
+value), or clears a nullable field to NULL. Values are read like Data Import's JSON values: whole
+numbers for integer fields, `true`/`false` for booleans, ISO 8601 for dates and date-times, one of
+the allowed values for enums, `#RRGGBB` for color fields. Date-only fields (SQL `DATE`, Prisma
+`@db.Date`) also offer **Current date**: the date it is in your browser's time zone when you
+review the update, resolved once for every record.
+
+One update changes at most 100 records. Set `ACARAJE_BULK_UPDATE_MAX_RECORDS` in the panel's `.env`
+to change that limit; every update runs in one transaction, so raise it only as far as your
+database's lock and request timeouts allow.
+
+The limit bounds every read too: a filter is read at most one record past it (records can start
+matching while a review is read), and a retry's list of records is checked against it before the
+database is queried.
+
+### In the panel
+
+The record table offers **Update N selected** next to Delete selected while records are checked
+(across pages), and **Update by filter** beside the filters. Update by filter starts from a copy
+of the table's active filters that you can change without touching the table's own; the search
+box isn't part of it. Both open the same panel: add the fields to change, choose for each whether
+to set a value, clear it to NULL (nullable fields) or use Current date (date-only fields), then
+review. Fields that can't be changed in bulk are listed with the reason. When a model can't be
+bulk updated at all, both actions are disabled, and hovering them says why.
+
+The review lists every targeted record with its current and proposed values, and counts the
+records that will change, already match and are excluded. When nothing would change, it says so
+and offers to go back to the form. A filter that matches every record of the model asks you to
+confirm that once more. The draft lasts while the panel is open: Back to edit keeps it, and
+closing the panel discards it without changing the table's selection or filters.
+
+### Review, then confirm
+
+Every update starts with a review: the exact records it targets (your selection, or every record
+the filter matches, across pages), their current values for the fields it writes, the proposed
+values, and how many records would change, already match or are excluded. Nothing is written
+until you confirm, and a confirmed update applies to exactly the reviewed records.
+
+Confirm sends exactly the changes the review shows. If you edit the form while a review is loading,
+that review is discarded when it arrives and you review again.
+
+A confirmed update runs in one transaction, recorded in Audit Logs as an Update. Inside it, each
+reviewed record is read again (and locked, on PostgreSQL and MySQL). The update stops, with
+nothing written, when a record:
+
+- no longer exists, or no longer matches the filter (records that started matching after the
+  review are never included);
+- changed since the review in a field the update writes (changes to other fields don't matter);
+- would hold the same unique value as another record of the update;
+- is refused by your own update rules (see below), or by a database constraint on its own
+  statement;
+- isn't updated by the database even though its statement succeeded: a trigger skipped it
+  (PostgreSQL and SQLite triggers can; MySQL's can only fail the statement).
+
+The update then names those records and leaves you to decide. When the database refuses the
+update without naming a record, the whole update fails, and nothing is changed. Records that
+already hold every value are skipped, so their timestamps and triggers aren't touched. If the
+update uses **Current date** and local midnight passes before you confirm, it asks you to confirm
+the new date first.
+
+### After the update
+
+A saved update shows how many records were updated, already matched or were excluded, with an
+expandable list of every record and what happened to it. The table refreshes with the stored
+values. After **Update N selected**, the updated and matching records leave the selection and the
+excluded ones stay selected; canceling leaves the selection as it was.
+
+The updated records are read back inside the same transaction. When the database stored a value
+other than the one submitted (a trigger rewrote it, or the column's type changed it), the result
+lists those records with the stored and submitted values side by side; they still count as updated.
+The result names the table's triggers as the likely cause only when the last verified trigger catalog
+lists enabled triggers that run on update for that table. The table is the one the database wrote,
+as the database identifies it inside the update: on PostgreSQL its schema and exact name (`Employee`
+and `employee` are different tables), on MySQL the current database (names compared as its
+`lower_case_table_names` setting does), and on SQLite its name in any case. Otherwise, or when the
+table can't be identified, it gives no cause.
+
+The confirm button is disabled while the update is being sent, so one confirmation sends one
+request. If the response is lost (the connection drops, or the server fails without answering), the
+panel can't know whether the update was saved. It says so, reloads the records and reviews the
+remaining differences afresh; nothing is sent again until you confirm that new review.
+
+Both automatic re-reviews (after a lost response, and after midnight) stay within the records of the
+review you confirmed: records that started matching the filter since are left out until you change
+the filter, which starts a new update.
+
+### When an update pauses
+
+A paused update lists the records that stopped it, with their latest values next to the reviewed
+and proposed ones. For each record you can exclude it, or give it its own value, a NULL clear or
+**Leave unchanged** on any field the update writes. **Update remaining** excludes every listed
+record at once. **Edit shared values** goes back to the form: the records' own values stay for
+the fields still in the update, and those of a removed field are discarded.
+
+Every retry is a new update: it is reviewed again (showing the latest values) and confirmed again
+before anything is written, and it may find new conflicts. A retry stays within the records of the
+first review, so records that start matching a filter later are never pulled in, and those that
+stop matching are left out. Changing the filter starts over with a new target.
+
+On MySQL, Bulk Update needs tables that can roll back a failed update (InnoDB). On a table using
+another storage engine, it is unavailable and says why.
+
+### Your own update rules
+
+The panel's own checks (eligible fields, value types, the limit) always apply. To add rules of
+your own, fill in `BULK_RULES` in the model's bulk handler (`app/api/crud/<Model>/route.ts`, or
+`server/trpc/routers/crud/models/<Model>.ts` with tRPC) and protect that route in
+`acaraje-design.json`. Its `checkRow` runs inside the update's transaction for every record the
+update would change, before anything is written, and can refuse a record with a message:
+
+```ts
+const BULK_RULES: BulkUpdateRules | null = {
+  checkRow: (tx, { id, before, changes }) =>
+    Number(changes.salary) > 10_000 ? "Salaries over 10,000 need a director's approval" : null,
+};
+```
+
+With REST, a model whose record route (`Product/[id]`) is protected but whose collection route
+(`Product`) isn't may enforce rules of its own in its single-record update, which Bulk Update
+would bypass. Its regenerated collection route sets `BULK_RULES` to `null`, which keeps Bulk
+Update off for the model until you add those rules there. A protected route written before Bulk
+Update existed doesn't offer it until you adopt the regenerated code.
+
 ## Audit Logs
 
 Audit Logs records changes to the tables you choose, made from the panel or from anywhere else

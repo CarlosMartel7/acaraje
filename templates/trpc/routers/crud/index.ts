@@ -63,6 +63,27 @@ const relationFilter: ${z}.ZodType<Crud.RelationFilter> = ${z}.lazy(() =>
   }),
 );
 
+// A bulk request's shape is checked against the model by lib/crud/bulk-records.ts in the handler.
+const bulkInput = modelInput.extend({
+  target: ${z}.unknown(),
+  changes: ${z}.unknown(),
+  timeZone: ${z}.string().optional(),
+  overrides: ${z}.unknown().optional(),
+});
+
+/** The model's handlers, when they implement Bulk Update; a protected handler file written before
+ *  it existed doesn't. */
+function bulkHandlers(model: string): Required<Pick<${CrudHandlers}, "bulkPreview" | "bulkUpdate">> {
+  const handlers = handlersFor(model);
+  if (!handlers.bulkPreview || !handlers.bulkUpdate) {
+    throw new ${TRPCError}({
+      code: "PRECONDITION_FAILED",
+      message: \`Bulk Update isn't available for \${model}: its protected handlers predate Bulk Update\`,
+    });
+  }
+  return handlers as Required<Pick<${CrudHandlers}, "bulkPreview" | "bulkUpdate">>;
+}
+
 export const crudRouter = ${router}({
   list: ${protectedProcedure}
     .input(
@@ -127,6 +148,23 @@ export const crudRouter = ${router}({
         });
       }
       return handlers.duplicate(id, request);
+    }),
+
+  /** Bulk Update's read-only review of a change (see lib/crud/bulk-records.ts). A mutation, since
+   *  a selection of ids doesn't belong in a URL; nothing is written. */
+  bulkPreview: ${protectedProcedure}
+    .input(bulkInput)
+    .mutation(({ input }) => {
+      const { model, ...request } = input;
+      return bulkHandlers(model).bulkPreview(request);
+    }),
+
+  /** Bulk Update's confirmed write of a reviewed change (see lib/crud/bulk-records.ts). */
+  bulkUpdate: ${protectedProcedure}
+    .input(bulkInput.extend({ reviewed: ${z}.unknown() }))
+    .mutation(({ input }) => {
+      const { model, ...request } = input;
+      return bulkHandlers(model).bulkUpdate(request);
     }),
 });
 `

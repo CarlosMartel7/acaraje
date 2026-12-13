@@ -1,4 +1,5 @@
 import { code, imp } from "ts-poet";
+import { writeBulkRulesDeclaration } from "../../../lib/crud/bulk-records";
 import { recordIdKind } from "../../../lib/crud/record-ids";
 
 const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
@@ -18,6 +19,10 @@ const parseRecordId = imp("parseRecordId@@/lib/crud/record-ids");
 const parseRecordIds = imp("parseRecordIds@@/lib/crud/record-ids");
 const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
 const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
+const previewPrismaBulkUpdate = imp("previewPrismaBulkUpdate@@/lib/crud/prisma-bulk-update");
+const commitPrismaBulkUpdate = imp("commitPrismaBulkUpdate@@/lib/crud/prisma-bulk-update");
+const BulkUpdateError = imp("BulkUpdateError@@/lib/crud/bulk-records");
+const readBulkUpdateLimit = imp("readBulkUpdateLimit@@/lib/crud/bulk-update");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -68,6 +73,27 @@ function recordIds(raw: string[]) {
 function rethrowFieldError(err: unknown): void {
   if (!(err instanceof ${FieldValidationError})) return;
   throw new ${TRPCError}({ code: err.status === 503 ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_CONTENT", message: err.message, cause: err });
+}
+
+${writeBulkRulesDeclaration(false)}
+// Bulk Update (lib/crud/bulk-records.ts): this model's options, with the server's per-attempt limit.
+function bulkOptions() {
+  return {
+    model: MODEL,
+    delegate: ${JSON.stringify(modelVar)},
+    limit: ${readBulkUpdateLimit}(process.env.ACARAJE_BULK_UPDATE_MAX_RECORDS),
+    caseInsensitive: ${caseInsensitive},
+    rules: BULK_RULES,
+  };
+}
+
+// A bulk request that can't be handled keeps its message; anything else stays in the server log,
+// since a driver's message can carry hosts, credentials or row values.
+function rethrowBulkError(err: unknown): never {
+  if (err instanceof ${BulkUpdateError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });
+  if (err instanceof ${AuditEventTooLargeError}) throw new ${TRPCError}({ code: "PAYLOAD_TOO_LARGE", message: err.message });
+  console.error("Bulk update failed", err);
+  throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "Bulk update failed" });
 }
 
 export const handlers: ${CrudHandlers} = {
@@ -184,6 +210,28 @@ export const handlers: ${CrudHandlers} = {
       // Unexpected: the driver's message can carry hosts, credentials or row values, so it stays in the server log.
       console.error("Failed to duplicate record", err);
       throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "Failed to duplicate record" });
+    }
+  },
+
+  async bulkPreview(request) {
+    try {
+      return await ${previewPrismaBulkUpdate}(${prismaClient}, { ...bulkOptions(), request });
+    } catch (err) {
+      rethrowBulkError(err);
+    }
+  },
+
+  async bulkUpdate(request) {
+    try {
+      return await ${commitPrismaBulkUpdate}(${prismaClient}, {
+        ...bulkOptions(),
+        request,
+        table: ${JSON.stringify(model.mapName ?? model.name)},
+        provider: ${JSON.stringify(schema.datasource?.provider ?? "unknown")},
+        audit: await ${panelAuditContext}("Update"),
+      });
+    } catch (err) {
+      rethrowBulkError(err);
     }
   },
 

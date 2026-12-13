@@ -20,6 +20,8 @@ const findExportSource = imp("findExportSource@@/lib/export/columns")
 const selectExportColumns = imp("selectExportColumns@@/lib/export/columns")
 const ExportColumn = imp("t:ExportColumn@@/lib/export/columns")
 const modelFieldMappings = imp("modelFieldMappings@@/lib/crud/field-mappings")
+const buildBulkSchema = imp("buildBulkSchema@@/lib/crud/bulk-update")
+const findBulkModel = imp("findBulkModel@@/lib/crud/bulk-update")
 
 export const writeCrudListApiCalls = () => code`
 /** A duplication in progress on one row: the inline confirmation, or the Edit before modal. */
@@ -74,6 +76,10 @@ export default function AcarajeCalls_crud() {
     const unavailable = plan ? null : "This model can't be duplicated";
     return { plan, unavailable, fields: modelDef.fields, enums: schemaData.enums };
   }, [schemaData, modelDef]);
+
+  // Bulk Update's rules for this model (the same derivation the bulk handlers run): which fields
+  // the panel offers, or why the model can't be bulk updated. Null while the schema loads.
+  const bulk = ${useMemo}(() => (schemaData && modelDef ? ${findBulkModel}(${buildBulkSchema}(schemaData), modelDef.name) : null), [schemaData, modelDef]);
 
   const [duplicating, setDuplicating] = ${useState}<DuplicationState | null>(null);
 
@@ -151,6 +157,7 @@ export default function AcarajeCalls_crud() {
     confirmDuplicate,
     duplicateLoading: duplicateMutation.isPending,
     duplicateError: duplicateMutation.error ? (duplicateMutation.error as Error).message : null,
+    bulk,
   };
 }
 `.toString({ prefix: '"use client";' });
