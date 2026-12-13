@@ -230,14 +230,14 @@ export function useCrudDelete(model: string) {
   });
 }
 
-/** A Bulk Update request (lib/crud/bulk-records.ts); a confirmed one carries back its review. */
-export type CrudBulkInput = ${BulkRequest} & { reviewed?: ${BulkReviewed} };
+/** A confirmed Bulk Update carries back its review. */
+export type CrudBulkInput = ${BulkRequest} & { reviewed: ${BulkReviewed} };
 
 /** The read-only review of a bulk change. Nothing is written. */
 export function useCrudBulkPreview(model: string) {
   const trpcClient = ${useTRPCClient}();
   return ${useMutation}({
-    mutationFn: async (request: CrudBulkInput) => (await trpcClient.crud.bulkPreview.mutate({ model, ...request })) as ${BulkPreviewResult},
+    mutationFn: async (request: ${BulkRequest}) => (await trpcClient.crud.bulkPreview.mutate({ model, ...request })) as ${BulkPreviewResult},
   });
 }
 
