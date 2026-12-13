@@ -81,12 +81,19 @@ function panel(orm: "prisma" | "pure-sql", snapshot: SchemaMetadata.ViewSnapshot
 
 const authorized = { requireAuthResponse: async () => ({ session: { username: "admin", exp: 0 } }) };
 
-function sqlitePrisma(ddl: string) {
+function sqlitePrisma(ddl: string, queries: string[] = []) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { DatabaseSync } = require("node:sqlite");
   const database = new DatabaseSync(":memory:");
   database.exec(ddl);
-  return { $queryRawUnsafe: async (query: string, ...params: unknown[]) => database.prepare(query).all(...params) };
+  const client: any = {
+    $queryRawUnsafe: async (query: string, ...params: unknown[]) => {
+      queries.push(query);
+      return database.prepare(query).all(...params);
+    },
+    $transaction: async <T>(work: (tx: any) => Promise<T>) => work(client),
+  };
+  return client;
 }
 
 function exportRoute(dir: string, database: Record<string, unknown>) {
@@ -257,4 +264,29 @@ INSERT INTO "CustomerDirectory" VALUES ('secret', 'x@example.com', '2026-01-01 0
   expect(res.status).toBe(409);
   expect(res.body.error).toContain("is no longer a view");
   expect((await post(route, ID.directory, { format: "json", preview: true })).status).toBe(409);
+});
+
+test.each(["prisma", "pure-sql"] as const)("a large over-budget view is measured before its values are selected (%s)", async (orm) => {
+  const largeDdl = `CREATE TABLE LargeRows (id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
+INSERT INTO LargeRows VALUES (1, printf('%2097152d', 0)), (2, printf('%2097152d', 0));
+CREATE VIEW LargeExport AS SELECT payload FROM LargeRows;`;
+  const largeSnapshot = await snapshotOf(largeDdl);
+  const dir = panel(orm, largeSnapshot);
+  const queries: string[] = [];
+  const database = orm === "prisma"
+    ? { "@/lib/prisma": { prisma: sqlitePrisma(largeDdl, queries) } }
+    : { "@/lib/db": { db: createSqliteKysely(largeDdl, queries).db } };
+  const route = exportRoute(dir, database);
+  const previous = process.env.ACARAJE_EXPORT_MAX_BYTES;
+  process.env.ACARAJE_EXPORT_MAX_BYTES = "1024";
+  try {
+    const response = await post(route, "/LargeExport", { format: "csv" });
+    expect(response.status).toBe(422);
+    expect(response.body).toMatchObject({ code: "byte-limit" });
+    expect(queries.some((query) => /length\s*\(/i.test(query))).toBe(true);
+    expect(queries.some((query) => /SELECT\s+"v"\."payload"/i.test(query))).toBe(false);
+  } finally {
+    if (previous === undefined) delete process.env.ACARAJE_EXPORT_MAX_BYTES;
+    else process.env.ACARAJE_EXPORT_MAX_BYTES = previous;
+  }
 });

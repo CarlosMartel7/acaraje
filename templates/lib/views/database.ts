@@ -46,6 +46,17 @@ export const viewQueryBuilder: ${Kysely}<any> = ${db};
 export async function runViewQuery<R = Record<string, unknown>>(query: ${CompiledQuery}): Promise<R[]> {
   return (await ${db}.executeQuery<R>(query)).rows;
 }
+
+export type ViewQueryRunner = (query: ${CompiledQuery}) => Promise<Record<string, unknown>[]>;
+
+/** Runs all page and export reads on one transaction snapshot. */
+export function withViewExportSnapshot<T>(work: (run: ViewQueryRunner) => Promise<T>): Promise<T> {
+  const read = (trx: ${Kysely}<any>) => work(async (query) => (await trx.executeQuery<Record<string, unknown>>(query)).rows);
+  const transaction = ${db}.transaction();
+  return VIEW_DIALECT === "sqlite"
+    ? transaction.execute(read)
+    : transaction.setIsolationLevel("repeatable read").setAccessMode("read only").execute(read);
+}
 `;
   }
 
@@ -69,6 +80,17 @@ export const viewQueryBuilder = new ${Kysely}<any>({
 /** Runs a compiled view query through Prisma, with its parameters bound, and returns its rows. */
 export async function runViewQuery<R = Record<string, unknown>>(query: ${CompiledQuery}): Promise<R[]> {
   return (await ${prisma}.$queryRawUnsafe(query.sql, ...query.parameters)) as R[];
+}
+
+export type ViewQueryRunner = (query: ${CompiledQuery}) => Promise<Record<string, unknown>[]>;
+
+/** Runs all page and export reads on one transaction snapshot. */
+export function withViewExportSnapshot<T>(work: (run: ViewQueryRunner) => Promise<T>): Promise<T> {
+  const isolationLevel = VIEW_DIALECT === "sqlite" ? "Serializable" : "RepeatableRead";
+  return ${prisma}.$transaction(
+    (tx) => work((query) => tx.$queryRawUnsafe(query.sql, ...query.parameters) as Promise<Record<string, unknown>[]>),
+    { isolationLevel, timeout: 120_000 },
+  );
 }
 `;
 };

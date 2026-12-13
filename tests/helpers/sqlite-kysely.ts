@@ -6,7 +6,7 @@ import { Kysely, SqliteDialect } from "kysely";
  * `node:sqlite` only binds numbers, strings, bigints, buffers and null, so value-binding bugs
  * reproduce here the same way they do in a generated panel.
  */
-export function createSqliteKysely(schemaSql: string): { db: Kysely<any>; close: () => void } {
+export function createSqliteKysely(schemaSql: string, queries?: string[]): { db: Kysely<any>; close: () => void } {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { DatabaseSync } = require("node:sqlite");
   const sqlite = new DatabaseSync(":memory:");
@@ -14,6 +14,7 @@ export function createSqliteKysely(schemaSql: string): { db: Kysely<any>; close:
 
   const database = {
     prepare(sql: string) {
+      queries?.push(sql);
       const statement = sqlite.prepare(sql);
       return {
         reader: statement.columns().length > 0,

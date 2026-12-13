@@ -3,16 +3,18 @@ import { code, imp } from "ts-poet";
 const sql = imp("sql@kysely");
 const buildKyselyWhere = imp("buildKyselyWhere@@/lib/crud/kysely-filters");
 const applyKyselyOrder = imp("applyKyselyOrder@@/lib/crud/kysely-filters");
+const readExportRows = imp("readExportRows@@/lib/export/read");
 const viewExportSource = imp("viewExportSource@@/lib/views/export-source");
 const resolveExportRequest = imp("resolveExportRequest@@/lib/export/request");
 const rowLimitError = imp("rowLimitError@@/lib/export/request");
 const ResolvedExport = imp("t:ResolvedExport@@/lib/export/request");
 const ExportSelection = imp("t:ExportSelection@@/lib/export/request");
 const ExportByteBudget = imp("ExportByteBudget@@/lib/export/budget");
-const valueBytes = imp("valueBytes@@/lib/export/budget");
+const ViewQueryRunner = imp("t:ViewQueryRunner@@/lib/views/database");
 const VIEW_DIALECT = imp("VIEW_DIALECT@@/lib/views/database");
 const viewQueryBuilder = imp("viewQueryBuilder@@/lib/views/database");
 const runViewQuery = imp("runViewQuery@@/lib/views/database");
+const withViewExportSnapshot = imp("withViewExportSnapshot@@/lib/views/database");
 const findView = imp("findView@@/lib/views/catalog");
 const viewFilterSchema = imp("viewFilterSchema@@/lib/views/filters");
 const viewSource = imp("viewSource@@/lib/views/read");
@@ -29,9 +31,8 @@ const driftMessage = imp("driftMessage@@/lib/views/read");
  * sort, completed by every other sortable column (lib/views/filters.ts's order), whatever the page
  * size. Only views whose page is shown can be exported (lib/views/catalog.ts's findView).
  *
- * The rows are read in one SELECT, LIMIT the row limit plus one: one statement is one consistent
- * result, which a keyless view can't otherwise guarantee across batches. Every value counts against
- * the byte budget as the rows are taken, and the read also confirms the name is still a view.
+ * The count, database-side byte measurement and bounded row batches run in one snapshot transaction.
+ * Oversized field values are refused before the driver loads them into the panel process.
  */
 export const writeViewExport = () => code`
 export type ViewExportResolution =
@@ -61,13 +62,17 @@ export class ViewDriftError extends Error {
 }
 
 /** How many rows the export would hold. */
-export async function countViewExportRows(view: SchemaMetadata.View, request: ${ResolvedExport}): Promise<number> {
+export async function countViewExportRows(
+  view: SchemaMetadata.View,
+  request: ${ResolvedExport},
+  run: ${ViewQueryRunner} = ${runViewQuery},
+): Promise<number> {
   const query = ${viewQueryBuilder}
     .selectFrom(${viewSource}(view))
     .select((eb) => [eb.fn.countAll<number | string | bigint>().as("count"), ${stillAView}(view).as("installed")])
     .where(whereOf(request))
     .where(${stillAView}(view));
-  const [counted] = await ${runViewQuery}<{ count: number | string | bigint; installed: unknown }>(query.compile());
+  const [counted] = await run(query.compile()) as { count: number | string | bigint; installed: unknown }[];
   if (!${isInstalled}(counted?.installed)) throw new ViewDriftError(${driftMessage}(view));
   return Number(counted.count ?? 0);
 }
@@ -83,31 +88,53 @@ export async function selectViewExportRows(
   { limit, maxBytes }: { limit: number; maxBytes: number },
 ): Promise<${ExportSelection}> {
   const rules = ${viewFilterSchema}(summary).models[summary.id];
-  const query = ${applyKyselyOrder}(
-    ${viewQueryBuilder}
+  return ${withViewExportSnapshot}(async (run) => {
+    const matching = await countViewExportRows(view, request, run);
+    if (matching > limit) throw ${rowLimitError}(matching, limit);
+    if (matching === 0) return { columns: request.columns, rows: [] };
+
+    // Measure values inside the database first. Large over-budget fields never cross the driver
+    // boundary; count, measurement, and bounded reads share one transaction snapshot.
+    const sizeTerms = request.columns.map((column) => {
+      const value = ${sql}.id("v", column.key);
+      if (${VIEW_DIALECT} === "sqlite") return ${sql}<number>\`COALESCE(LENGTH(CAST(\${value} AS BLOB)), 0)\`;
+      if (${VIEW_DIALECT} === "mysql") return column.type === "bytes"
+        ? ${sql}<number>\`COALESCE(OCTET_LENGTH(\${value}), 0)\`
+        : ${sql}<number>\`COALESCE(OCTET_LENGTH(CONVERT(CAST(\${value} AS CHAR) USING utf8mb4)), 0)\`;
+      return column.type === "bytes"
+        ? ${sql}<number>\`COALESCE(OCTET_LENGTH(\${value}), 0)\`
+        : ${sql}<number>\`COALESCE(OCTET_LENGTH(CONVERT_TO(CAST(\${value} AS TEXT), 'UTF8')), 0)\`;
+    });
+    const rowSize = ${sql}<number>\`(\${${sql}.join(sizeTerms, ${sql}\` + \`)})\`;
+    const totalSize = ${sql}<number>\`COALESCE(SUM(\${rowSize}), 0)\`.as("__acaraje_bytes");
+    const sizesQuery = ${viewQueryBuilder}
       .selectFrom(${viewSource}(view))
-      .select(request.columns.map((column) => ${sql}\`\${${sql}.id(column.key)}\`.as(column.key)))
+      .select(totalSize)
       .where(whereOf(request))
-      .where(${stillAView}(view)),
-    request.readOrder,
-    rules.fieldKinds,
-    ${VIEW_DIALECT},
-  ).limit(limit + 1);
-  const rows = await ${runViewQuery}<Record<string, unknown>>(query.compile());
-  // A row is only returned while the name is still a view (stillAView is part of the WHERE).
-  if (rows.length === 0) {
-    // No row says nothing about the view: confirm it is still one before exporting an empty file.
-    await countViewExportRows(view, { ...request, filter: null, search: "" });
-    return { columns: request.columns, rows: [] };
-  }
-  if (rows.length > limit) throw ${rowLimitError}(rows.length, limit);
-  const budget = new ${ExportByteBudget}(maxBytes);
-  for (const row of rows) {
-    let bytes = 0;
-    for (const column of request.columns) bytes += ${valueBytes}(row[column.key]);
-    budget.spend(bytes);
-  }
-  return { columns: request.columns, rows };
+      .where(${stillAView}(view));
+    const [sizeResult] = await run(sizesQuery.compile()) as { __acaraje_bytes: number | string | bigint }[];
+    const sizeBudget = new ${ExportByteBudget}(maxBytes);
+    sizeBudget.spend(Number(sizeResult?.__acaraje_bytes ?? 0));
+
+    const rows = await ${readExportRows}(
+      async (offset, size) => {
+        const query = ${applyKyselyOrder}(
+          ${viewQueryBuilder}
+            .selectFrom(${viewSource}(view))
+            .select(request.columns.map((column) => ${sql}\`\${${sql}.id(column.key)}\`.as(column.key)))
+            .where(whereOf(request))
+            .where(${stillAView}(view)),
+          request.readOrder,
+          rules.fieldKinds,
+          ${VIEW_DIALECT},
+        ).limit(size).offset(offset);
+        return run(query.compile());
+      },
+      request.columns,
+      { limit, maxBytes },
+    );
+    return { columns: request.columns, rows };
+  });
 }
 `;
 
