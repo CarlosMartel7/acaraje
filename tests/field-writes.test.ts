@@ -89,7 +89,7 @@ function fakeStorage() {
   return { state, module: { getObjectStorage: () => storage } };
 }
 
-const json = (body: unknown) => ({ json: async () => body }) as any;
+const json = (body: unknown) => ({ json: async () => body, headers: new Headers() }) as any;
 const params = (id: unknown) => ({ params: Promise.resolve({ id: String(id) }) });
 
 const VALID = {
@@ -289,7 +289,11 @@ describe("Prisma", () => {
       "@prisma/client": { Prisma: {} },
       "@/lib/parsed-schema": { parsedSchema: schema },
       "@/lib/storage": storage.module,
-      "@/lib/audit/context": { withAuditContext: async (_client: unknown, _ctx: unknown, run: any) => run({ product: delegate }), AuditEventTooLargeError: class extends Error {} },
+      "@/lib/audit/context": {
+        withAuditContext: async (_client: unknown, _ctx: unknown, run: any) => run({ product: delegate }),
+        withAuditEvents: async (_client: unknown, _ctx: unknown, run: any) => ({ result: await run({ product: delegate }), events: [] }),
+        AuditEventTooLargeError: class extends Error {},
+      },
       "@trpc/server": { TRPCError: class extends TRPCErrorStub { cause: unknown; constructor(opts: any) { super(opts); this.cause = opts.cause; } } },
       "@/server/trpc/init": trpcInitStub,
     };

@@ -24,6 +24,10 @@ import writeBulkRecords from '../../templates/lib/crud/bulk-records'
 import writeBulkDraft from '../../templates/lib/crud/bulk-draft'
 import writePrismaBulkUpdate from '../../templates/lib/crud/prisma-bulk-update'
 import writeKyselyBulkUpdate from '../../templates/lib/crud/kysely-bulk-update'
+import writeReversals from '../../templates/lib/crud/reversals'
+import writePrismaReversals from '../../templates/lib/crud/prisma-reversals'
+import writeKyselyReversals from '../../templates/lib/crud/kysely-reversals'
+import writeUndo, { writeUndoRedeem, writeUndoRoute } from '../../templates/lib/crud/undo'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
 import writeExportRequest from '../../templates/lib/export/request'
@@ -64,6 +68,9 @@ import { writeAuditActor, writeAuditContext } from '../../templates/lib/audit/co
 import { writeAuditDatabase, writeAuditQueries } from '../../templates/lib/audit/queries'
 import writeAuditTriggers from '../../templates/lib/audit/triggers'
 import { writeAuditEventRoute, writeAuditListRoute, writeRecordHistoryRoute } from '../../templates/api/audit/routes'
+import { writeAuditEventRoute, writeAuditListRoute, writeRecordHistoryRoute, writeRestoreRoute } from '../../templates/api/audit/routes'
+import writeAuditRestorePlan from '../../templates/lib/audit/restore-plan'
+import writeAuditRestore from '../../templates/lib/audit/restore'
 import writeAuditRecordHistory from '../../templates/lib/audit/record-history'
 import writeAuditRouter from '../../templates/trpc/routers/audit'
 import writeCrudTypes from '../../templates/trpc/routers/crud/types'
@@ -133,6 +140,15 @@ export function generateCRUD(
   fs.writeFileSync(path.join(libCrudDir, "bulk-records.ts"), writeBulkRecords().toString())
   // The Bulk Update panel's draft, turned into the request the bulk handlers check.
   fs.writeFileSync(path.join(libCrudDir, "bulk-draft.ts"), writeBulkDraft().toString())
+  // Record Restoration: the inverse of one record's change, run by the client's adapter below.
+  fs.writeFileSync(path.join(libCrudDir, "reversals.ts"), writeReversals().toString())
+  // Short-lived Undo of single-record writes: kept in server memory, redeemed with the project's
+  // client. Redemption is a plain route (REST) or crud.redeemUndo (tRPC).
+  fs.writeFileSync(path.join(libCrudDir, "undo.ts"), writeUndo().toString())
+  fs.writeFileSync(
+    path.join(libCrudDir, "undo-redeem.ts"),
+    writeUndoRedeem(orm, (schema.datasource?.provider ?? "postgresql") as "postgresql" | "mysql" | "sqlite").toString(),
+  )
   // Data export: which columns each model exports, derived from lib/parsed-schema.ts like the
   // filter schema, so `acaraje update schema` keeps them in step with the schema.
   const libExportDir = path.join(libDir, "export")
@@ -175,6 +191,7 @@ export function generateCRUD(
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
     fs.writeFileSync(path.join(libCrudDir, "prisma-duplication.ts"), writePrismaDuplication().toString())
     fs.writeFileSync(path.join(libCrudDir, "prisma-bulk-update.ts"), writePrismaBulkUpdate().toString())
+    fs.writeFileSync(path.join(libCrudDir, "prisma-reversals.ts"), writePrismaReversals().toString())
     fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
@@ -186,6 +203,7 @@ export function generateCRUD(
     fs.writeFileSync(path.join(libCrudDir, "kysely-writes.ts"), writeKyselyWrites(dbProvider).toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-bulk-update.ts"), writeKyselyBulkUpdate().toString())
+    fs.writeFileSync(path.join(libCrudDir, "kysely-reversals.ts"), writeKyselyReversals().toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
@@ -201,6 +219,12 @@ export function generateCRUD(
 
   generateImport(schema, orm, baseDir)
   generateAudit(schema, orm, api, baseDir)
+
+  if (api === "rest") {
+    const undoRouteDir = path.join(baseDir, "app", "api", "undo")
+    fs.mkdirSync(undoRouteDir, { recursive: true })
+    fs.writeFileSync(path.join(undoRouteDir, "route.ts"), writeUndoRoute().toString())
+  }
 
   if (api === "trpc") {
     generateTrpcCrud(schema, orm, baseDir)
@@ -277,7 +301,10 @@ function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-
   fs.writeFileSync(path.join(auditDir, "database.ts"), writeAuditDatabase(orm).toString())
   fs.writeFileSync(path.join(auditDir, "triggers.ts"), writeAuditTriggers().toString())
   // Record History: each model's audit identity, from this schema, and the record lookup.
-  fs.writeFileSync(path.join(auditDir, "record-history.ts"), writeAuditRecordHistory().toString())
+  fs.writeFileSync(path.join(auditDir, "record-history.ts"), writeAuditRecordHistory(schema).toString())
+  // Record History's Revert: which edits it can revert, and the revert on the project's client.
+  fs.writeFileSync(path.join(auditDir, "restore-plan.ts"), writeAuditRestorePlan().toString())
+  fs.writeFileSync(path.join(auditDir, "restore.ts"), writeAuditRestore(orm, dialect).toString())
 
   if (api === "trpc") {
     const routersDir = path.join(baseDir, "server", "trpc", "routers")
@@ -291,6 +318,8 @@ function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-
   fs.writeFileSync(path.join(routeDir, "[id]", "route.ts"), writeAuditEventRoute().toString())
   fs.mkdirSync(path.join(routeDir, "history"), { recursive: true })
   fs.writeFileSync(path.join(routeDir, "history", "route.ts"), writeRecordHistoryRoute().toString())
+  fs.mkdirSync(path.join(routeDir, "history", "restore"), { recursive: true })
+  fs.writeFileSync(path.join(routeDir, "history", "restore", "route.ts"), writeRestoreRoute().toString())
 }
 
 // One crud router (server/trpc/routers/crud/index.ts) dispatching on input.model to per-model
@@ -360,7 +389,7 @@ function generatePrismaRoutes(schema: PrismaSchema.ParsedSchema, currModel: Pris
 
     ${P_id.writeUpdateFoo(prisma, idKind, currModel.name)}
 
-    ${P_id.writeDeleteFoo(prisma, idKind)}
+    ${P_id.writeDeleteFoo(prisma, idKind, currModel.name)}
 
     ${P_id.writeDuplicateFoo(currModel.name, modelVar)}
   `

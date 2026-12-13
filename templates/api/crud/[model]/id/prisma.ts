@@ -9,10 +9,12 @@ const duplicatePrismaRecord = imp("duplicatePrismaRecord@@/lib/crud/prisma-dupli
 const DuplicationError = imp("DuplicationError@@/lib/crud/duplicate-records");
 const parseRecordId = imp("parseRecordId@@/lib/crud/record-ids");
 const Prisma = imp("Prisma@@prisma/client");
-const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
 const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
+const undoablePrismaWrite = imp("undoablePrismaWrite@@/lib/crud/prisma-reversals");
+const wantsUndo = imp("wantsUndo@@/lib/crud/undo");
+const undoHeaders = imp("undoHeaders@@/lib/crud/undo");
 
 // The delegate expression ("prisma.product") as reached through a transaction client ("tx.product").
 const inTransaction = (prisma: string) => prisma.replace(/^prisma\./, "tx.");
@@ -65,8 +67,16 @@ export async function PUT(
       ...${sanitizeInput}(body),
       ...(await ${prepareMappedFields}(${JSON.stringify(modelName)}, body, { action: "update", readCurrent: () => ${prisma}.findUnique({ where: { id } }) })),
     } as ${Prisma}.${modelName}UncheckedUpdateInput;
-    const record = await ${withAuditContext}(prisma, await ${panelAuditContext}("Update"), (tx) => ${inTransaction(prisma)}.update({ where: { id }, data: sanitized }));
-    return ${NextResponse}.json(record);
+    // Undo, when the panel offers it, is kept on the server; the response carries only its ticket.
+    const { result: record, undo } = await ${undoablePrismaWrite}(prisma, {
+      model: ${JSON.stringify(modelName)},
+      operation: "UPDATE",
+      id,
+      audit: await ${panelAuditContext}("Update"),
+      undoable: ${wantsUndo}(req),
+      write: (tx) => ${inTransaction(prisma)}.update({ where: { id }, data: sanitized }),
+    });
+    return ${NextResponse}.json(record, { headers: ${undoHeaders}(undo) });
   } catch (err: any) {
     // A mapped field's value was refused: nothing was written, and each problem names its field.
     if (err instanceof ${FieldValidationError}) return ${NextResponse}.json({ error: err.message, fieldIssues: err.fieldIssues }, { status: err.status });
@@ -80,7 +90,7 @@ export async function PUT(
   return body
 }
 
-export const writeDeleteFoo = (prisma: string, idKind: RecordIdKind) => {
+export const writeDeleteFoo = (prisma: string, idKind: RecordIdKind, modelName: string) => {
 
   const body = code`
 export async function DELETE(
@@ -90,8 +100,15 @@ export async function DELETE(
   ${parsedId(idKind)}
 
   try {
-    await ${withAuditContext}(prisma, await ${panelAuditContext}("Delete"), (tx) => ${inTransaction(prisma)}.delete({ where: { id } }));
-    return ${NextResponse}.json({ success: true });
+    const { undo } = await ${undoablePrismaWrite}(prisma, {
+      model: ${JSON.stringify(modelName)},
+      operation: "DELETE",
+      id,
+      audit: await ${panelAuditContext}("Delete"),
+      undoable: ${wantsUndo}(req),
+      write: (tx) => ${inTransaction(prisma)}.delete({ where: { id } }),
+    });
+    return ${NextResponse}.json({ success: true }, { headers: ${undoHeaders}(undo) });
   } catch (err: any) {
     // Nothing was changed; the message tells the user to retry in smaller batches.
     if (err instanceof ${AuditEventTooLargeError}) return ${NextResponse}.json({ error: err.message }, { status: 413 });

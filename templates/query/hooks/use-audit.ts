@@ -11,8 +11,11 @@ const AuditListResult = imp("t:AuditListResult@@/lib/audit/queries");
 const AuditEventResult = imp("t:AuditEventResult@@/lib/audit/queries");
 const AUDIT_RECORDS_PAGE = imp("AUDIT_RECORDS_PAGE@@/lib/audit/queries");
 const RecordHistoryResult = imp("t:RecordHistoryResult@@/lib/audit/queries");
+const useMutation = imp("useMutation@@tanstack/react-query");
+const RestorePreview = imp("t:RestorePreview@@/lib/audit/restore");
+const ReversalOutcome = imp("t:ReversalOutcome@@/lib/crud/reversals");
 
-/** query/hooks/use-audit.ts (REST): Audit Logs' list, event detail and record history, from app/api/audit/**. */
+/** query/hooks/use-audit.ts (REST): Audit Logs' list, event detail, record history and Revert, from app/api/audit/**. */
 export const writeUseAuditHook = () => code`
 /** One page of events matching \`filters\`, starting after \`cursor\` (null: the newest). */
 export function useAuditEvents(filters: ${AuditFilters}, cursor: number | null) {
@@ -51,6 +54,47 @@ export function useRecordHistory(model: string, id: string) {
     initialPageParam: null as number | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     staleTime: 0,
+  });
+}
+
+/**
+ * The review of an edit's revert (lib/audit/restore.ts); idle while \`eventId\` is null. Never
+ * cached: each review reads the record as it is now.
+ */
+export function useRestorePreview(model: string, id: string, eventId: number | null) {
+  return ${useQuery}({
+    queryKey: ["audit", "restore", model, id, eventId],
+    queryFn: () => ${apiGet}<${RestorePreview}>("/api/audit/history/restore?" + new URLSearchParams({ model, id, event: String(eventId) }).toString()),
+    enabled: eventId !== null,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/**
+ * Reverts a reviewed edit. A refusal rejects with the route's message and its \`reason\` (see
+ * lib/crud/reversals.ts): "changed" means the record changed since the review. On success the
+ * record, its model's lists and its history are read again.
+ */
+export function useRestoreEdit(model: string, id: string) {
+  const queryClient = ${useQueryClient}();
+  return ${useMutation}({
+    mutationFn: async ({ eventId, version }: { eventId: number; version: string }) => {
+      const res = await fetch("/api/audit/history/restore", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model, id, event: eventId, version }),
+        credentials: "include",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(data?.error ?? res.statusText), { reason: data?.reason as string | undefined });
+      return data as ${ReversalOutcome};
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ${queryKeys}.crud.all(model) });
+      void queryClient.invalidateQueries({ queryKey: ${queryKeys}.audit.history(model, id) });
+    },
   });
 }
 

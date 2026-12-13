@@ -233,6 +233,24 @@ export const CONTEXT_SCENARIOS: ContextScenario[] = [
       expect(await pendingRows(db)).toBe(0);
     },
   ],
+  [
+    "a reversal's events link the event it reverses; other writes leave the link empty",
+    async (db, { contract, context }) => {
+      await prepare(db);
+      await insertProduct(db, { name: "Lamp", status: "DRAFT" });
+      await context.withAuditContext(db.db, { action: "Update", actor: "admin" }, (trx: any) => trx.updateTable("Product").set({ status: "SOLD" }).execute());
+      const [, update] = await events(db, contract);
+      await context.withAuditContext(db.db, { action: "Restore", actor: "admin", originalEventId: update.id }, (trx: any) =>
+        trx.updateTable("Product").set({ status: "DRAFT" }).execute(),
+      );
+      const all = await events(db, contract);
+      expect(all.map((event) => [event.operation, event.action, event.originalEventId])).toEqual([
+        ["INSERT", null, null],
+        ["UPDATE", "Update", null],
+        ["UPDATE", "Restore", update.id],
+      ]);
+    },
+  ],
 ];
 
 // Rows a panel transaction left pending (there should never be any once it ends).

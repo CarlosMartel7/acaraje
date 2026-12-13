@@ -7,6 +7,10 @@ const keepPreviousData = imp("keepPreviousData@@tanstack/react-query");
 const useTRPC = imp("useTRPC@@/lib/trpc/client");
 const AuditFilters = imp("t:AuditFilters@@/lib/audit/queries");
 const AUDIT_RECORDS_PAGE = imp("AUDIT_RECORDS_PAGE@@/lib/audit/queries");
+const useMutation = imp("useMutation@@tanstack/react-query");
+const useTRPCClient = imp("useTRPCClient@@/lib/trpc/client");
+const RestorePreview = imp("t:RestorePreview@@/lib/audit/restore");
+const ReversalOutcome = imp("t:ReversalOutcome@@/lib/crud/reversals");
 
 // tRPC flavor of templates/query/hooks/use-audit.ts — same exports, same return shapes.
 export const writeTrpcUseAuditHook = () => code`
@@ -37,6 +41,46 @@ export function useRecordHistory(model: string, id: string) {
       { getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined, staleTime: 0 },
     ),
   );
+}
+
+/**
+ * The review of an edit's revert (lib/audit/restore.ts); idle while \`eventId\` is null. Never
+ * cached: each review reads the record as it is now.
+ */
+export function useRestorePreview(model: string, id: string, eventId: number | null) {
+  const trpc = ${useTRPC}();
+  return ${useQuery}({
+    ...trpc.audit.restorePreview.queryOptions({ model, id, event: eventId ?? 0 }, { enabled: eventId !== null, gcTime: 0, staleTime: 0, retry: false }),
+    select: (data: unknown) => data as ${RestorePreview},
+  });
+}
+
+/**
+ * Reverts a reviewed edit. A refusal rejects with its message and its \`reason\` (see
+ * lib/crud/reversals.ts): "changed" means the record changed since the review. On success the
+ * record, its model's lists and its history are read again.
+ */
+export function useRestoreEdit(model: string, id: string) {
+  const trpc = ${useTRPC}();
+  const trpcClient = ${useTRPCClient}();
+  const queryClient = ${useQueryClient}();
+  return ${useMutation}({
+    mutationFn: async ({ eventId, version }: { eventId: number; version: string }) => {
+      try {
+        return (await trpcClient.audit.restore.mutate({ model, id, event: eventId, version })) as unknown as ${ReversalOutcome};
+      } catch (err) {
+        const reason = (err as { data?: { reason?: unknown } } | null)?.data?.reason;
+        throw Object.assign(err instanceof Error ? err : new Error(String(err)), { reason: typeof reason === "string" ? reason : undefined });
+      }
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        ...trpc.crud.pathFilter(),
+        predicate: (query: { queryKey: readonly unknown[] }) => (query.queryKey[1] as { input?: { model?: string } } | undefined)?.input?.model === model,
+      });
+      void queryClient.invalidateQueries({ queryKey: trpc.audit.history.infiniteQueryKey({ model, id }) });
+    },
+  });
 }
 
 /** Marks a record's history stale, after the panel changed the record. */

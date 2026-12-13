@@ -20,6 +20,9 @@ const previewKyselyBulkUpdate = imp("previewKyselyBulkUpdate@@/lib/crud/kysely-b
 const commitKyselyBulkUpdate = imp("commitKyselyBulkUpdate@@/lib/crud/kysely-bulk-update");
 const BulkUpdateError = imp("BulkUpdateError@@/lib/crud/bulk-records");
 const readBulkUpdateLimit = imp("readBulkUpdateLimit@@/lib/crud/bulk-update");
+const undoableKyselyWrite = imp("undoableKyselyWrite@@/lib/crud/kysely-reversals");
+const wantsUndo = imp("wantsUndo@@/lib/crud/undo");
+const undoHeaders = imp("undoHeaders@@/lib/crud/undo");
 
 /** The database a pure-SQL project targets, as the Kysely adapter (lib/crud/kysely-filters.ts) names it. */
 export type SqlDialect = "postgresql" | "mysql" | "sqlite";
@@ -116,11 +119,16 @@ export const writeCreateFoo = (
     const sanitized = { ...${sanitizeInput}(body), ...(await ${prepareMappedFields}("${table}", body, { action: "create" })) };
 
     // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
-    const record = await ${withAuditContext}(${db}, await ${panelAuditContext}("Create"), (trx) =>
-      ${insertRecord}(trx, "${table}", sanitized),
-    );
+    // Undo, when the panel offers it, is kept on the server; the response carries only its ticket.
+    const { result: record, undo } = await ${undoableKyselyWrite}(${db}, {
+      model: "${table}",
+      operation: "INSERT",
+      audit: await ${panelAuditContext}("Create"),
+      undoable: ${wantsUndo}(req),
+      write: (trx) => ${insertRecord}(trx, "${table}", sanitized),
+    });
 
-    return ${NextResponse}.json(record, { status: 201 });
+    return ${NextResponse}.json(record, { status: 201, headers: ${undoHeaders}(undo) });
   } catch (err: any) {
     // A mapped field's value was refused: nothing was written, and each problem names its field.
     if (err instanceof ${FieldValidationError}) return ${NextResponse}.json({ error: err.message, fieldIssues: err.fieldIssues }, { status: err.status });
