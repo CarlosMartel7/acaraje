@@ -1,5 +1,6 @@
 import { code, imp } from "ts-poet";
 
+const graphRouter = imp("graphRouter@@/server/trpc/routers/graph");
 const router = imp("router@@/server/trpc/init")
 const crudRouter = imp("crudRouter@@/server/trpc/routers/crud")
 const schemasRouter = imp("schemasRouter@@/server/trpc/routers/schemas")
@@ -21,6 +22,7 @@ export const appRouter = ${router}({
   relations: ${relationsRouter},
   routines: ${routinesRouter},
   views: ${viewsRouter},
+  graph: ${graphRouter},
   stats: ${statsRouter},
   seed: ${seedRouter},
   drive: ${driveRouter},

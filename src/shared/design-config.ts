@@ -1,3 +1,4 @@
+import { graphSection } from "../graph/design";
 import fs from "fs";
 import path from "path";
 import z from "zod";
@@ -343,6 +344,7 @@ export const designConfigSchema = z.strictObject({
   STORAGE: storageSection.prefault({}),
   AUTH: authSection.prefault({}),
   FIELDS: fieldsSection.prefault({}),
+  GRAPH: graphSection.optional(),
 });
 
 export function isBetterAuth(config: DesignConfig): config is DesignConfig & { AUTH: { config: BetterAuthConfig } } {

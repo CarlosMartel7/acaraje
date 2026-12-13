@@ -1,3 +1,4 @@
+import { generateGraphConfig, GRAPH_CONFIG_FILE } from "../graph/generate";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -84,6 +85,9 @@ export function stageGeneratedState(config: UpdateConfig, plan: UpdatePlan, stag
   generateSeeder(schema, config.api, stagingDir);
   generateSchemaMetadata(schema, config.orm, stagingDir);
   generateTriggers(config.panelName, panelDialect(config, plan.parsedSchema), config.orm, stagingDir);
+  if (plan.graphs.length || fs.existsSync(path.join(baseDir, GRAPH_CONFIG_FILE))) {
+    generateGraphConfig(plan.graphs, stagingDir);
+  }
   if (fs.existsSync(path.join(baseDir, PARSED_TRIGGERS_FILE))) fs.rmSync(path.join(stagingDir, PARSED_TRIGGERS_FILE));
   if (config.api === "trpc") {
     fs.writeFileSync(

@@ -170,6 +170,7 @@ so a typo can't be silently ignored.
 | `AUTH` *(better-auth)* | `config.hashing.algorithm` | Password hashing. Only `scrypt`, Better Auth's default, is supported | `scrypt` |
 | `AUTH` *(better-auth, required)* | `config.access` | `{ "field": "<user field>", "allowedValues": ["…"] }`: only users whose field holds exactly one of these values can use the panel | — |
 | `FIELDS` | `config.mappings` | Fields that get a file picker or a color picker in the record forms, each named by `model` and `field`. See [Mapped form fields](#mapped-form-fields) | `[]` |
+| `GRAPH` | `config.graphs` | Read-only graphs built from model relationships. See [Graph / Tree Editor](#graph--tree-editor) | `[]` |
 
 #### Example `acaraje-design.json`
 
@@ -613,6 +614,60 @@ list of ids, every view's page is hidden until it is fixed.
 A view's definition and the tables it reads are collected with the catalog, but the pages don't
 show them, and only the definitions the panel's role may see (on PostgreSQL, views it owns) are
 saved in the panel's source.
+
+### Graph / Tree Editor
+
+Open **Graph** in the sidebar to explore records and their relationships. Select a graph and,
+if configured, a group. **All** shows records across groups. Search by record ID or by title
+when the title field is text. Selecting a node opens its details and highlights incoming and
+outgoing paths. Use **Expand node** to load its immediate neighbors and **Open record** to go to
+the CRUD page. Following a link outside your current group switches to **All** and selects that
+record. Use Tab to move between controls and nodes, and Enter to select a focused node.
+
+Add a `GRAPH` section to `acaraje-design.json` before generating the panel, or run
+`npx acaraje update-schema` after editing it in an existing panel generated with graph support.
+For a Prisma model `Subject` with `needs Subject[] @relation("Prerequisites")` and its inverse
+`neededBy Subject[] @relation("Prerequisites")`, and a `formations` relation to a model with a
+`name` field, use this configuration.
+
+```json
+{
+  "GRAPH": {
+    "config": {
+      "graphs": [
+        {
+          "id": "prerequisites",
+          "label": "Subject prerequisites",
+          "model": "Subject",
+          "node": { "titleField": "title", "detailFields": ["semester"] },
+          "group": { "relation": "formations", "labelField": "name" },
+          "layout": { "columnField": "semester" },
+          "edges": [
+            { "relation": "needs", "outgoingLabel": "Needs", "incomingLabel": "Required by" }
+          ]
+        }
+      ]
+    }
+  }
+}
+```
+
+- Graph edges connect records of the configured model. The model and the optional group model
+  each need a single supported primary key named `id`. Prisma graphs use relation field names.
+  An edge points from the source record to the related record by default. Set its `direction`
+  to `"incoming"` to reverse it.
+- In a SQL schema, use the name of a foreign-key column, such as `parentId`, or its reverse path,
+  such as `incoming:Subject.parentId`. For a join table, use
+  `via:Prerequisite.subjectId.neededId` as the edge relation and
+  `via:Membership.subjectId.formationId` as the group relation. Both columns in each path must
+  be declared foreign keys pointing to the corresponding tables.
+- Omit `layout` for an automatic left-to-right layout. Set `layout.columnField` to arrange
+  nodes by a field such as semester. Omit `group` to use a single scope.
+- The signed-in panel's graph API projects only the configured display fields and record IDs.
+  Set lower per-graph limits under `limits` as needed. The defaults and maximums are 50 initial
+  records (`initialNodes`), 200 loaded records (`nodes`), 500 links (`edges`), five steps for
+  path highlighting (`depth`), 20 search matches (`search`), and 50 groups (`groups`).
+  The graph shows when results are partial.
 
 ### Data Export
 

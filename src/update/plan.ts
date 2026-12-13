@@ -1,3 +1,4 @@
+import { GraphDefinition, resolveGraphs } from "../graph/validate";
 import fs from "fs";
 import path from "path";
 import { prismaParser } from "../steps/prisma-parser";
@@ -22,6 +23,7 @@ export type UpdatePlan = {
   parsedSchema: PrismaSchema.ParsedSchema;
   changeSet: ChangeSet;
   routes: RoutePlan;
+  graphs: GraphDefinition[];
 };
 
 export type UpdatePlanResult = { ok: true; plan: UpdatePlan } | { ok: false; message: string };
@@ -120,6 +122,8 @@ export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.
         "update again. Nothing was changed and no migration ran.",
     };
   }
+  const graphResult = resolveGraphs(config.design.GRAPH?.config.graphs ?? [], currentSchema, config.orm);
+  if (!graphResult.ok) return { ok: false, message: graphResult.issues.join("\n") + "\nNothing was changed and no migration ran." };
   const changeSet = diffSchemas(generated.schema, currentSchema);
   const routes = planRoutes({
     changeSet,
@@ -130,5 +134,5 @@ export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.
     exists: (relativePath) => fs.existsSync(path.join(baseDir, relativePath)),
   });
 
-  return { ok: true, plan: { previousSchema: generated.schema, currentSchema, parsedSchema: parsed, changeSet, routes } };
+  return { ok: true, plan: { previousSchema: generated.schema, currentSchema, parsedSchema: parsed, changeSet, routes, graphs: graphResult.graphs } };
 }
