@@ -27,7 +27,7 @@ import writeKyselyBulkUpdate from '../../templates/lib/crud/kysely-bulk-update'
 import writeReversals from '../../templates/lib/crud/reversals'
 import writePrismaReversals from '../../templates/lib/crud/prisma-reversals'
 import writeKyselyReversals from '../../templates/lib/crud/kysely-reversals'
-import writeUndo, { writeUndoRedeem, writeUndoRoute } from '../../templates/lib/crud/undo'
+import writeUndo, { writeUndoRedeem, writeUndoRoute, writeUndoRouter } from '../../templates/lib/crud/undo'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
 import writeExportRequest from '../../templates/lib/export/request'
@@ -219,10 +219,15 @@ export function generateCRUD(
   generateImport(schema, orm, baseDir)
   generateAudit(schema, orm, api, baseDir)
 
+  // Undo redemption: POST /api/undo (REST) or undo.redeem (tRPC).
   if (api === "rest") {
     const undoRouteDir = path.join(baseDir, "app", "api", "undo")
     fs.mkdirSync(undoRouteDir, { recursive: true })
     fs.writeFileSync(path.join(undoRouteDir, "route.ts"), writeUndoRoute().toString())
+  } else {
+    const routersDir = path.join(baseDir, "server", "trpc", "routers")
+    fs.mkdirSync(routersDir, { recursive: true })
+    fs.writeFileSync(path.join(routersDir, "undo.ts"), writeUndoRouter().toString())
   }
 
   if (api === "trpc") {

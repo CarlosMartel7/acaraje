@@ -103,6 +103,7 @@ export function auditPanel({ dir, api, model, client, readRow }: AuditPanelOptio
   // Loaded once: every handler shares one module tree (and so one copy of each error class).
   const crud = api === "trpc" ? loadGeneratedModule(dir, "server/trpc/routers/crud/index.ts", stubs).crudRouter : null;
   const audit = api === "trpc" ? loadGeneratedModule(dir, "server/trpc/routers/audit.ts", stubs).auditRouter : null;
+  const undo = api === "trpc" ? loadGeneratedModule(dir, "server/trpc/routers/undo.ts", stubs).undoRouter : null;
   const { recordVersion } = loadGeneratedModule(dir, "lib/crud/duplication.ts", stubs);
   const route = (file: string) => loadGeneratedModule(dir, file, stubs);
   const params = (id: unknown) => ({ params: Promise.resolve({ id: String(id) }) });
@@ -153,7 +154,7 @@ export function auditPanel({ dir, api, model, client, readRow }: AuditPanelOptio
       crud ? undoViaTrpc(() => crud.deleteWithUndo.call({ model, id: String(id) })) : undoViaRest(byId().DELETE(json(null, ASK_UNDO), params(id))),
     /** Redeems an Undo; a refusal's body is { error, reason }. */
     redeemUndo: (id: string): Promise<Answer> =>
-      crud ? viaTrpc(() => crud.redeemUndo.call({ id })) : route("app/api/undo/route.ts").POST(json({ id })),
+      undo ? viaTrpc(() => undo.redeem.call({ id })) : route("app/api/undo/route.ts").POST(json({ id })),
     removeMany: (ids: number[]): Promise<Answer> =>
       crud ? viaTrpc(() => crud.deleteMany.call({ model, ids: ids.map(String) })) : index().DELETE(json({ ids })),
     /** A Bulk Update request: REST's PATCH with its intent, or tRPC's bulkPreview and bulkUpdate. */

@@ -294,4 +294,30 @@ export async function POST(req: Request) {
 }
 `;
 
+const TRPCError = imp("TRPCError@@trpc/server");
+const z = imp("z@zod");
+const router = imp("router@@/server/trpc/init");
+const protectedProcedure = imp("protectedProcedure@@/server/trpc/init");
+
+/**
+ * server/trpc/routers/undo.ts: undo.redeem runs an Undo for the signed-in account. Kept apart from
+ * the crud router, which only issues tickets, so the crud router doesn't load the reversal code.
+ * A refusal carries its reason in the error data, like REST's { error, reason }.
+ */
+export const writeUndoRouter = () => code`
+export const undoRouter = ${router}({
+  redeem: ${protectedProcedure}
+    .input(${z}.object({ id: ${z}.string().min(1) }))
+    .mutation(async ({ input }) => {
+      try {
+        return await ${redeemPanelUndo}(input.id, (await ${panelAuditContext}("Undo")).actor);
+      } catch (err) {
+        if (err instanceof ${UndoError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message, cause: { reason: "unavailable" } });
+        if (err instanceof ${ReversalError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message, cause: { reason: err.reason } });
+        throw err;
+      }
+    }),
+});
+`;
+
 export default writeUndo;
