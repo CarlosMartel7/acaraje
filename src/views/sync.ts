@@ -14,9 +14,10 @@ export type ViewChanges = { added: string[]; changed: string[]; removed: string[
 
 const label = (view: SchemaMetadata.View) => (view.schema ? `${view.schema}.${view.name}` : view.name);
 
-// What the panel knows of a view; any difference is a change worth reporting. A rename is a removal
+// What the panel knows of a view (settings included: a trigger added on it is a change); any
+// difference is a change worth reporting. A rename is a removal
 // and an addition: a view's identity is its schema and name.
-const fingerprint = (view: SchemaMetadata.View) => JSON.stringify([view.columns, view.definition, view.dependsOn]);
+const fingerprint = (view: SchemaMetadata.View) => JSON.stringify([view.columns, view.definition, view.dependsOn, view.settings]);
 
 /** The differences between two view lists, by view id, each list in name order. */
 export function viewChanges(previous: SchemaMetadata.View[] | null, next: SchemaMetadata.View[]): ViewChanges {

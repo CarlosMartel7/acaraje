@@ -16,7 +16,7 @@ export type MetadataSet = {
 };
 
 const ROUTINE_SECTIONS: SchemaMetadata.CatalogSection[] = ["routines", "routine-definitions"];
-const VIEW_SECTIONS: SchemaMetadata.CatalogSection[] = ["views", "view-definitions", "view-dependencies", "view-keys"];
+const VIEW_SECTIONS: SchemaMetadata.CatalogSection[] = ["views", "view-definitions", "view-dependencies", "view-settings", "view-keys"];
 
 /** lib/parsed-views.ts's content for one catalog read. */
 export function viewSnapshot(catalog: SchemaMetadata.Catalog, verifiedAt: string): SchemaMetadata.ViewSnapshot {

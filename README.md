@@ -629,9 +629,18 @@ views only: materialized and temporary views, `IF NOT EXISTS` and MySQL's view o
   the SQL (`SELECT *`, an expression without an alias). Readers come from the catalog's
   dependencies, or (on SQLite, or when the catalog can't say) from the names in their definitions;
   on MySQL and SQLite a view whose definition can't be read blocks the change, since no one can tell.
-- **How an edit runs:** on PostgreSQL a view other views read is replaced in place
-  (`CREATE OR REPLACE VIEW`), so its existing columns must stay first, in order; MySQL always
-  replaces in place; otherwise the view is dropped and created again in one transaction.
+- **How an edit runs:** an edit keeps what the view carries besides its definition, or is refused.
+  - **PostgreSQL** replaces the view in place (`CREATE OR REPLACE VIEW`) whenever its existing
+    columns stay first, in order, which keeps its privileges, triggers, rules, comments and owner;
+    its options (such as `security_barrier`) are stated again. Any other change drops and creates
+    the view again, which is refused when other views read it or when it would lose any of those.
+  - **MySQL** always replaces in place and states the view's `ALGORITHM`, `DEFINER`,
+    `SQL SECURITY` and `CHECK OPTION` again, since `CREATE OR REPLACE VIEW` resets them otherwise
+    (a check option your SQL writes wins).
+  - **SQLite** drops and creates the view in one transaction, then creates its triggers again from
+    their own statements; an edit that removes columns those triggers may read is refused.
+  - An edit is refused while these details couldn't be read (run `npx acaraje views sync`). A drop
+    says what goes with the view.
 - **Save for the CLI** writes the reviewed change to `.acaraje/view-proposals/<id>.json`, a folder
   that keeps itself out of version control, and shows the command that prepares its migration
   (`npx acaraje views prepare <id>`). The proposal names the database without credentials.
@@ -641,8 +650,8 @@ Then, in the project:
 1. `npx acaraje views prepare <id>` reads the catalog again and refuses a change that no longer
    applies: a proposal edited after it was saved, one for another panel or for a database other than
    the one `DATABASE_URL` points to, a view that changed or disappeared since the review, a view or
-   table now holding a name it creates, or views that read it now that didn't then (a drop is
-   refused outright while any view reads it). It writes the reviewed statements as a migration: a
+   table now holding a name it creates, views that read it now that didn't then (a drop is
+   refused outright while any view reads it), or privileges, options or triggers that changed since. It writes the reviewed statements as a migration: a
    Prisma migration when `prisma/migrations` exists (so every database that runs your migrations
    gets it), otherwise a SQL file in a `view-migrations` folder next to your schema. Add
    `--prepare-only` to stop there.
@@ -652,7 +661,8 @@ Then, in the project:
    changed migration file is refused. Prisma projects run it with `prisma db execute` and record the
    migration as applied with `prisma migrate resolve`.
 3. Afterwards the CLI reads the catalog again, updates the views the panel shows
-   (`lib/parsed-views.ts`) and reports whether the change is installed. Removed pages stay removed.
+   (`lib/parsed-views.ts`) and reports whether the change is installed, including whether an edit
+   kept the view's privileges, options and triggers. Removed pages stay removed.
 
 **Synchronizing views changed elsewhere:** after a view changes outside the panel (your own
 migration, SQL run by hand), run `npx acaraje views sync`. It reads the catalog again, records the

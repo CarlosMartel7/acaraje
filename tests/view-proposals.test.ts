@@ -52,6 +52,7 @@ function view(schema: string | null, name: string, overrides: Partial<SchemaMeta
     ],
     definition: ' SELECT "User".id,\n    "User".email\n   FROM "User";',
     dependsOn: [{ schema, name: "User", kind: "table" }],
+    settings: { options: [], definer: null, security: null, checkOption: null, algorithm: null, triggers: [], keptOnlyInPlace: [] },
     ...overrides,
   };
 }
@@ -146,7 +147,7 @@ describe("buildViewProposal", () => {
         operation: "create",
         view: { schema: "public", name: "active_users" },
         installed: null,
-        proposed: { definition: 'CREATE VIEW "public"."active_users" AS\nSELECT id, email FROM "User" WHERE active' },
+        proposed: { definition: 'CREATE VIEW "public"."active_users" AS\nSELECT id, email FROM "User" WHERE active', settings: null },
         columns: { installed: null, proposed: ["id", "email"], added: ["id", "email"], removed: [], undetermined: null },
         dependents: [],
         statements: ['CREATE VIEW "public"."active_users" AS\nSELECT id, email FROM "User" WHERE active'],
@@ -189,7 +190,7 @@ describe("buildViewProposal", () => {
         columns: { proposed: ["id", "name"], added: ["name"], removed: ["email"], undetermined: null },
         statements: ['DROP VIEW "public"."base"', 'CREATE VIEW "public"."base" AS\nSELECT id, name FROM "User"'],
       });
-      expect(result.proposal.notes).toContain("The edit drops and recreates the view in one transaction; privileges granted on it are dropped with it.");
+      expect(result.proposal.notes).toContain("The edit drops and recreates the view in one transaction.");
     });
 
     test("of a view another view reads replaces it in place on PostgreSQL, keeping the existing columns first", () => {
@@ -223,10 +224,21 @@ describe("buildViewProposal", () => {
       });
     });
 
-    test("on MySQL always replaces the view in place", () => {
-      const mysqlBase = view("app", "base", { definition: "select `app`.`User`.`id` AS `id`,`app`.`User`.`email` AS `email` from `app`.`User`" });
+    test("on MySQL always replaces the view in place, stating its settings again", () => {
+      const mysqlBase = view("app", "base", {
+        definition: "select `app`.`User`.`id` AS `id`,`app`.`User`.`email` AS `email` from `app`.`User`",
+        settings: { options: [], definer: "root@localhost", security: "DEFINER", checkOption: "NONE", algorithm: "UNDEFINED", triggers: [], keptOnlyInPlace: [] },
+      });
       const result = build([mysqlBase], { operation: "edit", id: mysqlBase.id, sql: "CREATE VIEW base AS SELECT id, email FROM User WHERE active" }, "mysql");
-      expect(result.proposal.statements).toEqual(["CREATE OR REPLACE VIEW `app`.`base` AS\nSELECT id, email FROM User WHERE active"]);
+      expect(result.proposal.statements).toEqual([
+        "CREATE OR REPLACE ALGORITHM = UNDEFINED DEFINER = `root`@`localhost` SQL SECURITY DEFINER VIEW `app`.`base` AS\nSELECT id, email FROM User WHERE active",
+      ]);
+      // Without the settings MySQL reported, the edit would reset them: it is refused.
+      const unknown = view("app", "base", { definition: mysqlBase.definition, settings: { ...mysqlBase.settings!, algorithm: null } });
+      expect(build([unknown], { operation: "edit", id: unknown.id, sql: "CREATE VIEW base AS SELECT id FROM User" }, "mysql")).toEqual({
+        ok: false,
+        errors: [expect.stringContaining("ALGORITHM")],
+      });
     });
 
     test("on SQLite finds the views that read it in their definitions", () => {

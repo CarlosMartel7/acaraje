@@ -153,6 +153,26 @@ WHERE r.oid <> c.oid AND ${PG_PROJECT_VIEWS}
 ORDER BY n.nspname, c.relname, rn.nspname, r.relname`,
       ],
     },
+    // What each view carries besides its definition: its options (CREATE OR REPLACE VIEW resets
+    // them unless stated again), and what only survives replacing it in place: privileges granted on
+    // it, triggers, rules, comments, column defaults and an owner other than the connection's role.
+    viewSettings: {
+      required: false,
+      sql: [
+        `SELECT n.nspname AS schema_name, c.relname AS view_name,
+       array_to_json(COALESCE(c.reloptions, '{}'::text[]))::text AS options,
+       c.relacl IS NOT NULL AS granted,
+       pg_catalog.pg_get_userbyid(c.relowner) <> current_user AS other_owner,
+       array_to_json(ARRAY(SELECT t.tgname::text FROM pg_catalog.pg_trigger t WHERE t.tgrelid = c.oid AND NOT t.tgisinternal ORDER BY t.tgname))::text AS triggers,
+       EXISTS (SELECT 1 FROM pg_catalog.pg_rewrite r WHERE r.ev_class = c.oid AND r.rulename <> '_RETURN') AS rules,
+       EXISTS (SELECT 1 FROM pg_catalog.pg_description d WHERE d.classoid = 'pg_catalog.pg_class'::regclass AND d.objoid = c.oid) AS commented,
+       EXISTS (SELECT 1 FROM pg_catalog.pg_attrdef ad WHERE ad.adrelid = c.oid) AS column_defaults
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+WHERE ${PG_PROJECT_VIEWS}
+ORDER BY n.nspname, c.relname`,
+      ],
+    },
   },
 
   mysql: {
@@ -268,6 +288,18 @@ WHERE u.VIEW_SCHEMA = DATABASE()
 ORDER BY u.VIEW_NAME, u.TABLE_SCHEMA, u.TABLE_NAME`,
       ],
     },
+    // CREATE OR REPLACE VIEW resets these unless they are stated again. ALGORITHM isn't in
+    // information_schema: scripts/acaraje-catalog.ts reads it with SHOW CREATE VIEW (viewAlgorithms).
+    viewSettings: {
+      required: false,
+      sql: [
+        `SELECT TABLE_SCHEMA AS schema_name, TABLE_NAME AS view_name, DEFINER AS definer, SECURITY_TYPE AS security_type,
+       CHECK_OPTION AS check_option
+FROM information_schema.VIEWS
+WHERE TABLE_SCHEMA = DATABASE()
+ORDER BY TABLE_NAME`,
+      ],
+    },
   },
 
   sqlite: {
@@ -333,6 +365,16 @@ ORDER BY name`,
 FROM sqlite_master m JOIN pragma_table_info(m.name) p
 WHERE m.type = 'view' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
 ORDER BY m.name, p.cid`,
+      ],
+    },
+    // The triggers on each view (INSTEAD OF), with their CREATE TRIGGER text: dropping the view
+    // drops them, so an edit creates them again.
+    viewSettings: {
+      required: false,
+      sql: [
+        `SELECT t.tbl_name AS view_name, t.name AS trigger_name, t.sql AS definition FROM sqlite_master t
+WHERE t.type = 'trigger' AND t.tbl_name IN (SELECT v.name FROM sqlite_master v WHERE v.type = 'view')
+ORDER BY t.tbl_name, t.name`,
       ],
     },
   },
@@ -510,6 +552,8 @@ function catalogViews(dialect: SchemaMetadata.Dialect, results: QueryResults, un
     }
   }
 
+  const settingsOf = viewSettingsReader(dialect, results, keyOf, unavailable);
+
   const views = rowsOf(results, "views").map((row): SchemaMetadata.View => {
     const schema = text(row.schema_name);
     const name = text(row.view_name)!;
@@ -534,6 +578,7 @@ function catalogViews(dialect: SchemaMetadata.Dialect, results: QueryResults, un
             kind: DEPENDENCY_KINDS[text(dependency.ref_kind) ?? ""] ?? "other",
           }))
         : null,
+      settings: settingsOf(key),
     };
   });
 
@@ -541,6 +586,77 @@ function catalogViews(dialect: SchemaMetadata.Dialect, results: QueryResults, un
     unavailable.push({ section: "view-definitions", kind: "inaccessible", reason: HIDDEN_VIEW_DEFINITIONS[dialect] });
   }
   return views;
+}
+
+const NO_VIEW_SETTINGS: SchemaMetadata.ViewSettings = {
+  options: [],
+  definer: null,
+  security: null,
+  checkOption: null,
+  algorithm: null,
+  triggers: [],
+  keptOnlyInPlace: [],
+};
+
+/**
+ * Each view's settings (see SchemaMetadata.ViewSettings), by view key; null for every view when
+ * they couldn't be read (recorded as unavailable), since a change then can't tell what it would lose.
+ */
+function viewSettingsReader(
+  dialect: SchemaMetadata.Dialect,
+  results: QueryResults,
+  keyOf: (row: Row) => string,
+  unavailable: SchemaMetadata.Unavailable[],
+): (key: string) => SchemaMetadata.ViewSettings | null {
+  const error = failed(results, "viewSettings");
+  if (error) {
+    unavailable.push({ section: "view-settings", kind: "inaccessible", reason: error });
+    return () => null;
+  }
+  const rows = rowsOf(results, "viewSettings");
+
+  if (dialect === "sqlite") {
+    const triggers = new Map(groupRows(rows, keyOf).map((group) => [keyOf(group[0]), group]));
+    return (key) => ({
+      ...NO_VIEW_SETTINGS,
+      triggers: (triggers.get(key) ?? []).map((row) => ({ name: text(row.trigger_name)!, definition: nonEmpty(row.definition) })),
+    });
+  }
+
+  const byView = new Map(rows.map((row) => [keyOf(row), row]));
+  if (dialect === "postgresql") {
+    return (key) => {
+      const row = byView.get(key);
+      if (!row) return null;
+      const keptOnlyInPlace = [
+        bool(row.granted) ? "privileges granted on it" : null,
+        bool(row.rules) ? "rules" : null,
+        bool(row.commented) ? "comments" : null,
+        bool(row.column_defaults) ? "column defaults" : null,
+        bool(row.other_owner) ? "its owner (role)" : null,
+      ].filter((entry): entry is string => entry !== null);
+      return {
+        ...NO_VIEW_SETTINGS,
+        options: jsonArray<string>(row.options),
+        triggers: jsonArray<string>(row.triggers).map((name) => ({ name, definition: null })),
+        keptOnlyInPlace,
+      };
+    };
+  }
+
+  // MySQL: ALGORITHM comes from SHOW CREATE VIEW, run per view by the catalog script.
+  const algorithms = failed(results, "viewAlgorithms") === null ? new Map(rowsOf(results, "viewAlgorithms").map((row) => [keyOf(row), nonEmpty(row.algorithm)])) : new Map<string, string | null>();
+  return (key) => {
+    const row = byView.get(key);
+    if (!row) return null;
+    return {
+      ...NO_VIEW_SETTINGS,
+      definer: nonEmpty(row.definer),
+      security: nonEmpty(row.security_type)?.toUpperCase() ?? null,
+      checkOption: nonEmpty(row.check_option)?.toUpperCase() ?? null,
+      algorithm: algorithms.get(key)?.toUpperCase() ?? null,
+    };
+  };
 }
 
 // --- PostgreSQL -----------------------------------------------------------------------------------

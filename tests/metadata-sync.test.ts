@@ -123,6 +123,7 @@ describe("update-schema synchronization on SQLite", () => {
           ],
           definition: expect.stringContaining('CREATE VIEW "CustomerSpend"'),
           dependsOn: null,
+          settings: { options: [], definer: null, security: null, checkOption: null, algorithm: null, triggers: [], keptOnlyInPlace: [] },
         },
       ],
       unavailable: [

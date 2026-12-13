@@ -578,6 +578,7 @@ declare namespace SchemaMetadata {
     | "views"
     | "view-definitions"
     | "view-dependencies"
+    | "view-settings"
     | "view-keys";
 
   interface Unavailable {
@@ -640,6 +641,38 @@ declare namespace SchemaMetadata {
     definition: string | null;
     /** The relations it reads; null when the catalog can't say (see unavailable). */
     dependsOn: ViewDependency[] | null;
+    /** What it carries besides its definition, which changing it must keep; null when it couldn't be read. */
+    settings: ViewSettings | null;
+  }
+
+  /** A trigger on a view, with its CREATE TRIGGER statement where the catalog keeps one (SQLite). */
+  interface ViewTrigger {
+    name: string;
+    definition: string | null;
+  }
+
+  /**
+   * What a view carries besides its definition. CREATE OR REPLACE VIEW resets some of it to the
+   * defaults unless it is stated again, and dropping the view loses all of it.
+   */
+  interface ViewSettings {
+    /** PostgreSQL view options (reloptions) as "name=value", such as security_barrier=true or check_option=local. */
+    options: string[];
+    /** MySQL: the account the view runs as with SQL SECURITY DEFINER, as "user@host". */
+    definer: string | null;
+    /** MySQL: SQL SECURITY, "DEFINER" or "INVOKER". */
+    security: string | null;
+    /** MySQL: "NONE", "LOCAL" or "CASCADED". */
+    checkOption: string | null;
+    /** MySQL: "UNDEFINED", "MERGE" or "TEMPTABLE"; null when SHOW CREATE VIEW couldn't be read. */
+    algorithm: string | null;
+    triggers: ViewTrigger[];
+    /**
+     * PostgreSQL: what survives replacing the view in place but not dropping and creating it again,
+     * and can't be stated again from the catalog: "privileges granted on it", "rules", "comments",
+     * "column defaults", "its owner (role)".
+     */
+    keptOnlyInPlace: string[];
   }
 
   /** The installed schema as one catalog read saw it. */
@@ -1019,9 +1052,18 @@ declare namespace Views {
     operation: "create" | "edit" | "drop";
     view: ProposalViewName;
     /** The installed view the proposal was reviewed against; null for a new view. */
-    installed: { verifiedAt: string; definition: string; columns: { name: string; type: string | null }[] } | null;
-    /** The view as the change creates it; null when it is dropped. */
-    proposed: { definition: string } | null;
+    installed: {
+      verifiedAt: string;
+      definition: string;
+      columns: { name: string; type: string | null }[];
+      /** Its settings when reviewed; null when they couldn't be read (an edit is then refused). */
+      settings: SchemaMetadata.ViewSettings | null;
+    } | null;
+    /**
+     * The view as the change creates it; null when it is dropped. settings: what an edit leaves it
+     * with (the installed settings, kept), which the CLI confirms; null for a new view.
+     */
+    proposed: { definition: string; settings: SchemaMetadata.ViewSettings | null } | null;
     columns: ProposalColumns;
     dependents: ProposalDependent[];
     /** The statements the change runs, in order. */

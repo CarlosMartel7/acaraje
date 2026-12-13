@@ -38,6 +38,32 @@ function installedView(proposal: Views.Proposal, catalog: SchemaMetadata.Catalog
 
 const columnsOf = (view: SchemaMetadata.View) => view.columns.map((column) => ({ name: column.name, type: column.type }));
 
+/** Settings compared as sets: the database may list options in another order than they were stated. */
+function settingsKey(settings: SchemaMetadata.ViewSettings | null): string {
+  if (settings === null) return "null";
+  return ${canonicalJson}({ ...settings, options: [...settings.options].sort(), triggers: [...settings.triggers].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) });
+}
+
+/** What of \`expected\` the installed view lost or changed, in words. */
+function settingsLost(expected: SchemaMetadata.ViewSettings, current: SchemaMetadata.ViewSettings | null): string[] {
+  if (current === null) return ["its options, privileges and triggers couldn't be read to confirm they were kept"];
+  const lost: string[] = [];
+  const missing = (list: string[], from: string[]) => list.filter((entry) => from.indexOf(entry) === -1);
+  const options = missing(expected.options, current.options);
+  if (options.length || missing(current.options, expected.options).length) lost.push("its options are now " + (current.options.join(", ") || "none") + " (expected " + (expected.options.join(", ") || "none") + ")");
+  for (const key of ["definer", "security", "checkOption", "algorithm"] as const) {
+    if (expected[key] !== current[key]) lost.push(key + " is now " + current[key] + " (expected " + expected[key] + ")");
+  }
+  for (const trigger of expected.triggers) {
+    const now = current.triggers.find((candidate) => candidate.name === trigger.name);
+    if (!now) lost.push("the trigger " + trigger.name + " is gone");
+    else if (trigger.definition !== null && now.definition !== trigger.definition) lost.push("the trigger " + trigger.name + " changed");
+  }
+  const kept = missing(expected.keptOnlyInPlace, current.keptOnlyInPlace);
+  if (kept.length) lost.push("it no longer has " + kept.join(", "));
+  return lost;
+}
+
 /**
  * Whether a saved proposal may be applied to the database whose catalog and target are given:
  * every problem found, each a reason to review the change again in the panel.
@@ -74,6 +100,8 @@ export function checkViewProposal(proposal: Views.Proposal, { catalog, target }:
   const installed = proposal.installed!;
   if (current.definition !== installed.definition || ${canonicalJson}(columnsOf(current)) !== ${canonicalJson}(installed.columns)) {
     problems.push(name + " changed since the proposal was reviewed.");
+  } else if (settingsKey(current.settings) !== settingsKey(installed.settings)) {
+    problems.push("The options, privileges or triggers of " + name + " changed since the proposal was reviewed.");
   }
 
   const { dependents, unknown } = ${viewDependents}(current, catalog.views, catalog.dialect);
@@ -102,9 +130,12 @@ export function confirmViewProposal(proposal: Views.Proposal, catalog: SchemaMet
   }
   if (!current) return { state: "partial", confirmed: [name + " was dropped."], missing: [name + " wasn't created again."] };
   const unchanged = current.definition === proposal.installed!.definition && ${canonicalJson}(columnsOf(current)) === ${canonicalJson}(proposal.installed!.columns);
-  return unchanged
-    ? { state: "not-applied", confirmed: [], missing: [name + " still has its previous definition."] }
-    : { state: "applied", confirmed: [name + " has its new definition."], missing: [] };
+  if (unchanged) return { state: "not-applied", confirmed: [], missing: [name + " still has its previous definition."] };
+  // The edit must also have kept what is attached to the view.
+  const lost = proposal.proposed?.settings ? settingsLost(proposal.proposed.settings, current.settings) : [];
+  return lost.length
+    ? { state: "partial", confirmed: [name + " has its new definition."], missing: lost.map((entry) => name + ": " + entry + ".") }
+    : { state: "applied", confirmed: [name + " has its new definition" + (proposal.proposed?.settings ? ", and kept its settings." : ".")], missing: [] };
 }
 `;
 

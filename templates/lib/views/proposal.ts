@@ -105,10 +105,95 @@ export function parseCreateView(sql: string, dialect: SchemaMetadata.Dialect): {
   return { ok: true, view: { name, columnList, query } };
 }
 
-/** The statement that creates a view, from its parsed parts: always plain CREATE VIEW unless replacing. */
-export function createViewStatement(view: CreateView, dialect: SchemaMetadata.Dialect, replace: boolean): string {
+/** What an edit states again around the developer's CREATE VIEW so the view keeps its settings. */
+export type Restatement = {
+  /** MySQL: "ALGORITHM = ... DEFINER = ... SQL SECURITY ... ", before VIEW. */
+  prefix: string;
+  /** PostgreSQL: " WITH (name=value, ...)", after the column list. */
+  options: string;
+  /** MySQL: a WITH ... CHECK OPTION line, after the query. */
+  suffix: string;
+};
+
+/** The statement that creates a view, from its parsed parts: plain CREATE VIEW unless replacing, with what an edit restates. */
+export function createViewStatement(view: CreateView, dialect: SchemaMetadata.Dialect, replace: boolean, restated?: Restatement): string {
   const columns = view.columnList ? " (" + view.columnList.map((column) => ${qualify}({ schema: null, name: column }, dialect)).join(", ") + ")" : "";
-  return (replace ? "CREATE OR REPLACE VIEW " : "CREATE VIEW ") + ${qualify}(view.name, dialect) + columns + " AS\\n" + view.query;
+  return (
+    (replace ? "CREATE OR REPLACE " : "CREATE ") +
+    (restated?.prefix ?? "") +
+    "VIEW " +
+    ${qualify}(view.name, dialect) +
+    columns +
+    (restated?.options ?? "") +
+    " AS\\n" +
+    view.query +
+    (restated?.suffix ?? "")
+  );
+}
+
+/** The WITH [CASCADED | LOCAL] CHECK OPTION a query ends with, which an edit keeps over the installed one. */
+export function statedCheckOption(query: string, dialect: SchemaMetadata.Dialect): "LOCAL" | "CASCADED" | null {
+  const tokens = ${tokenize}(query, dialect);
+  const n = tokens.length;
+  if (n < 3 || !isWord(tokens[n - 1], "OPTION") || !isWord(tokens[n - 2], "CHECK")) return null;
+  if (isWord(tokens[n - 3], "WITH")) return "CASCADED";
+  if (n >= 4 && isWord(tokens[n - 3], "LOCAL", "CASCADED") && isWord(tokens[n - 4], "WITH")) return tokens[n - 3].value as "LOCAL" | "CASCADED";
+  return null;
+}
+
+// PostgreSQL view options are a name and a plain value (security_barrier=true, check_option=local).
+const PLAIN_OPTION = /^[a-z_]+=[A-Za-z0-9_]+$/;
+const MYSQL_ALGORITHMS = ["UNDEFINED", "MERGE", "TEMPTABLE"];
+const MYSQL_SECURITY = ["DEFINER", "INVOKER"];
+const MYSQL_CHECK_OPTIONS = ["NONE", "LOCAL", "CASCADED"];
+
+type Restated =
+  | { ok: true; restatement: Restatement; settings: SchemaMetadata.ViewSettings; kept: string[] }
+  | { ok: false; error: string };
+
+/**
+ * What an edit of \`installed\` states again so the database keeps its settings: PostgreSQL's view
+ * options and MySQL's ALGORITHM, DEFINER, SQL SECURITY and CHECK OPTION, which CREATE OR REPLACE
+ * VIEW resets to the defaults otherwise. A check option the new query states itself wins. Also the
+ * settings the view has once the edit ran, which the CLI confirms.
+ */
+function restate(installed: SchemaMetadata.View, settings: SchemaMetadata.ViewSettings, query: string, dialect: SchemaMetadata.Dialect): Restated {
+  const stated = statedCheckOption(query, dialect);
+  if (dialect === "postgresql") {
+    const options = settings.options.filter((option) => !(stated && option.indexOf("check_option=") === 0));
+    const unusual = options.find((option) => !PLAIN_OPTION.test(option));
+    if (unusual) return { ok: false, error: "The view option " + unusual + " of " + label(installed) + " can't be stated again safely, so an edit can't keep it." };
+    return {
+      ok: true,
+      restatement: { prefix: "", options: options.length ? " WITH (" + options.join(", ") + ")" : "", suffix: "" },
+      settings: { ...settings, options: stated ? [...options, "check_option=" + stated.toLowerCase()] : options },
+      kept: options.length ? ["its options (" + options.join(", ") + ")"] : [],
+    };
+  }
+  if (dialect === "mysql") {
+    const { definer, security, checkOption, algorithm } = settings;
+    const at = definer ? definer.lastIndexOf("@") : -1;
+    if (!algorithm || MYSQL_ALGORITHMS.indexOf(algorithm) === -1) {
+      return { ok: false, error: "MySQL didn't show the ALGORITHM of " + label(installed) + " (SHOW CREATE VIEW), so an edit can't keep it." };
+    }
+    if (!definer || at <= 0 || !security || MYSQL_SECURITY.indexOf(security) === -1 || !checkOption || MYSQL_CHECK_OPTIONS.indexOf(checkOption) === -1) {
+      return { ok: false, error: "MySQL didn't report who " + label(installed) + " runs as (DEFINER, SQL SECURITY) or its CHECK OPTION, so an edit can't keep them." };
+    }
+    const account = ${qualify}({ schema: null, name: definer.slice(0, at) }, dialect) + "@" + ${qualify}({ schema: null, name: definer.slice(at + 1) }, dialect);
+    const check = stated ?? checkOption;
+    return {
+      ok: true,
+      restatement: {
+        prefix: "ALGORITHM = " + algorithm + " DEFINER = " + account + " SQL SECURITY " + security + " ",
+        options: "",
+        suffix: stated || checkOption === "NONE" ? "" : "\\nWITH " + checkOption + " CHECK OPTION",
+      },
+      settings: { ...settings, checkOption: check },
+      kept: ["ALGORITHM " + algorithm + ", DEFINER " + definer + ", SQL SECURITY " + security + (stated ? "" : ", CHECK OPTION " + checkOption)],
+    };
+  }
+  // SQLite has no view settings to state; the triggers on it are created again after it.
+  return { ok: true, restatement: { prefix: "", options: "", suffix: "" }, settings, kept: [] };
 }
 
 export function dropViewStatement(view: { schema: string | null; name: string }, dialect: SchemaMetadata.Dialect): string {
@@ -308,31 +393,94 @@ export function buildViewProposal(input: Views.ProposalInput, context: ViewPropo
     }
   }
 
-  // PostgreSQL replaces a view in place only when the existing columns stay first, in order; a view
-  // other views read can't be dropped and recreated (nothing cascades), so it must be replaced.
-  const replaceInPlace = input.operation === "edit" && (dialect === "mysql" || (dialect === "postgresql" && dependents.length > 0));
-  // (A removed column is already refused above.)
-  if (input.operation === "edit" && dialect === "postgresql" && replaceInPlace && columns.proposed && columns.removed.length === 0) {
-    const before = columns.installed!.map((column) => column.name);
-    const keepsPrefix = before.every((column, index) => columns.proposed![index] !== undefined && sameIdentifier(columns.proposed![index], column, dialect));
-    if (!keepsPrefix) errors.push("PostgreSQL can only replace a view other views read when its existing columns stay first, in order; new columns go at the end.");
+  // What the edit must keep besides the definition (see SchemaMetadata.ViewSettings).
+  const settings = installed?.settings ?? null;
+  if (input.operation === "edit" && settings === null) {
+    errors.push("The options, privileges and triggers of " + label(installed!) + " couldn't be read, so an edit can't keep them. Run \`npx acaraje views sync\` and review again.");
+  }
+  const restated = input.operation === "edit" && settings ? restate(installed!, settings, parsed!.query, dialect) : null;
+  if (restated && !restated.ok) errors.push(restated.error);
+
+  // Whether the existing columns stay first, in order: then PostgreSQL can replace the view in place,
+  // keeping everything attached to it. null when the SQL doesn't name its columns.
+  const keepsPrefix =
+    input.operation === "edit" && columns.proposed
+      ? columns.removed.length === 0 &&
+        columns.installed!.every((column, index) => columns.proposed![index] !== undefined && sameIdentifier(columns.proposed![index], column.name, dialect))
+      : null;
+  // On PostgreSQL, what dropping and creating the view again would lose: what only survives in place.
+  const lostIfRecreated =
+    dialect === "postgresql" && settings
+      ? [...settings.keptOnlyInPlace, ...(settings.triggers.length ? ["its triggers (" + settings.triggers.map((trigger) => trigger.name).join(", ") + ")"] : [])]
+      : [];
+
+  // MySQL always replaces a view in place. PostgreSQL replaces it in place only when it can't be
+  // dropped and created again (other views read it, or that would lose something), and then only when
+  // its existing columns stay first, in order (it refuses other changes in place; when the SQL doesn't
+  // name its columns the database decides). Otherwise the view is dropped and created again, which
+  // also allows changing a column's type.
+  let replaceInPlace = false;
+  if (input.operation === "edit" && dialect === "mysql") replaceInPlace = true;
+  if (input.operation === "edit" && dialect === "postgresql" && (dependents.length || lostIfRecreated.length)) {
+    if (keepsPrefix === true) replaceInPlace = true;
+    else if (keepsPrefix === false) {
+      // (Other views reading a removed column are refused above.)
+      if (dependents.length && columns.removed.length === 0) {
+        errors.push("PostgreSQL can only replace a view other views read when its existing columns stay first, in order; new columns go at the end.");
+      } else if (lostIfRecreated.length) {
+        errors.push(
+          "This change can't replace " + label(installed!) + " in place (its existing columns must stay first, in order), and dropping and creating it again would lose " +
+            lostIfRecreated.join(", ") + ". Keep the existing columns first, or make the change in a migration of your own.",
+        );
+      }
+    } else if (!dependents.length) {
+      errors.push(
+        "The new columns can't be read from the SQL (" + columns.undetermined + "), so it can't be told whether " + label(installed!) +
+          " can be replaced in place, and dropping and creating it again would lose " + lostIfRecreated.join(", ") + ". Name every column, with an explicit column list or aliases.",
+      );
+    } else replaceInPlace = true;
+  }
+
+  // SQLite drops the triggers on a view with it: the edit creates them again from their statements,
+  // unless they may read a column the edit removes.
+  const triggers = dialect === "sqlite" && settings ? settings.triggers : [];
+  if (input.operation === "edit" && triggers.length) {
+    const names = triggers.map((trigger) => trigger.name).join(", ");
+    if (triggers.some((trigger) => trigger.definition === null)) errors.push("SQLite didn't return the statements of the triggers on " + label(installed!) + " (" + names + "), so an edit can't create them again.");
+    else if (columns.removed.length || columns.undetermined) {
+      errors.push(
+        "The triggers on " + label(installed!) + " (" + names + ") may read " + (columns.removed.length ? columns.removed.join(", ") : "columns the new SQL doesn't name") +
+          ". Drop or change those triggers first, or keep the view's columns.",
+      );
+    }
   }
   if (errors.length) return { ok: false, errors };
 
+  const restatement = restated && restated.ok ? restated.restatement : undefined;
   const statements: string[] = [];
   if (input.operation === "create") statements.push(createViewStatement(parsed!, dialect, false));
   else if (input.operation === "drop") statements.push(dropViewStatement(installed!, dialect));
-  else if (replaceInPlace) statements.push(createViewStatement({ ...parsed!, name }, dialect, true));
-  else statements.push(dropViewStatement(installed!, dialect), createViewStatement({ ...parsed!, name }, dialect, false));
+  else if (replaceInPlace) statements.push(createViewStatement({ ...parsed!, name }, dialect, true, restatement));
+  else {
+    statements.push(dropViewStatement(installed!, dialect), createViewStatement({ ...parsed!, name }, dialect, false, restatement));
+    for (const trigger of triggers) statements.push(trigger.definition!);
+  }
 
   if (input.operation === "edit") {
     notes.push(
       replaceInPlace
         ? dialect === "mysql"
-          ? "MySQL replaces the view in place (CREATE OR REPLACE VIEW)."
-          : "PostgreSQL replaces the view in place, so the views that read it keep working; it refuses a change to the existing columns' types."
-        : "The edit drops and recreates the view in one transaction" + (dialect === "postgresql" ? "; privileges granted on it are dropped with it." : "."),
+          ? "MySQL replaces the view in place (CREATE OR REPLACE VIEW), keeping the privileges granted on it."
+          : "PostgreSQL replaces the view in place, keeping its privileges, triggers and comments" + (dependents.length ? ", and the views that read it keep working" : "") + "; it refuses a change to the existing columns' types."
+        : "The edit drops and recreates the view in one transaction.",
     );
+    const kept = [...(restated && restated.ok ? restated.kept : []), ...(triggers.length ? ["its triggers (" + triggers.map((trigger) => trigger.name).join(", ") + "), created again"] : [])];
+    if (kept.length) notes.push("Kept: " + kept.join("; ") + ".");
+  }
+  if (input.operation === "drop") {
+    const goes = dialect === "postgresql" ? lostIfRecreated : triggers.length ? ["its triggers (" + triggers.map((trigger) => trigger.name).join(", ") + ")"] : [];
+    if (goes.length) notes.push("Dropping the view also drops " + goes.join(", ") + ".");
+    else if (settings === null) notes.push("What is attached to the view (privileges, triggers) couldn't be read; whatever there is goes with it.");
   }
   if (columns.undetermined) notes.push("The output columns can't be read from the SQL (" + columns.undetermined + "); the views synchronization shows them once the view is created.");
   else if (parsed) notes.push("Column types are known once the view is created; the views synchronization shows them.");
@@ -351,8 +499,10 @@ export function buildViewProposal(input: Views.ProposalInput, context: ViewPropo
     target: context.target,
     operation: input.operation,
     view: name,
-    installed: installed ? { verifiedAt: context.verifiedAt, definition: installed.definition!, columns: installed.columns.map((column) => ({ name: column.name, type: column.type })) } : null,
-    proposed: parsed ? { definition: createViewStatement({ ...parsed, name }, dialect, false) } : null,
+    installed: installed
+      ? { verifiedAt: context.verifiedAt, definition: installed.definition!, columns: installed.columns.map((column) => ({ name: column.name, type: column.type })), settings }
+      : null,
+    proposed: parsed ? { definition: createViewStatement({ ...parsed, name }, dialect, false), settings: restated && restated.ok ? restated.settings : null } : null,
     columns,
     dependents,
     statements,

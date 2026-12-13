@@ -9,8 +9,9 @@
  * Each panel goes through what a developer does: views of their own are discovered and read as
  * keyless, read-only pages with search, filters and sorting; their rows are exported; pages are
  * removed and restored; a view is created through the local SQL manager and applied by the CLI only
- * after consent; a change other views depend on is refused; a view dropped by hand is diagnosed as
- * drift and synchronized; and a synchronization that can't reach the database keeps the last state.
+ * after consent; a change other views depend on is refused; an edit keeps the view's privileges,
+ * options and triggers (or is refused when it can't); a view dropped by hand is diagnosed as drift
+ * and synchronized; and a synchronization that can't reach the database keeps the last state.
  */
 import fs from "fs";
 import path from "path";
@@ -39,6 +40,31 @@ const views = (dialect: Dialect) => {
     `CREATE VIEW ${c("CustomerDirectory")} AS SELECT ${c("tier")}, ${c("email")}, ${c("credit")} FROM ${c("Customer")}`,
     `CREATE VIEW ${c("TierCounts")} AS SELECT ${c("tier")}, COUNT(*) AS ${c("members")} FROM ${c("Customer")} GROUP BY ${c("tier")}`,
   ];
+};
+
+/**
+ * A view carrying what an edit must keep, per dialect: PostgreSQL view options, a grant and a
+ * comment; MySQL's ALGORITHM, SQL SECURITY and CHECK OPTION; a SQLite INSTEAD OF trigger.
+ */
+const KEPT_SETUP: Record<Dialect, string[]> = {
+  postgresql: [
+    `CREATE VIEW "Kept" WITH (security_barrier=true) AS SELECT "email", "tier" FROM "Customer"`,
+    `GRANT SELECT ON "Kept" TO PUBLIC`,
+    `COMMENT ON VIEW "Kept" IS 'kept by edits'`,
+  ],
+  mysql: ["CREATE ALGORITHM = MERGE SQL SECURITY INVOKER VIEW `Kept` AS SELECT `email`, `tier` FROM `Customer` WITH LOCAL CHECK OPTION"],
+  sqlite: [
+    `CREATE VIEW "Kept" AS SELECT "email", "tier" FROM "Customer"`,
+    `CREATE TRIGGER "Kept_insert" INSTEAD OF INSERT ON "Kept" BEGIN INSERT INTO "Customer" ("email", "tier", "credit") VALUES (NEW."email", NEW."tier", 0); END`,
+  ],
+};
+
+/** What KEPT_SETUP attached, as the database reports it now. */
+const KEPT_STATE: Record<Dialect, string> = {
+  postgresql: `SELECT array_to_string(c.reloptions, ',') AS options, c.relacl IS NOT NULL AS granted, obj_description(c.oid, 'pg_class') AS comment
+FROM pg_class c WHERE c.relname = 'Kept'`,
+  mysql: "SELECT SECURITY_TYPE AS security, CHECK_OPTION AS check_option FROM information_schema.VIEWS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Kept'",
+  sqlite: "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'Kept'",
 };
 
 const GOLD = { type: "group", combinator: "and", children: [{ field: "tier", operator: "equals", value: "gold" }] };
@@ -155,6 +181,40 @@ suite("Database View Support in generated panels on real databases", () => {
         const refusals = await panel.refusals({ operation: "drop", id: panel.idOf("GoldCustomers")! });
         expect(refusals.join(" ")).toContain("is read by");
         expect(refusals.join(" ")).toContain("GoldEmails");
+      });
+
+      test("an edit keeps the view's privileges, options and triggers, and is refused when it can't", async () => {
+        const c = (name: string) => q(dialect, name);
+        for (const statement of KEPT_SETUP[dialect]) await panel.database.exec(statement);
+        expect(panel.sync()).toMatchObject({ ok: true });
+        const before = await panel.database.query(KEPT_STATE[dialect]);
+
+        const id = await panel.propose({
+          operation: "edit",
+          id: panel.idOf("Kept")!,
+          sql: `CREATE VIEW ${c("Kept")} AS SELECT ${c("email")}, ${c("tier")}, ${c("credit")} FROM ${c("Customer")}`,
+        });
+        const applied = await panel.cli("prepare", id);
+        expect(applied).toMatchObject({ ok: true, message: "The panel shows the installed views as they are now." });
+
+        expect(await panel.database.query(KEPT_STATE[dialect])).toEqual(before);
+        if (dialect === "mysql") {
+          const [shown] = await panel.database.query("SHOW CREATE VIEW `Kept`");
+          expect(String(shown["Create View"])).toMatch(/^CREATE ALGORITHM=MERGE /);
+          expect(String(shown["Create View"])).toContain("SQL SECURITY INVOKER");
+        }
+        if (dialect === "sqlite") {
+          await panel.database.exec(`INSERT INTO "Kept" ("email", "tier") VALUES ('kept@example.com', 'basic')`);
+          expect(await panel.database.query(`SELECT "credit" FROM "Customer" WHERE "email" = 'kept@example.com'`)).toEqual([{ credit: 0 }]);
+        }
+        expect(ok(await panel.rows(panel.idOf("Kept")!)).records[0]).toHaveProperty("credit");
+
+        // A change that can't keep them: PostgreSQL can't replace the view in place with a column
+        // removed, and recreating it would lose the grant; SQLite's trigger reads a removed column.
+        if (dialect !== "mysql") {
+          const refusals = await panel.refusals({ operation: "edit", id: panel.idOf("Kept")!, sql: `CREATE VIEW ${c("Kept")} AS SELECT ${c("email")} FROM ${c("Customer")}` });
+          expect(refusals.join(" ")).toContain(dialect === "postgresql" ? "privileges granted on it" : "Kept_insert");
+        }
       });
 
       test("diagnoses a view dropped by hand in a local panel only, and synchronizes it away", async () => {
