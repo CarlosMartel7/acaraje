@@ -662,7 +662,9 @@ Then, in the project:
    migration as applied with `prisma migrate resolve`.
 3. Afterwards the CLI reads the catalog again, updates the views the panel shows
    (`lib/parsed-views.ts`) and reports whether the change is installed, including whether an edit
-   kept the view's privileges, options and triggers. Removed pages stay removed.
+   kept the view's privileges, options and triggers. Removed pages stay removed. If that read fails
+   or can't list the views, the panel keeps the last verified views and the CLI reports that the
+   change ran but still needs verifying: run `npx acaraje views sync` once the database can be read.
 
 **Synchronizing views changed elsewhere:** after a view changes outside the panel (your own
 migration, SQL run by hand), run `npx acaraje views sync`. It reads the catalog again, records the

@@ -31,6 +31,18 @@ export function viewChanges(previous: SchemaMetadata.View[] | null, next: Schema
   };
 }
 
+/** Why a catalog read that doesn't list the views (catalog.views is null) can't replace the verified ones. */
+export function unreadableViews(catalog: SchemaMetadata.Catalog): string {
+  const reason = catalog.unavailable.find((entry) => entry.section === "views")?.reason ?? "the catalog didn't list them";
+  return `The views couldn't be read: ${reason}`;
+}
+
+/** The verified views lib/parsed-views.ts records now, which a failed or incomplete read keeps. */
+export function keptViews(baseDir: string): { status: "verified"; verifiedAt: string } | { status: "unavailable" } {
+  const existing = readMetadataSet(baseDir).views;
+  return existing?.status === "verified" && existing.views !== null ? { status: "verified", verifiedAt: existing.verifiedAt } : { status: "unavailable" };
+}
+
 export type ViewSyncResult =
   | { ok: true; previous: { verifiedAt: string } | null; changes: ViewChanges; views: SchemaMetadata.View[] }
   | { ok: false; error: string; kept: { status: "verified"; verifiedAt: string } | { status: "unavailable" } };
@@ -42,15 +54,12 @@ export function syncViews(
   const baseDir = options.baseDir ?? process.cwd();
   const existing = readMetadataSet(baseDir).views;
   const previous = existing?.status === "verified" && existing.views !== null ? { verifiedAt: existing.verifiedAt, views: existing.views } : null;
-  const kept = previous ? { status: "verified" as const, verifiedAt: previous.verifiedAt } : { status: "unavailable" as const };
+  const kept = keptViews(baseDir);
 
   const inspection = inspectCatalog(dialect, catalogScript ? { ...options, script: catalogScript } : options);
   if (!inspection.ok) return { ok: false, error: inspection.error, kept };
   const { catalog } = inspection;
-  if (catalog.views === null) {
-    const reason = catalog.unavailable.find((entry) => entry.section === "views")?.reason ?? "the catalog didn't list them";
-    return { ok: false, error: `The views couldn't be read: ${reason}`, kept };
-  }
+  if (catalog.views === null) return { ok: false, error: unreadableViews(catalog), kept };
 
   const published = publishVerifiedViews(catalog, { baseDir, now: now() });
   if (!published.ok) return { ok: false, error: published.error, kept };

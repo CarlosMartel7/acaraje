@@ -7,6 +7,7 @@ import { UpdateConfig } from "../update/config";
 import { CommandRunner } from "../update/migration";
 import { publishVerifiedViews } from "./parsed-views";
 import { viewMigrationSql } from "./proposal-file";
+import { keptViews, unreadableViews } from "./sync";
 
 // Applying a saved view proposal, in the order `acaraje views` follows: check it against the
 // catalog read just now, run its statements (only after the developer confirmed), then read the
@@ -71,21 +72,24 @@ export type ViewConfirmation = { state: "applied" | "not-applied" | "partial"; c
 
 export type ConfirmViewResult =
   | { ok: true; confirmation: ViewConfirmation; recorded: { ok: true } | { ok: false; error: string } }
-  | { ok: false; error: string };
+  | { ok: false; error: string; kept: ReturnType<typeof keptViews> };
 
 /**
  * Reads the catalog after applying, records its views in lib/parsed-views.ts (whatever the outcome:
- * the panel shows what is actually installed) and asks the panel whether it shows the change.
+ * the panel shows what is actually installed) and asks the panel whether it shows the change. A read
+ * that fails or doesn't list the views confirms nothing and records nothing, like `views sync`: the
+ * panel keeps the last verified views (`kept`).
  */
 export function confirmViewChange(proposal: Views.Proposal, options: Runners & { now?: () => Date } = {}): ConfirmViewResult {
   const baseDir = options.baseDir ?? process.cwd();
   const inspection = readCatalog(proposal.target.dialect, options);
-  if (!inspection.ok) return { ok: false, error: inspection.error };
+  if (!inspection.ok) return { ok: false, error: inspection.error, kept: keptViews(baseDir) };
+  if (inspection.catalog.views === null) return { ok: false, error: unreadableViews(inspection.catalog), kept: keptViews(baseDir) };
   const published = publishVerifiedViews(inspection.catalog, { baseDir, now: options.now?.() });
   const result = runProjectScript<{ ok: true; confirmation: ViewConfirmation } | { ok: false; error: string }>(VIEWS_SCRIPT, VIEWS_SCRIPT_RESULT_MARKER, "confirm", {
     ...options,
     input: JSON.stringify({ proposal, catalog: inspection.catalog }),
   });
-  if (!result.ok) return { ok: false, error: redactCredentials(result.error, baseDir) };
+  if (!result.ok) return { ok: false, error: redactCredentials(result.error, baseDir), kept: keptViews(baseDir) };
   return { ok: true, confirmation: result.confirmation, recorded: published.ok ? { ok: true } : { ok: false, error: published.error } };
 }

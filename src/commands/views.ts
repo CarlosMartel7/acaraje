@@ -112,11 +112,15 @@ export async function runViews(
 
   const confirmed = confirmViewChange(proposal, runners);
   if (!confirmed.ok) {
+    const kept =
+      confirmed.kept.status === "verified"
+        ? `The panel keeps showing the views as verified at ${confirmed.kept.verifiedAt}.`
+        : "The panel shows no verified views until they can be read.";
     return {
       ok: false,
       message:
-        `${applied.ok ? "The statements ran" : "Applying failed"}, but the installed views couldn't be read to confirm the outcome: ${confirmed.error}\n` +
-        "Make the database reachable and run `npx acaraje update-schema` before trying again.",
+        `${applied.ok ? "The statements ran" : "Applying failed"}, but the change couldn't be confirmed, so it still needs verifying: ${confirmed.error}\n` +
+        `${kept} Once the database can be read, run \`npx acaraje views sync\` to verify the installed views and record them.`,
     };
   }
   if (!confirmed.recorded.ok) prompts.warn(`The panel still shows the views as they were before: ${confirmed.recorded.error}.`);
