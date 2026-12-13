@@ -599,8 +599,8 @@ duplicate, delete, seed or import for a view, and nothing on the page writes to 
   reached. A deployed panel doesn't run those
   checks: it says the view couldn't be read and logs the error on the server. Every read, deployed or
   not, also confirms that the name still belongs to a view: if a table (or anything else) was created
-  under it, the page refuses to read it and asks you to run `npx acaraje update-schema`, because a
-  table may hold rows the view never showed.
+  under it, the page refuses to read it and asks you to synchronize (`npx acaraje views sync`),
+  because a table may hold rows the view never showed.
 
 **Removing a page:** in a panel started with `next dev`, **Remove page** on a view's page takes it
 out of the panel: the sidebar, Database Views, its address and its API reads (and exports) no longer
@@ -661,6 +661,14 @@ view is both removed and added). The pages, the sidebar and the API read that fi
 regenerated, and `acaraje.views.json` is never touched. It writes nothing to the database, and if the
 views can't be read the panel keeps the last verified ones. `npx acaraje update-schema` refreshes the
 views too, together with the rest of the schema metadata.
+
+**Deploying:** a deployed panel only reads views. Its Database Views pages, API reads and exports
+use the `lib/parsed-views.ts` and `acaraje.views.json` it was built with, so commit both, together
+with the migrations `views prepare` wrote, and deploy them where those migrations run (Prisma
+migrations reach every database that runs `prisma migrate deploy`; for `view-migrations`, add them
+to how you migrate your other databases). Changing a view, removing a page and the catalog checks
+after a failed read happen only in a panel started with `next dev`: when a deployed view changes,
+run `npx acaraje views sync` locally against that database's schema, commit and redeploy.
 
 ### Data Export
 
