@@ -2,7 +2,7 @@ import { code, imp } from "ts-poet";
 
 const useState = imp("useState@react");
 const useGraph = imp("useGraph@@/query/hooks/use-graph");
-const GraphCanvas = imp("GraphCanvas@@/components/routes/graph/canvas");
+const GraphWorkspace = imp("GraphWorkspace@@/components/routes/graph/workspace");
 const Button = imp("Button@@/components/ui/button");
 
 export default function writeGraphContent() {
@@ -19,6 +19,7 @@ function LoadError({ message, retry }: { message: string; retry: () => void }) {
 export default function GraphContent() {
   const [graphId, setGraphId] = ${useState}("");
   const [groupId, setGroupId] = ${useState}("");
+  const [focusInAll, setFocusInAll] = ${useState}<string>();
   const catalog = ${useGraph}({ action: "list" });
   const graphs = catalog.data?.action === "list" ? catalog.data.graphs : [];
   const active = graphs.find((graph) => graph.id === graphId) ?? graphs[0];
@@ -31,13 +32,13 @@ export default function GraphContent() {
       {active && <div className="flex flex-wrap gap-3">
         <label className="grid gap-1 text-xs font-medium text-muted-foreground">
           Graph
-          <select className={selectClass} value={active.id} onChange={(event) => { setGraphId(event.target.value); setGroupId(""); }}>
+          <select className={selectClass} value={active.id} onChange={(event) => { setGraphId(event.target.value); setGroupId(""); setFocusInAll(undefined); }}>
             {graphs.map((graph) => <option key={graph.id} value={graph.id}>{graph.label}</option>)}
           </select>
         </label>
         {active.grouped && <label className="grid gap-1 text-xs font-medium text-muted-foreground">
           Group
-          <select className={selectClass} value={groupId} onChange={(event) => setGroupId(event.target.value)}>
+          <select className={selectClass} value={groupId} onChange={(event) => { setGroupId(event.target.value); setFocusInAll(undefined); }}>
             <option value="">All</option>
             {groupId && !page?.groups.some((group) => group.id === groupId) && <option value={groupId}>Selected group</option>}
             {page?.groups.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}
@@ -52,14 +53,11 @@ export default function GraphContent() {
         </p>
       : dataset.isPending ? <p role="status">Loading records…</p>
       : dataset.isError ? <LoadError message={dataset.error.message} retry={() => void dataset.refetch()} />
-      : page && <>
-        <p role="status" className="text-sm text-muted-foreground">
-          {page.nodes.length} records loaded · {page.edges.length} links loaded{page.partial ? " · Partial results" : ""}
-        </p>
-        {page.nodes.length > 0
-          ? <${GraphCanvas} key={JSON.stringify([active.id, groupId])} nodes={page.nodes} edges={page.edges} groupedColumns={!!active.columnField} />
-          : <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">No records match this graph and group.</p>}
-      </>}
+      : page && <${GraphWorkspace}
+          key={JSON.stringify([active.id, groupId])}
+          initial={page} graph={active} group={groupId || undefined} startAt={focusInAll}
+          onSwitchToAll={(id) => { setFocusInAll(id); setGroupId(""); }} />
+    }
   </section>;
 }
 `.toString({ prefix: '"use client";' });

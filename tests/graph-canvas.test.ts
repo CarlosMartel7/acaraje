@@ -41,7 +41,11 @@ test("lays out links left to right with Dagre and allocates positions for cycles
 
 test.each(["rest", "trpc"] as const)("%s emits a sidebar entry, graph and group controls, and a read-only canvas", (api) => {
   const dir = generated(api);
-  const files = ["components/routes/graph/index.tsx", "components/routes/graph/canvas.tsx", "app/school-admin/graph/page.tsx", "query/hooks/use-graph.ts"];
+  const files = [
+    "components/routes/graph/index.tsx", "components/routes/graph/canvas.tsx",
+    "components/routes/graph/workspace.tsx", "components/routes/graph/details.tsx",
+    "app/school-admin/graph/page.tsx", "query/hooks/use-graph.ts",
+  ];
   for (const file of files) {
     const source = read(dir, file);
     expect(() => transformSync(source, { filename: file, jsc: { parser: { syntax: "typescript", tsx: file.endsWith(".tsx") } } })).not.toThrow();
@@ -50,10 +54,48 @@ test.each(["rest", "trpc"] as const)("%s emits a sidebar entry, graph and group 
   const page = read(dir, files[0]);
   expect(page).toContain('<option value="">All</option>');
   expect(page).toContain('action: "initial"');
-  expect(page).toContain("Partial results");
+  expect(page).toContain('setFocusInAll(id);');
+  const workspace = read(dir, files[2]);
+  expect(workspace).toContain("Partial results");
+  expect(workspace).toContain('action: "expand"');
+  expect(workspace).toContain('action: "search"');
+  const details = read(dir, files[3]);
+  expect(details).toContain('encodeURIComponent(record.id)');
+  expect(details).toContain('tabIndex={-1}');
+  expect(details).toContain("Outside this group. Switch to All.");
   const canvas = read(dir, files[1]);
   expect(canvas).toContain("Recenter");
   expect(canvas).toContain("nodesDraggable={false}");
   expect(canvas).toContain("nodesConnectable={false}");
   expect(canvas).toContain("deleteKeyCode={null}");
+  expect(canvas).toContain("onNodesChange={selectRecord}");
+});
+
+test("merges neighborhoods within the window caps and makes room for a new focus", () => {
+  const dir = generated("rest");
+  const { mergeGraph } = loadGeneratedModule(dir, "lib/graph/explore.ts");
+  const current = { nodes: [node("a"), node("b")], edges: [edge("a", "b")], partial: false };
+  const incoming = { nodes: [node("b"), node("c"), node("d")], edges: [edge("a", "b"), edge("b", "c"), edge("c", "d")], partial: false };
+  const limits = { nodes: 3, edges: 1 };
+  const merged = mergeGraph(current, incoming, "b", limits);
+  expect(merged).toEqual({ nodes: [node("a"), node("b"), node("c")], edges: [edge("a", "b")], partial: true });
+  expect(mergeGraph(merged, { nodes: [node("d"), node("e")], edges: [edge("d", "e")], partial: false }, "d", limits))
+    .toEqual({ nodes: [node("d"), node("e")], edges: [edge("d", "e")], partial: true });
+});
+
+test("traces both directions through cycles without highlighting disconnected edges", () => {
+  const dir = generated("rest");
+  const { highlightGraph } = loadGeneratedModule(dir, "lib/graph/explore.ts");
+  const { edgeId } = loadGeneratedModule(dir, "lib/graph/layout.ts");
+  const ab = edge("a", "b");
+  const ba = edge("b", "a");
+  const bc = edge("b", "c");
+  const da = edge("d", "a");
+  const edges = [ab, ba, bc, da, edge("e", "f")];
+  expect(highlightGraph(edges, "a", 1)).toEqual({
+    incoming: new Set([edgeId(ba), edgeId(da)]), outgoing: new Set([edgeId(ab)]), partial: true,
+  });
+  expect(highlightGraph(edges, "a", 3)).toEqual({
+    incoming: new Set([edgeId(ba), edgeId(da), edgeId(ab)]), outgoing: new Set([edgeId(ab), edgeId(ba), edgeId(bc)]), partial: false,
+  });
 });

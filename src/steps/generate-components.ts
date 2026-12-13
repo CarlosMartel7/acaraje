@@ -62,6 +62,9 @@ import writeRoutinesContent from '../../templates/components/routes/routines/ind
 import writeRoutineDetail from '../../templates/components/routes/routines/detail'
 import writeViewsContent from '../../templates/components/routes/views/index'
 import writeViewRowsContent from '../../templates/components/routes/views/view-rows'
+import writeGraphDetails from '../../templates/components/routes/graph/details'
+import writeGraphWorkspace from '../../templates/components/routes/graph/workspace'
+import writeGraphExplore from '../../templates/lib/graph/explore'
 import writeGraphContent from '../../templates/components/routes/graph/index'
 import writeGraphCanvas from '../../templates/components/routes/graph/canvas'
 import writeGraphLayout from '../../templates/lib/graph/layout'
@@ -169,6 +172,8 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/views/index.tsx': writeViewsContent,
   'routes/views/view-rows.tsx': writeViewRowsContent,
 
+  'routes/graph/details.tsx': writeGraphDetails,
+  'routes/graph/workspace.tsx': writeGraphWorkspace,
   'routes/graph/index.tsx': writeGraphContent,
   'routes/graph/canvas.tsx': writeGraphCanvas,
   'routes/schemas/[[api-calls]].tsx': writeSchemasApiCalls,
@@ -245,6 +250,7 @@ export function generateComponents(
   fs.writeFileSync(path.join(libDir, "schema-diagram-layout.ts"), writeSchemaDiagramLayoutLib().toString())
   const graphDir = path.join(libDir, "graph")
   fs.mkdirSync(graphDir, { recursive: true })
+  fs.writeFileSync(path.join(graphDir, "explore.ts"), writeGraphExplore().toString())
   fs.writeFileSync(path.join(graphDir, "layout.ts"), writeGraphLayout().toString())
   // acarajePath must resolve under the same app/<projectName>/... folder the pages actually get
   // generated under (see generate-front-end.ts) — never hardcoded to "acaraje".
