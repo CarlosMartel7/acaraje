@@ -1,15 +1,45 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { generateGraphApi, generateGraphConfig } from "../src/graph/generate";
-import { GraphDefinition, resolveGraphs } from "../src/graph/validate";
+import { resolveGraphs } from "../src/graph/validate";
 import { validateDesignConfig } from "../src/shared/design-config";
+import { prismaParser } from "../src/steps/prisma-parser";
 import { sqlParser } from "../src/steps/sql-parser";
-import { cleanupProjects, generatedProject, schemaFile } from "./helpers/generated-project";
+import { cleanupProjects, generatedProject, schemaFile, snapshot, writeJson, writeSchema } from "./helpers/generated-project";
 import { loadGeneratedModule, nextServerStub, trpcRouterStub, TRPCErrorStub } from "./helpers/generated-module";
+import { runCommand } from "./helpers/run-command";
 import { createSqliteKysely } from "./helpers/sqlite-kysely";
 import { typeCheckPanel } from "./helpers/type-check";
 
 afterAll(cleanupProjects);
 
-export const graphSql = `
+const graphPrisma = `
+generator client {
+  provider = "prisma-client-js"
+  output = "../graph-prisma-client"
+}
+datasource db {
+  provider = "sqlite"
+  url = "file:./graph.db"
+}
+model Subject {
+  id           Int         @id
+  title        String
+  semester     Int?
+  privateNotes String
+  formations   Formation[]
+  needs        Subject[]   @relation("Prerequisites")
+  neededBy     Subject[]   @relation("Prerequisites")
+}
+model Formation {
+  id       Int       @id
+  name     String
+  subjects Subject[]
+}
+`;
+
+const graphSql = `
 CREATE TABLE Subject (
   id INTEGER PRIMARY KEY,
   title TEXT NOT NULL,
@@ -36,38 +66,34 @@ const fixtures = `
 INSERT INTO Subject VALUES (1,'Foundations',1,'internal'),(2,'Algorithms',2,'internal'),(3,'Graphs',3,'internal'),(4,'Logic',1,'internal'),(5,'Networks',4,'internal');
 INSERT INTO Formation VALUES (1,'Engineering'),(2,'Math');
 INSERT INTO Membership VALUES (1,1),(1,2),(2,1),(3,1),(4,2),(5,2);
-INSERT INTO Prerequisite VALUES (1,2),(2,3),(3,1),(3,4),(1,3);
+INSERT INTO Prerequisite VALUES (1,2),(2,3),(3,1),(3,4),(1,3),(3,5);
 `;
 
 const graph = {
   id: "subjects", label: "Subjects", model: "Subject", node: { titleField: "title", detailFields: ["semester"] },
   group: { relation: "via:Membership.subjectId.formationId", labelField: "name" },
   edges: [{ relation: "via:Prerequisite.subjectId.neededId", incomingLabel: "Required by", outgoingLabel: "Needs" }],
-  limits: { initialNodes: 2, nodes: 4, edges: 8, search: 2 },
+  layout: { columnField: "semester" },
+  limits: { initialNodes: 2, nodes: 4, edges: 4, search: 2 },
 };
 
-function generate(api: "rest" | "trpc", orm: "prisma" | "pure-sql") {
-  // The Prisma adapter is checked below with a resolved native relation and captured query arguments.
-  const dir = generatedProject({ orm, api, ...(orm === "pure-sql" ? { schema: graphSql } : {}) });
+function generate(api: "rest" | "trpc", orm: "prisma" | "pure-sql", limits: Partial<typeof graph.limits> = graph.limits) {
+  const prisma = orm === "prisma";
+  const dir = generatedProject({ orm, api, schema: prisma ? graphPrisma : graphSql });
+  const definition = prisma ? {
+    ...graph, group: { ...graph.group, relation: "formations" }, edges: [{ ...graph.edges[0], relation: "needs" }],
+  } : graph;
   const config = validateDesignConfig({
-    DATABASE: { config: { orm: "pure-sql", provider: "sqlite" } },
-    GRAPH: { config: { graphs: [graph] } },
+    PANEL: { config: { api } },
+    DATABASE: { config: prisma ? { orm } : { orm, provider: "sqlite" } },
+    GRAPH: { config: { graphs: [{ ...definition, limits }] } },
   });
   if (!config.ok) throw Error(config.issues.join("\n"));
-  let definitions: GraphDefinition[];
-  if (orm === "pure-sql") {
-    const resolved = resolveGraphs(config.config.GRAPH!.config.graphs, sqlParser(schemaFile(dir, orm), "Sqlite"), orm);
-    if (!resolved.ok) throw Error(resolved.issues.join("\n"));
-    definitions = resolved.graphs;
-  } else {
-    const { group, ...base } = config.config.GRAPH!.config.graphs[0];
-    definitions = [{
-      ...base, idKind: "int", searchTitle: true, edges: [{
-        ...base.edges[0], relation: { kind: "prisma", field: "needs", inverse: "neededBy", target: "Subject", many: true, inverseMany: true },
-      }],
-    }];
-  }
-  generateGraphConfig(definitions, dir);
+  const file = schemaFile(dir, orm);
+  const resolved = resolveGraphs(config.config.GRAPH!.config.graphs, prisma ? prismaParser(file) : sqlParser(file, "Sqlite"), orm);
+  if (!resolved.ok) throw Error(resolved.issues.join("\n"));
+  writeJson(dir, "acaraje-design.json", config.config);
+  generateGraphConfig(resolved.graphs, dir);
   generateGraphApi(orm, "sqlite", api, dir);
   return dir;
 }
@@ -76,43 +102,58 @@ const auth = (signedIn: boolean) => ({
   requireAuthResponse: async () => signedIn ? { session: { username: "admin" } } : { error: { status: 401 } },
 });
 
+function graphRequest(dir: string, api: "rest" | "trpc", database: Record<string, unknown>) {
+  const stubs = {
+    ...database, "@/lib/auth/require-auth": auth(true), "next/server": nextServerStub,
+    "@trpc/server": { TRPCError: TRPCErrorStub }, "@/server/trpc/init": trpcRouterStub(),
+  };
+  if (api === "trpc") return loadGeneratedModule(dir, "server/trpc/routers/graph.ts", stubs).graphRouter.read.call;
+  const handler = loadGeneratedModule(dir, "app/api/graph/route.ts", stubs);
+  return async (input: Record<string, string>) => {
+    const response = await handler.GET({ url: "http://localhost/api/graph?" + new URLSearchParams(input) });
+    expect(response.status).toBe(200);
+    return response.body;
+  };
+}
+
+async function checkGraph(request: ReturnType<typeof graphRequest>) {
+  const graph = "subjects";
+  const initial = await request({ action: "initial", graph, group: "1" });
+  expect(initial.page.nodes.map((node: { id: string }) => node.id)).toEqual(["1", "2"]);
+  expect(initial.page.nodes[0]).toEqual({ id: "1", title: "Foundations", column: "1", fields: [{ name: "semester", value: "1" }] });
+  expect(initial.page.groups).toEqual([{ id: "1", label: "Engineering" }, { id: "2", label: "Math" }]);
+  expect(initial.page.partial).toBe(true);
+  const other = await request({ action: "initial", graph, group: "2" });
+  expect(other.page.nodes.map((node: { id: string }) => node.id)).toEqual(["1", "4"]);
+  expect(await request({ action: "search", graph, group: "1", query: "Graphs" })).toEqual({
+    action: "search", search: { results: [{ id: "3", label: "Graphs" }], partial: false },
+  });
+  expect((await request({ action: "search", graph, query: "o" })).search).toMatchObject({
+    results: [{ id: "1", label: "Foundations" }, { id: "2", label: "Algorithms" }], partial: true,
+  });
+  expect((await request({ action: "search", graph, query: "5" })).search.results).toEqual([{ id: "5", label: "Networks" }]);
+  const expanded = await request({ action: "expand", graph, id: "3", group: "1" });
+  expect(expanded.page.nodes.map((node: { id: string }) => node.id).sort()).toEqual(["1", "2", "3"]);
+  expect(expanded.page.edges.map((edge: { source: string; target: string }) => [edge.source, edge.target])).toEqual([
+    ["1", "2"], ["1", "3"], ["2", "3"], ["3", "1"],
+  ]);
+  expect(expanded.page.links).toContainEqual(expect.objectContaining({ id: "4", direction: "outgoing", outsideGroup: true }));
+  expect(JSON.stringify(expanded)).not.toContain("internal");
+  const all = await request({ action: "expand", graph, id: "3" });
+  expect(all.page.nodes).toHaveLength(4);
+  expect(all.page.edges).toHaveLength(4);
+  expect(all.page.links).toHaveLength(4);
+  expect(all.page.partial).toBe(true);
+}
+
 describe("generated bounded graph queries", () => {
   test.each(["rest", "trpc"] as const)("%s preserves cycles, honors groups and finds records beyond the first page", async (api) => {
     const dir = generate(api, "pure-sql");
     const { db } = createSqliteKysely(graphSql + fixtures);
     try {
-      const stubs = {
-        "@/lib/db": { db }, "@/lib/auth/require-auth": auth(true),
-        "next/server": nextServerStub, "@trpc/server": { TRPCError: TRPCErrorStub },
-        "@/server/trpc/init": trpcRouterStub(),
-      };
-      const request = api === "rest"
-        ? async (input: Record<string, string>) => {
-            const url = "http://localhost/api/graph?" + new URLSearchParams(input);
-            const handler = loadGeneratedModule(dir, "app/api/graph/route.ts", stubs);
-            const response = await handler.GET({ url });
-            expect(response.status).toBe(200);
-            return response.body;
-          }
-        : (input: Record<string, string>) => loadGeneratedModule(dir, "server/trpc/routers/graph.ts", stubs).graphRouter.read.call(input);
-      const graph = "subjects";
-      const initial = await request({ action: "initial", graph, group: "1" });
-      expect(initial.page.nodes.map((node: any) => node.id)).toEqual(["1", "2"]);
-      expect(initial.page.groups).toHaveLength(2);
-      expect(initial.page.partial).toBe(true);
-      const other = await request({ action: "initial", graph, group: "2" });
-      expect(other.page.nodes.map((node: any) => node.id)).toEqual(["1", "4"]);
-      expect(await request({ action: "search", graph, group: "1", query: "Graphs" })).toEqual({
-        action: "search", search: { results: [{ id: "3", label: "Graphs" }], partial: false },
-      });
-      expect((await request({ action: "search", graph, group: "1", query: "%" })).search.results).toEqual([]);
-      const expanded = await request({ action: "expand", graph, id: "3", group: "1" });
-      expect(expanded.page.nodes.map((node: any) => node.id).sort()).toEqual(["1", "2", "3"]);
-      expect(expanded.page.edges.map((edge: any) => [edge.source, edge.target])).toEqual([
-        ["1","2"], ["1","3"], ["2","3"], ["3","1"],
-      ]);
-      expect(expanded.page.links).toContainEqual(expect.objectContaining({ id: "4", outsideGroup: true }));
-      expect(JSON.stringify(expanded)).not.toContain("internal");
+      const request = graphRequest(dir, api, { "@/lib/db": { db } });
+      await checkGraph(request);
+      expect((await request({ action: "search", graph: "subjects", group: "1", query: "%" })).search.results).toEqual([]);
     } finally {
       await db.destroy();
     }
@@ -124,6 +165,36 @@ describe("generated bounded graph queries", () => {
       "@/lib/db": {}, "@/lib/auth/require-auth": auth(false), "next/server": nextServerStub,
     });
     expect(await route.GET({ url: "invalid" })).toEqual({ status: 401 });
+  });
+
+  test("the default budgets cap a dense graph with more than 200 records", async () => {
+    const dir = generate("rest", "pure-sql", {});
+    const { db } = createSqliteKysely(graphSql + `
+      WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM ids WHERE n < 225)
+      INSERT INTO Subject SELECT n, 'Subject ' || n, 1, 'internal' FROM ids;
+      INSERT INTO Formation SELECT id, 'Group ' || id FROM Subject WHERE id <= 55;
+      INSERT INTO Prerequisite SELECT 1, id FROM Subject WHERE id > 1;
+      INSERT INTO Prerequisite SELECT s.id, t.id FROM Subject s CROSS JOIN Subject t
+        WHERE s.id BETWEEN 2 AND 40 AND t.id BETWEEN 2 AND 40 AND s.id <> t.id;
+    `);
+    try {
+      const request = graphRequest(dir, "rest", { "@/lib/db": { db } });
+      const graph = "subjects";
+      const initial = await request({ action: "initial", graph });
+      expect(initial.page).toMatchObject({ partial: true });
+      expect(initial.page.nodes).toHaveLength(50);
+      expect(initial.page.groups).toHaveLength(50);
+      expect(initial.page.edges).toHaveLength(500);
+      const expanded = await request({ action: "expand", graph, id: "1" });
+      expect(expanded.page).toMatchObject({ partial: true });
+      expect(expanded.page.nodes).toHaveLength(200);
+      expect(expanded.page.edges).toHaveLength(500);
+      const search = await request({ action: "search", graph, query: "Subject" });
+      expect(search.search).toMatchObject({ partial: true });
+      expect(search.search.results).toHaveLength(20);
+    } finally {
+      await db.destroy();
+    }
   });
 
   test("queries the Prisma inverse through the protected procedure and projects only the configured fields", async () => {
@@ -143,7 +214,51 @@ describe("generated bounded graph queries", () => {
     });
   });
 
-  test.each([["prisma", "trpc"], ["pure-sql", "rest"]] as const)("generated %s/%s read code type-checks", (orm, api) => {
+  test.each([["prisma", "trpc"], ["prisma", "rest"], ["pure-sql", "trpc"], ["pure-sql", "rest"]] as const)("generated %s/%s read code type-checks", (orm, api) => {
     expect(typeCheckPanel(generate(api, orm))).toBe("");
   });
+
+  test.each([["prisma", "trpc"], ["pure-sql", "rest"]] as const)("an invalid %s schema update leaves the generated %s panel intact", async (orm, api) => {
+    const dir = generate(api, orm);
+    const original = orm === "prisma" ? graphPrisma : graphSql;
+    writeSchema(dir, orm, original.replace(/\btitle\b/, "name"));
+    const before = snapshot(dir);
+    const result = await runCommand("update-schema", dir);
+    expect(result.exitCodes).toEqual([1]);
+    expect(result.output.join("\n")).toContain('title field "Subject.title"');
+    expect(result.questions).toEqual([]);
+    expect(snapshot(dir)).toEqual(before);
+  });
 });
+
+// Set this to a directory with prisma@5.22.0 and @prisma/client@5.22.0 installed.
+const prismaHome = process.env.ACARAJE_GRAPH_PRISMA_DIR;
+const prismaTest = prismaHome ? test : test.skip;
+prismaTest.each(["rest", "trpc"] as const)("Prisma SQLite exercises the generated %s graph", async (api) => {
+  const dir = generate(api, "prisma");
+  const schema = schemaFile(dir, "prisma");
+  const dependencies = path.join(prismaHome!, "node_modules");
+  fs.renameSync(path.join(dir, "node_modules"), path.join(dir, "fixture-dependencies"));
+  fs.symlinkSync(dependencies, path.join(dir, "node_modules"), "dir");
+  const cli = path.join(dependencies, "prisma", "build", "index.js");
+  execFileSync(process.execPath, [cli, "db", "push", "--skip-generate", "--schema", schema], { cwd: dir });
+  execFileSync(process.execPath, [cli, "generate", "--schema", schema], { cwd: dir });
+  const { PrismaClient } = require(path.join(dir, "graph-prisma-client"));
+  const prisma = new PrismaClient();
+  try {
+    await prisma.formation.createMany({ data: [{ id: 1, name: "Engineering" }, { id: 2, name: "Math" }] });
+    const titles = ["Foundations", "Algorithms", "Graphs", "Logic", "Networks"];
+    for (const [index, title] of titles.entries()) {
+      await prisma.subject.create({ data: { id: index + 1, title, semester: [1, 2, 3, 1, 4][index], privateNotes: "internal" } });
+    }
+    const keys = (ids: number[]) => ids.map((id) => ({ id }));
+    await prisma.formation.update({ where: { id: 1 }, data: { subjects: { connect: keys([1, 2, 3]) } } });
+    await prisma.formation.update({ where: { id: 2 }, data: { subjects: { connect: keys([1, 4, 5]) } } });
+    for (const [id, needs] of [[1, [2, 3]], [2, [3]], [3, [1, 4, 5]]] as const) {
+      await prisma.subject.update({ where: { id }, data: { needs: { connect: keys([...needs]) } } });
+    }
+    await checkGraph(graphRequest(dir, api, { "@/lib/prisma": { prisma } }));
+  } finally {
+    await prisma.$disconnect();
+  }
+}, 30_000);

@@ -9,6 +9,7 @@ import { generateComponents } from "../src/steps/generate-components";
 import { generateRestOfApi } from "../src/steps/generate-rest-of-api";
 import { generateSchemaMetadata } from "../src/steps/generate-metadata";
 import { generateTriggers } from "../src/steps/generate-triggers";
+import { generateGraphApi, generateGraphConfig } from "../src/graph/generate";
 import { readGeneratedSchema } from "../src/update/generated-state";
 
 // The build check for generated panels (PR #14 audit, finding 8): the schema-dependent code must
@@ -78,6 +79,8 @@ describe.each([
   generateSchemaMetadata(generated.schema, orm, dir);
   // The Triggers pages' endpoints read lib/triggers/* and lib/parsed-triggers.ts.
   generateTriggers("Acaraje", "sqlite", orm, dir);
+  generateGraphConfig([], dir);
+  generateGraphApi(orm, "sqlite", api, dir);
 
   test("type-checks as freshly generated", () => {
     expect(typeCheckPanel(dir)).toBe("");
