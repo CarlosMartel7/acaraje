@@ -76,6 +76,7 @@ function fakeStorage() {
     ["products/c.png", { size: 10, contentType: "image/png" }],
     ["docs/spec.pdf", { size: 10, contentType: "application/pdf" }],
     ["docs/notes.txt", { size: 10, contentType: "text/plain" }],
+    ["acaraje/presets/another-installation.json", { size: 100, contentType: "application/json" }],
   ]);
   const state = { files, checked: [] as string[], down: false };
   const storage = {
@@ -130,6 +131,20 @@ describe("pure SQL REST routes on a real SQLite database", () => {
       expect(storage.checked.sort()).toEqual(["docs/spec.pdf", "products/a.jpg", "products/b.webp", "products/cover.png"]);
     } finally {
       close();
+    }
+  });
+
+  test("refuses a stored-file reference inside the reserved presets folder", async () => {
+    const { index, storage, close } = setup();
+    try {
+      const response = await index.POST(json({ ...VALID, coverPath: "acaraje/presets/another-installation.json" }));
+      expect(response.status).toBe(422);
+      expect(response.body.fieldIssues).toEqual(expect.arrayContaining([
+        expect.objectContaining({ field: "coverPath", message: expect.stringContaining("not available") }),
+      ]));
+      expect(storage.checked).not.toContain("acaraje/presets/another-installation.json");
+    } finally {
+      await close();
     }
   });
 

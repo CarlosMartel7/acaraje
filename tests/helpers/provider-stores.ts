@@ -62,6 +62,20 @@ function minioSdk(objects: Map<string, StoredObject>, reachable: () => void, wri
       reachable();
       objects.delete(name);
     }
+    listObjectsV2(_bucket: string, prefix = "", recursive = true) {
+      reachable();
+      const entries: Array<{ name?: string; prefix?: string; size?: number; lastModified?: Date }> = [];
+      const folders = new Set<string>();
+      for (const [name, object] of objects) {
+        if (!name.startsWith(prefix)) continue;
+        const remainder = name.slice(prefix.length);
+        const slash = remainder.indexOf("/");
+        if (!recursive && slash >= 0) folders.add(prefix + remainder.slice(0, slash + 1));
+        else entries.push({ name, size: object.body.length, lastModified: object.updated });
+      }
+      entries.push(...[...folders].map((folder) => ({ prefix: folder })));
+      return Readable.from(entries);
+    }
     async statObject(_bucket: string, name: string) {
       reachable();
       const object = objects.get(name);
@@ -124,7 +138,24 @@ function gcsSdk(objects: Map<string, StoredObject>, reachable: () => void, write
   };
   class Storage {
     bucket() {
-      return { file };
+      return {
+        file,
+        async getFiles(options: { prefix?: string; delimiter?: string } = {}) {
+          reachable();
+          const prefix = options.prefix ?? "";
+          const names: string[] = [];
+          const prefixes = new Set<string>();
+          for (const name of objects.keys()) {
+            if (!name.startsWith(prefix)) continue;
+            const remainder = name.slice(prefix.length);
+            const slash = options.delimiter ? remainder.indexOf(options.delimiter) : -1;
+            if (slash >= 0) prefixes.add(prefix + remainder.slice(0, slash + 1));
+            else names.push(name);
+          }
+          const files = names.map((name) => ({ name, metadata: { size: objects.get(name)!.body.length, updated: objects.get(name)!.updated.toISOString() } }));
+          return [files, undefined, { prefixes: [...prefixes] }];
+        },
+      };
     }
   }
   return { Storage };

@@ -310,6 +310,17 @@ describe.each([
     const { uploadDriveFile, deleteStorageSelection, StorageRequestError } = panel.storage;
     const file = new File(["{}"], `${installationId(dir)}.json`, { type: "application/json" });
 
+    // Every panel using this bucket must keep the whole preset namespace outside Drive.
+    const root = await panel.storage.listStorageFolderContents("");
+    expect(root.folders.map((folder: any) => folder.id)).not.toContain("acaraje/");
+    const presets = await panel.storage.listStorageFolderContents("acaraje");
+    expect(presets.folders).toEqual([]);
+    expect(presets.files).toEqual([]);
+    expect((await panel.storage.serveDriveFile(documentKey(other))).status).toBe(404);
+    expect((await panel.storage.describeDriveFile(documentKey(other))).status).toBe(404);
+    await expect(panel.storage.createStorageFolder("acaraje/presets", "new")).rejects.toBeInstanceOf(StorageRequestError);
+    await expect(panel.storage.resolveFileUrl(documentKey(other))).rejects.toBeInstanceOf(StorageRequestError);
+
     await expect(uploadDriveFile({ file, folderId: "acaraje/presets" })).rejects.toBeInstanceOf(StorageRequestError);
     await expect(uploadDriveFile({ file, folderId: "acaraje/presets/", replaceVersion: "g1" })).rejects.toThrow("can't be changed or deleted from Drive");
     for (const selection of [
@@ -322,9 +333,8 @@ describe.each([
     expect(store.body(documentKey(dir))).toBe(before);
     expect(store.body("acaraje/presets/notes.txt")).toBe("notes");
 
-    // Only this installation's own file is protected; the folder around it isn't reserved.
-    await deleteStorageSelection({ files: ["acaraje/presets/notes.txt", documentKey(other)], folders: [] });
-    expect(store.keys()).toEqual([documentKey(dir)]);
+    await expect(deleteStorageSelection({ files: ["acaraje/presets/notes.txt", documentKey(other)], folders: [] })).rejects.toBeInstanceOf(StorageRequestError);
+    expect(store.keys().sort()).toEqual([documentKey(dir), documentKey(other), "acaraje/presets/notes.txt"].sort());
   });
 });
 
@@ -347,6 +357,12 @@ test("a private Vercel Blob store keeps presets", async () => {
     const panel = serve(dir, "rest", store);
     expect((await panel.create({ source: "model:Product", name: "Blob", settings: settings() })).status).toBe(201);
     expect((await serve(dir, "rest", store).list("model:Product")).body.presets.map((p: any) => p.name)).toEqual(["Blob"]);
+    store.seed("acaraje/presets/another-installation.json", JSON.stringify({ version: 1, presets: [] }), "application/json");
+    expect((await panel.storage.listStorageFolderContents("")).folders.map((folder: any) => folder.id)).not.toContain("acaraje/");
+    expect((await panel.storage.serveDriveFile("acaraje/presets/another-installation.json")).status).toBe(404);
+    await expect(panel.storage.createStorageFolder("acaraje/presets", "new")).rejects.toThrow("can't be changed or deleted from Drive");
+    await expect(panel.storage.uploadDriveFile({ file: new File(["x"], "x.txt"), folderId: "acaraje/presets" })).rejects.toThrow("can't be changed or deleted from Drive");
+    await expect(panel.storage.deleteStorageSelection({ files: ["acaraje/presets/another-installation.json"], folders: [] })).rejects.toThrow("can't be changed or deleted from Drive");
   } finally {
     if (previous === undefined) delete process.env.BLOB_READ_WRITE_TOKEN;
     else process.env.BLOB_READ_WRITE_TOKEN = previous;

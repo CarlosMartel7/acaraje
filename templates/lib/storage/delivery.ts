@@ -10,6 +10,7 @@ export const writeStorageDelivery = (storage: StorageProvider) => {
 import { get${id}Storage } from "./storage";
 import { StorageRequestError } from "./errors";
 import { driveFileUrl } from "./file-url";
+import { isReservedKey } from "./protected";
 
 // Types a browser displays without running anything from the file in the panel's origin. Any other
 // file, HTML and SVG above all, is sent as a download.
@@ -32,6 +33,7 @@ function contentDisposition(kind: "inline" | "attachment", name: string): string
  * browser saves the file instead of opening it.
  */
 export async function serveDriveFile(key: string, options: { download?: boolean } = {}): Promise<Response> {
+  if (isReservedKey(key)) return Response.json({ error: "File not found" }, { status: 404 });
   const file = await get${id}Storage().openFile(assertFileKey(key));
   if (!file) return Response.json({ error: "File not found" }, { status: 404 });
 
@@ -56,6 +58,7 @@ export async function serveDriveFile(key: string, options: { download?: boolean 
  * referenced file exists, and its type and size, without downloading it.
  */
 export async function describeDriveFile(key: string): Promise<Response> {
+  if (isReservedKey(key)) return new Response(null, { status: 404 });
   const info = await get${id}Storage().fileInfo(assertFileKey(key));
   if (!info) return new Response(null, { status: 404 });
   return new Response(null, {
@@ -75,6 +78,7 @@ export async function describeDriveFile(key: string): Promise<Response> {
  * which requires a signed-in session. Resolved from the path on each call, never stored.
  */
 export async function resolveFileUrl(key: string): Promise<string> {
+  if (isReservedKey(key)) throw new StorageRequestError("File not found");
   return (await get${id}Storage().publicUrl(assertFileKey(key))) ?? driveFileUrl(key);
 }
 `;

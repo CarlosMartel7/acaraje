@@ -4,6 +4,7 @@ export const writeMinioFolders = () => code`
 import { getMinioClient, getMinioStorage } from "./storage";
 import { getMinioConfig } from "./config";
 import { PartialDeletionError, StorageRequestError } from "./errors";
+import { assertWritableKey, overlapsReservedFolder } from "./protected";
 import {
   deletableFolderPrefix,
   normalizeFolderPrefix,
@@ -24,7 +25,7 @@ export async function listMinioFoldersFlat(): Promise<Storage.FolderRecord[]> {
     stream.on("error", reject);
   });
   const prefixes = collectFolderPrefixesFromKeys(keys);
-  return folderRecordsFromPrefixes(prefixes);
+  return folderRecordsFromPrefixes(prefixes).filter((folder) => !overlapsReservedFolder(folder.id));
 }
 
 export async function createMinioFolder(parentId: string | undefined, name: string): Promise<{ id: string; name: string }> {
@@ -32,6 +33,7 @@ export async function createMinioFolder(parentId: string | undefined, name: stri
   const parent = parentId ? normalizeFolderPrefix(parentId) : "";
   const id = parent + segment + "/";
   const key = id + ".keep";
+  assertWritableKey(key);
   await getMinioStorage().uploadFile(key, Buffer.alloc(0), { contentType: "application/octet-stream" });
   return { id, name: segment };
 }
@@ -42,6 +44,7 @@ export async function deleteMinioFolderRecursive(folderId: string): Promise<void
   // Never the empty prefix, which would match every object in the bucket.
   const normalized = deletableFolderPrefix(folderId);
   if (!normalized) throw new StorageRequestError("The storage root can't be deleted: choose a folder");
+  if (overlapsReservedFolder(folderId)) throw new StorageRequestError("The reserved preset namespace can't be changed or deleted from Drive");
   const objects: string[] = [];
   const stream = client.listObjectsV2(bucket, normalized, true);
   await new Promise<void>((resolve, reject) => {

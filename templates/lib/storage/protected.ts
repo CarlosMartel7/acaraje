@@ -19,8 +19,8 @@ export const PRESET_DOCUMENT_FOLDER = "acaraje/presets/";
  * overwrite or delete. Today that is one file: this installation's Saved Table Presets document,
  * at acaraje/presets/<installation id>.json. The installation id comes from acaraje.installation.json
  * in the project root (a static import, so a deployed panel has the id it was built with), which
- * keeps installations sharing a store apart. Only this installation's own file is protected; the
- * folder around it isn't reserved.
+ * keeps installations sharing a store apart. The entire preset namespace is reserved because every
+ * installation sharing a store must be protected from every other installation's Drive access.
  */
 export const writeStorageProtected = () => code`
 import { StorageRequestError } from "./errors";
@@ -40,6 +40,18 @@ export function presetDocumentKey(): string | null {
   return id ? "${PRESET_DOCUMENT_FOLDER}" + id + ".json" : null;
 }
 
+/** The preset namespace and its ancestors are hidden or reserved in Drive for every installation. */
+export function isReservedKey(key: string): boolean {
+  const normalized = key.replace(/^\\/+|\\/+$/g, "");
+  return normalized === "acaraje" || normalized === "acaraje/presets" || normalized.startsWith("${PRESET_DOCUMENT_FOLDER}");
+}
+
+/** Whether a listed folder contains or is inside the reserved preset namespace. */
+export function overlapsReservedFolder(folderId: string): boolean {
+  const prefix = normalizeFolderPrefix(folderId);
+  return prefix === "acaraje/" || prefix === "${PRESET_DOCUMENT_FOLDER}" || prefix.startsWith("${PRESET_DOCUMENT_FOLDER}");
+}
+
 /** The keys Drive may not write or delete. */
 export function protectedStorageKeys(): string[] {
   const key = presetDocumentKey();
@@ -50,7 +62,7 @@ const PROTECTED_MESSAGE = "is kept by the panel for its shared table presets and
 
 /** Refuses a Drive write to a protected key. */
 export function assertWritableKey(key: string): void {
-  if (protectedStorageKeys().includes(key)) throw new StorageRequestError(\`"\${key}" \${PROTECTED_MESSAGE}.\`);
+  if (isReservedKey(key)) throw new StorageRequestError(\`"\${key}" \${PROTECTED_MESSAGE}.\`);
 }
 
 /**
@@ -58,15 +70,11 @@ export function assertWritableKey(key: string): void {
  * in (deleting a folder deletes everything under its exact prefix). Nothing is deleted then.
  */
 export function assertDeletable(selection: { files: string[]; folders: string[] }): void {
-  for (const key of protectedStorageKeys()) {
-    if (selection.files.includes(key)) throw new StorageRequestError(\`"\${key}" \${PROTECTED_MESSAGE}.\`);
-    const folder = selection.folders.find((folderId) => {
-      const prefix = normalizeFolderPrefix(folderId);
-      return prefix !== "" && key.startsWith(prefix);
-    });
-    if (folder !== undefined) {
-      throw new StorageRequestError(\`The folder "\${folder}" holds "\${key}", which \${PROTECTED_MESSAGE}. Delete the other files instead.\`);
-    }
+  const file = selection.files.find(isReservedKey);
+  if (file !== undefined) throw new StorageRequestError(\`"\${file}" \${PROTECTED_MESSAGE}.\`);
+  const folder = selection.folders.find(overlapsReservedFolder);
+  if (folder !== undefined) {
+    throw new StorageRequestError(\`The folder "\${folder}" contains the reserved preset namespace and cannot be changed or deleted from Drive.\`);
   }
 }
 `;

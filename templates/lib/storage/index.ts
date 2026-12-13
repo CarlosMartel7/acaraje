@@ -61,7 +61,7 @@ export {
 } from "./upload";
 export { assertFileKey, describeDriveFile, resolveFileUrl, serveDriveFile } from "./delivery";
 export { driveFileUrl } from "./file-url";
-export { assertDeletable, assertWritableKey, installationId, presetDocumentKey, protectedStorageKeys } from "./protected";
+export { assertDeletable, assertWritableKey, installationId, isReservedKey, overlapsReservedFolder, presetDocumentKey, protectedStorageKeys } from "./protected";
 export {
     FileTooLargeError,
     PartialDeletionError,

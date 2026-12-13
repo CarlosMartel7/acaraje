@@ -782,9 +782,13 @@ file until the first preset is saved.
 
 - **Private storage only.** On a public Vercel Blob store anyone with a file's URL could read
   presets, so presets are unavailable there. MinIO and GCS stores are always private.
-- **Drive can't touch the file.** Drive refuses to upload over it, delete it, or delete a folder
-  holding it (`acaraje/` or `acaraje/presets/`). Other files in those folders can still be deleted,
-  and other installations' preset files aren't protected by this panel.
+- **Drive can't access presets.** The entire `acaraje/presets/` namespace is hidden from Drive and
+  cannot be read, uploaded to, created in, or deleted. This applies to every installation sharing
+  the store, so one panel cannot reach another panel's preset file. The containing `acaraje/`
+  folder is hidden and cannot be deleted because it holds the reserved namespace.
+- **Shared storage needs current panels.** A panel generated before Saved Table Presets does not
+  know about the reserved namespace. Do not share a store with an older panel if that panel has
+  Drive access to the same private bucket.
 - **A file the panel can't read is kept.** If the file isn't valid JSON, breaks the format, or has
   another format version, the panel leaves it as it is and says why, and no preset can be saved,
   renamed or deleted until you correct or remove it in storage. Tables and Export keep working.
