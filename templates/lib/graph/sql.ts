@@ -10,6 +10,7 @@ const GraphDefinition = imp("t:GraphDefinition@@/lib/graph/contract");
 const Relation = imp("t:Relation@@/lib/graph/contract");
 const Pair = imp("t:Pair@@/lib/graph/contract");
 const searchCondition = imp("searchCondition@@/lib/graph/search");
+const displayExcerpt = imp("displayExcerpt@@/lib/graph/display");
 type Dialect = "postgresql" | "mysql" | "sqlite";
 
 export default function writeSqlGraph(dialect: Dialect) {
@@ -38,14 +39,19 @@ function membership(graph: ${GraphDefinition}, scope: ${Scope}, alias: string) {
   return scope.outside ? ${sql}\`NOT \${exists}\` : exists;
 }
 
-const columns = (alias: string, fields: string[]) => ${sql}.join(fields.map((field) => ident(alias, field)));
+function columns(alias: string, fields: string[], text: string[]) {
+  return ${sql}.join([...new Set(fields)].map((field) => {
+    const column = ident(alias, field);
+    return field !== "id" && text.includes(field) ? ${sql}\`\${${displayExcerpt}(column)} AS \${ident(field)}\` : column;
+  }));
+}
 
 export const graphAdapter: ${Adapter} = {
   async list(graph, fields, scope, limit, search, id) {
     const filters = [membership(graph, scope, "node")];
     if (id !== undefined) filters.push(${sql}\`\${ident("node", "id")} = \${id}\`);
     if (search) filters.push(${searchCondition}(graph, ident("node", "id"), ident("node", graph.node.titleField), search));
-    const { rows } = await ${sql}<${Row}>\`SELECT \${columns("node", fields)} FROM \${ident(graph.model)} AS \${ident("node")}
+    const { rows } = await ${sql}<${Row}>\`SELECT \${columns("node", fields, graph.textFields)} FROM \${ident(graph.model)} AS \${ident("node")}
       WHERE \${${sql}.join(filters, ${sql}\` AND \`)} ORDER BY \${ident("node", "id")} LIMIT \${limit}\`.execute(${db});
     return rows;
   },
@@ -54,7 +60,8 @@ export const graphAdapter: ${Adapter} = {
     if (!graph.group) return [];
     const fields = [...new Set(["id", graph.group.labelField])];
     const filter = id === undefined ? ${sql}\`1 = 1\` : ${sql}\`\${ident("grp", "id")} = \${id}\`;
-    const { rows } = await ${sql}<${Row}>\`SELECT \${columns("grp", fields)} FROM \${ident(graph.group.relation.target)} AS \${ident("grp")}
+    const text = graph.group.textLabel ? [graph.group.labelField] : [];
+    const { rows } = await ${sql}<${Row}>\`SELECT \${columns("grp", fields, text)} FROM \${ident(graph.group.relation.target)} AS \${ident("grp")}
       WHERE \${filter} ORDER BY \${ident("grp", "id")} LIMIT \${limit}\`.execute(${db});
     return rows;
   },
@@ -72,7 +79,7 @@ export const graphAdapter: ${Adapter} = {
 
   async neighbors(graph, relation, fields, id, reverse, scope, limit) {
     const join = relationTables(relation, "origin", "peer", "bridge", reverse);
-    const { rows } = await ${sql}<${Row}>\`SELECT DISTINCT \${columns("peer", fields)} FROM \${ident(graph.model)} AS \${ident("origin")} \${join}
+    const { rows } = await ${sql}<${Row}>\`SELECT DISTINCT \${columns("peer", fields, graph.textFields)} FROM \${ident(graph.model)} AS \${ident("origin")} \${join}
       WHERE \${ident("origin", "id")} = \${id} AND \${membership(graph, scope, "peer")}
       ORDER BY \${ident("peer", "id")} LIMIT \${limit}\`.execute(${db});
     return rows;

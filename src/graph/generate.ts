@@ -7,6 +7,7 @@ import writePrisma from "../../templates/lib/graph/prisma";
 import writeSql from "../../templates/lib/graph/sql";
 import writeRead from "../../templates/lib/graph/read";
 import writeSearch from "../../templates/lib/graph/search";
+import writeDisplay from "../../templates/lib/graph/display";
 import writeRoute from "../../templates/api/graph/route";
 import writeRouter from "../../templates/trpc/routers/graph";
 import type { GraphDefinition } from "./validate";
@@ -25,6 +26,7 @@ export function generateGraphApi(orm: "prisma" | "pure-sql", dialect: Triggers.D
     "lib/graph/adapter.ts": writeAdapter,
     "lib/graph/database.ts": () => orm === "prisma" ? writePrisma(dialect) : writeSql(dialect),
     "lib/graph/search.ts": () => writeSearch(dialect),
+    "lib/graph/display.ts": () => writeDisplay(dialect),
     "lib/graph/read.ts": writeRead,
     ...(api === "rest" ? { "app/api/graph/route.ts": writeRoute } : { "server/trpc/routers/graph.ts": writeRouter }),
   };

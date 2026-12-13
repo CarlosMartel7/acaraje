@@ -14,14 +14,16 @@ const GraphId = imp("t:GraphId@@/lib/graph/adapter");
 const sql = imp("sql@kysely");
 const viewQueryBuilder = imp("viewQueryBuilder@@/lib/views/database");
 const runViewQuery = imp("runViewQuery@@/lib/views/database");
+const displayExcerpt = imp("displayExcerpt@@/lib/graph/display");
 const PrismaTable = imp("t:PrismaTable@@/lib/graph/contract");
+const Prisma = imp("t:Prisma@@prisma/client");
 
 export default function writePrismaGraph(dialect: Triggers.Dialect) {
   return code`
 type FindMany = (args: Record<string, unknown>) => Promise<${Row}[]>;
-function delegate(model: string): { findMany: FindMany } {
+function delegate(model: string, database: ${Prisma}.TransactionClient | typeof ${prisma} = ${prisma}): { findMany: FindMany } {
   const key = model.charAt(0).toLowerCase() + model.slice(1);
-  const client = ${prisma} as unknown as Record<string, { findMany: FindMany }>;
+  const client = database as unknown as Record<string, { findMany: FindMany }>;
   return client[key];
 }
 
@@ -46,6 +48,26 @@ function prismaKey(table: ${PrismaTable}, id: ${GraphId}) {
   return table.uuid ? ${sql}\`CAST(\${id} AS uuid)\` : ${sql}\`\${id}\`;
 }
 
+// Prisma selects the ordered records using its native relation filters. Fetch only text
+// excerpts for those IDs in a second query within the same consistent database snapshot.
+function readRows(model: string, table: ${PrismaTable}, fields: string[], args: Record<string, unknown>) {
+  const text = [...new Set(fields)].filter((field) => Object.hasOwn(table.text, field));
+  if (!text.length) return delegate(model).findMany({ ...args, select: select(fields) });
+  const native = fields.filter((field) => !text.includes(field));
+  return ${prisma}.$transaction(async (tx: ${Prisma}.TransactionClient) => {
+    const rows = await delegate(model, tx).findMany({ ...args, select: select(["id", ...native]) });
+    if (!rows.length) return rows;
+    const primaryKey = ident(table.id);
+    const ids = rows.map((row) => prismaKey(table, row.id as ${GraphId}));
+    const excerptColumns = text.map((field) => ${sql}\`\${${displayExcerpt}(ident(table.text[field]))} AS \${ident(field)}\`);
+    const query = ${sql}\`SELECT \${primaryKey} AS \${ident("id")}, \${${sql}.join(excerptColumns)}
+      FROM \${ident(...table.name)} WHERE \${primaryKey} IN (\${${sql}.join(ids)})\`.compile(${viewQueryBuilder});
+    const excerpts = await tx.$queryRawUnsafe(query.sql, ...query.parameters) as ${Row}[];
+    const byId = new Map(excerpts.map((row) => [String(row.id), row]));
+    return rows.map((row) => ({ ...byId.get(String(row.id)), ...row }));
+  }, { isolationLevel: "${dialect === "sqlite" ? "Serializable" : "RepeatableRead"}" });
+}
+
 function searchMembership(group: ${PrismaMembership}, sourceId: string, id: ${GraphId}) {
   const table = ident(...group.table.name);
   const groupId = ident("grp", group.table.id);
@@ -66,7 +88,7 @@ function searchRows(graph: ${GraphDefinition}, scope: ${Scope}, limit: number, s
   const idColumn = ident("node", table.id);
   const titleColumn = ident("node", title);
   const fields = graph.node.titleField === "id" ? ${sql}\`\${idColumn} AS \${ident("id")}\`
-    : ${sql}\`\${idColumn} AS \${ident("id")}, \${${sql}\`CAST(\${titleColumn} AS ${dialect === "mysql" ? "CHAR" : "TEXT"})\`} AS \${ident(graph.node.titleField)}\`;
+    : ${sql}\`\${idColumn} AS \${ident("id")}, \${${displayExcerpt}(titleColumn)} AS \${ident(graph.node.titleField)}\`;
   const filters = [${searchCondition}(graph, idColumn, titleColumn, search, table.uuid)];
   if (group && scope.group !== undefined) filters.push(searchMembership(group, table.id, scope.group));
   const query = ${sql}\`SELECT \${fields} FROM \${ident(...table.name)} AS \${ident("node")}
@@ -84,13 +106,13 @@ export const graphAdapter: ${Adapter} = {
       if (exact === null) return Promise.resolve([]);
       where.id = exact;
     }
-    return delegate(graph.model).findMany({ where, select: select(fields), orderBy: order, take: limit });
+    return readRows(graph.model, graph.prismaLookup!.table, fields, { where, orderBy: order, take: limit });
   },
 
   groups(graph, limit, id) {
     if (!graph.group) return Promise.resolve([]);
-    return delegate(graph.group.relation.target).findMany({
-      where: id === undefined ? {} : { id }, select: select(["id", graph.group.labelField]), orderBy: order, take: limit,
+    return readRows(graph.group.relation.target, graph.prismaLookup!.group!.table, ["id", graph.group.labelField], {
+      where: id === undefined ? {} : { id }, orderBy: order, take: limit,
     });
   },
 
@@ -128,9 +150,9 @@ export const graphAdapter: ${Adapter} = {
     // Query the destination directly. Use its relation back to the source to select the neighbors.
     const field = reverse ? relation.field : relation.inverse;
     const many = reverse ? relation.many : relation.inverseMany;
-    return delegate(graph.model).findMany({
+    return readRows(graph.model, graph.prismaLookup!.table, fields, {
       where: { AND: [groupWhere(graph, scope), { [field]: { [many ? "some" : "is"]: { id } } }] },
-      select: select(fields), orderBy: order, take: limit,
+      orderBy: order, take: limit,
     });
   },
 };

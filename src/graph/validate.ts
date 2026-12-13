@@ -5,7 +5,7 @@ import type { GraphInput } from "./design";
 type Field = PrismaSchema.PrismaField;
 type Model = PrismaSchema.PrismaModel;
 type Pair = { from: string; to: string };
-type PrismaTable = { name: string[]; id: string; uuid: boolean };
+type PrismaTable = { name: string[]; id: string; uuid: boolean; text: Record<string, string> };
 type PrismaMembership =
   | { table: PrismaTable; pairs: Pair[] }
   | { table: PrismaTable; bridge: string[]; source: string; target: string };
@@ -20,8 +20,9 @@ export type GraphRelation =
 export type GraphDefinition = Omit<GraphInput, "edges" | "group"> & {
   idKind: ReturnType<typeof recordIdKind>;
   searchTitle: boolean;
+  textFields: string[];
   edges: (Omit<GraphInput["edges"][number], "relation"> & { relation: GraphRelation })[];
-  group?: { relation: GraphRelation; labelField: string; idKind: ReturnType<typeof recordIdKind> };
+  group?: { relation: GraphRelation; labelField: string; idKind: ReturnType<typeof recordIdKind>; textLabel: boolean };
   prismaLookup?: PrismaLookup;
 };
 
@@ -60,11 +61,14 @@ function prismaRelation(model: Model, reference: string, models: Map<string, Mod
   return { kind: "prisma", target: target.name, field: reference, many: field.isList, inverse: inverse[0].name, inverseMany: inverse[0].isList };
 }
 
-function prismaTable(model: Model): PrismaTable | undefined {
+function prismaTable(model: Model, textFields: string[]): PrismaTable | undefined {
   const table = model.table;
   const key = table?.columns.find((column) => column.field === "id");
   if (!table || !key) return;
-  return { name: table.schema ? [table.schema, table.name] : [table.name], id: key.name, uuid: /^uuid$/i.test(key.type ?? "") };
+  const text = Object.fromEntries(table.columns.flatMap(({ field, name }) =>
+    field && field !== "id" && textFields.includes(field) ? [[field, name]] : [],
+  ));
+  return { name: table.schema ? [table.schema, table.name] : [table.name], id: key.name, uuid: /^uuid$/i.test(key.type ?? ""), text };
 }
 
 const prismaColumn = (model: Model, field: string) => model.table?.columns.find((column) => column.field === field)?.name;
@@ -175,19 +179,22 @@ export function resolveGraphs(
         const groupId = identity(target, orm);
         if (!groupId) issue(`group model "${target.name}" needs a single primary key named "id" with a supported type`);
         display(target, input.group.labelField, "group label field");
-        if (groupId) group = { relation, labelField: input.group.labelField, idKind: groupId };
+        const textLabel = isText(target.fields.find((field) => field.name === input.group?.labelField)?.type ?? "");
+        if (groupId) group = { relation, labelField: input.group.labelField, idKind: groupId, textLabel };
       }
     }
+    const displayFields = new Set([input.node.titleField, ...input.node.detailFields, input.layout?.columnField]);
+    const textFields = model.fields.filter((field) => displayFields.has(field.name) && isText(field.type)).map((field) => field.name);
     let prismaLookup: PrismaLookup | undefined;
     if (orm === "prisma" && start === issues.length) {
-      const table = prismaTable(model);
+      const table = prismaTable(model, textFields);
       const title = prismaColumn(model, input.node.titleField);
       if (!table || title === undefined) issue("could not resolve the model's database columns");
       else {
         prismaLookup = { table, title };
         if (group?.relation.kind === "prisma") {
           const target = models.get(group.relation.target)!;
-          const groupTable = prismaTable(target);
+          const groupTable = prismaTable(target, group.textLabel ? [group.labelField] : []);
           prismaLookup.group = groupTable && prismaMembership(model, target, group.relation, groupTable);
           if (!prismaLookup.group) issue(`could not resolve the database columns for group relation "${input.group?.relation}"`);
         }
@@ -195,7 +202,7 @@ export function resolveGraphs(
     }
     if (start === issues.length && idKind) {
       graphs.push({
-        ...input, idKind, edges, group, prismaLookup,
+        ...input, idKind, edges, group, prismaLookup, textFields,
         searchTitle: isText(model.fields.find((field) => field.name === input.node.titleField)!.type),
       });
     }

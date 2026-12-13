@@ -17,25 +17,19 @@ const GraphRequestError = imp("GraphRequestError@@/lib/graph/contract");
 const idText = imp("idText@@/lib/graph/contract");
 const toId = imp("toId@@/lib/graph/contract");
 const groupId = imp("groupId@@/lib/graph/contract");
+const displayText = imp("displayText@@/lib/graph/display");
 
 export default function writeGraphRead() {
   return code`
 import config from "@/lib/graph/config.json";
 
-const graphs = config as ${GraphDefinition}[];
+const graphs = config as unknown as ${GraphDefinition}[];
 const db = ${graphAdapter};
-
-/** Never send entire records. Convert the selected scalars to display text with a separate byte budget. */
-function display(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  const text = value instanceof Date ? value.toISOString() : String(value);
-  return text.length > 500 ? text.slice(0, 499) + "…" : text;
-}
 
 function choices(rows: ${Row}[], label: string): ${GraphChoice}[] {
   return rows.flatMap((row) => {
     const id = ${idText}(row.id);
-    return id === null ? [] : [{ id, label: display(row[label]) || id }];
+    return id === null ? [] : [{ id, label: ${displayText}(row[label]) || id }];
   });
 }
 
@@ -45,9 +39,9 @@ function nodes(graph: ${GraphDefinition}, rows: ${Row}[]): ${GraphNode}[] {
     if (id === null) return [];
     return [{
       id,
-      title: display(row[graph.node.titleField]) || id,
-      column: graph.layout ? (display(row[graph.layout.columnField]) ?? "Unassigned") : undefined,
-      fields: graph.node.detailFields.map((name) => ({ name, value: display(row[name]) })),
+      title: ${displayText}(row[graph.node.titleField]) || id,
+      column: graph.layout ? (${displayText}(row[graph.layout.columnField]) ?? "Unassigned") : undefined,
+      fields: graph.node.detailFields.map((name) => ({ name, value: ${displayText}(row[name]) })),
     }];
   });
 }

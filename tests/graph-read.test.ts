@@ -156,6 +156,23 @@ async function checkGraph(request: ReturnType<typeof graphRequest>) {
   expect(all.page.partial).toBe(true);
 }
 
+const longText = "界".repeat(2000);
+
+async function checkDatabaseExcerpts(dir: string, database: Record<string, unknown>) {
+  const [config] = loadGeneratedModule(dir, "lib/graph/config.json");
+  const { graphAdapter } = loadGeneratedModule(dir, "lib/graph/database.ts", database);
+  const fields = ["id", "title", "semester"];
+  const [node] = await graphAdapter.list(config, fields, {}, 1, undefined, 7);
+  const [neighbor] = await graphAdapter.neighbors(config, config.edges[0].relation, fields, 2, false, { group: 3 }, 1);
+  const [match] = await graphAdapter.list(config, ["id", "title"], { group: 3 }, 1, "界");
+  const [group] = await graphAdapter.groups(config, 1, 3);
+  for (const excerpt of [node.title, neighbor.title, match.title, group.name]) {
+    expect(excerpt).toBe("界".repeat(501));
+  }
+  expect(node.semester).toBe(7);
+  expect(Number(neighbor.id)).toBe(7);
+}
+
 describe("generated bounded graph queries", () => {
   test.each([
     ["rest", "incoming"], ["rest", "outgoing"], ["trpc", "incoming"], ["trpc", "outgoing"],
@@ -186,6 +203,11 @@ describe("generated bounded graph queries", () => {
     try {
       const request = graphRequest(dir, api, { "@/lib/db": { db } });
       await checkGraph(request);
+      await db.insertInto("Subject").values({ id: 7, title: longText, semester: 7, privateNotes: "internal" }).execute();
+      await db.insertInto("Formation").values({ id: 3, name: longText }).execute();
+      await db.insertInto("Membership").values({ subjectId: 7, formationId: 3 }).execute();
+      await db.insertInto("Prerequisite").values({ subjectId: 2, neededId: 7 }).execute();
+      await checkDatabaseExcerpts(dir, { "@/lib/db": { db } });
     } finally {
       await db.destroy();
     }
@@ -231,19 +253,23 @@ describe("generated bounded graph queries", () => {
 
   test("queries the Prisma inverse through the protected procedure and projects only the configured fields", async () => {
     const dir = generate("trpc", "prisma");
-    const read = jest.fn(async () => [{ id: 1, title: "Foundations", semester: 1 }]);
-    const prisma = { subject: { findMany: read } };
+    const read = jest.fn(async () => [{ id: 1 }]);
+    const raw = jest.fn(async () => [{ id: 1, title: "Foundations" }]);
+    const connection = { subject: { findMany: read }, $queryRawUnsafe: raw };
+    const prisma = { ...connection, $transaction: (readSnapshot: (tx: typeof connection) => unknown) => readSnapshot(connection) };
     const excluded = { router: (procedures: unknown) => procedures, protectedProcedure: { input: () => ({ query: () => ({ call: () => { throw Error("unauthorized"); } }) }) } };
     const router = loadGeneratedModule(dir, "server/trpc/routers/graph.ts", { "@/lib/prisma": { prisma }, "@/server/trpc/init": excluded, "@trpc/server": { TRPCError: TRPCErrorStub } });
     expect(() => router.graphRouter.read.call({ action: "initial", graph: "subjects" })).toThrow("unauthorized");
     expect(read).not.toHaveBeenCalled();
     const adapter = loadGeneratedModule(dir, "lib/graph/database.ts", { "@/lib/prisma": { prisma } }).graphAdapter;
     const config = loadGeneratedModule(dir, "lib/graph/config.json")[0];
-    await adapter.neighbors(config, config.edges[0].relation, ["id", "title"], 1, false, {}, 3);
+    expect(await adapter.neighbors(config, config.edges[0].relation, ["id", "title"], 1, false, {}, 3))
+      .toEqual([{ id: 1, title: "Foundations" }]);
     expect(read).toHaveBeenCalledWith({
-      select: { id: true, title: true }, take: 3, orderBy: { id: "asc" },
+      select: { id: true }, take: 3, orderBy: { id: "asc" },
       where: { AND: [{}, { neededBy: { some: { id: 1 } } }] },
     });
+    expect(raw).toHaveBeenCalledWith(expect.stringContaining("SUBSTR"), 1);
   });
 
   test.each([["prisma", "trpc"], ["prisma", "rest"], ["pure-sql", "trpc"], ["pure-sql", "rest"]] as const)("generated %s/%s read code type-checks", (orm, api) => {
@@ -295,6 +321,10 @@ prismaTest.each(["rest", "trpc"] as const)("Prisma SQLite exercises the generate
     expect(grouped.page.nodes.map((node: { id: string }) => node.id)).toEqual(["1", "2"]);
     const matching = await request({ action: "search", graph: "related-subjects", group: "3", query: "Algorithms" });
     expect(matching.search.results).toEqual([{ id: "2", label: "Algorithms" }]);
+    await prisma.subject.create({ data: { id: 7, title: longText, semester: 7, privateNotes: "internal" } });
+    await prisma.formation.create({ data: { id: 3, name: longText, subjects: { connect: [{ id: 7 }] } } });
+    await prisma.subject.update({ where: { id: 2 }, data: { needs: { connect: [{ id: 7 }] } } });
+    await checkDatabaseExcerpts(dir, { "@/lib/prisma": { prisma } });
   } finally {
     await prisma.$disconnect();
   }
