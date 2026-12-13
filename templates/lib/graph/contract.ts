@@ -6,6 +6,10 @@ export default function writeGraphContract() {
   return code`
 export type IdKind = "int" | "bigint" | "string";
 export type Pair = { from: string; to: string };
+export type PrismaTable = { name: string[]; id: string; uuid: boolean };
+export type PrismaMembership =
+  | { table: PrismaTable; pairs: Pair[] }
+  | { table: PrismaTable; bridge: string[]; source: string; target: string };
 export type Relation =
   | { kind: "prisma"; target: string; field: string; many: boolean; inverse: string; inverseMany: boolean }
   | { kind: "sql"; target: string; pairs: Pair[] }
@@ -17,6 +21,7 @@ export interface GraphDefinition {
   model: string;
   idKind: IdKind;
   searchTitle: boolean;
+  prismaLookup?: { table: PrismaTable; title: string; group?: PrismaMembership };
   node: { titleField: string; detailFields: string[] };
   layout?: { columnField: string };
   group?: { relation: Relation; labelField: string; idKind: IdKind };

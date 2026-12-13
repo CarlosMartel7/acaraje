@@ -24,16 +24,17 @@ datasource db {
   url = "file:./graph.db"
 }
 model Subject {
-  id           Int         @id
-  title        String
+  id           Int         @id @map("subject_key")
+  title        String      @map("subject_title")
   semester     Int?
   privateNotes String
   formations   Formation[]
   needs        Subject[]   @relation("Prerequisites")
   neededBy     Subject[]   @relation("Prerequisites")
+  @@map("subject_records")
 }
 model Formation {
-  id       Int       @id
+  id       Int       @id @map("formation_key")
   name     String
   subjects Subject[]
 }
@@ -63,9 +64,9 @@ CREATE TABLE Membership (
 `;
 
 const fixtures = `
-INSERT INTO Subject VALUES (1,'Foundations',1,'internal'),(2,'Algorithms',2,'internal'),(3,'Graphs',3,'internal'),(4,'Logic',1,'internal'),(5,'Networks',4,'internal');
+INSERT INTO Subject VALUES (1,'Foundations',1,'internal'),(2,'Algorithms',2,'internal'),(3,'Graphs',3,'internal'),(4,'Logic',1,'internal'),(5,'Networks',4,'internal'),(6,'Literal 50%_done!',4,'internal');
 INSERT INTO Formation VALUES (1,'Engineering'),(2,'Math');
-INSERT INTO Membership VALUES (1,1),(1,2),(2,1),(3,1),(4,2),(5,2);
+INSERT INTO Membership VALUES (1,1),(1,2),(2,1),(3,1),(4,2),(5,2),(6,2);
 INSERT INTO Prerequisite VALUES (1,2),(2,3),(3,1),(3,4),(1,3),(3,5);
 `;
 
@@ -86,7 +87,10 @@ function generate(api: "rest" | "trpc", orm: "prisma" | "pure-sql", limits: Part
   const config = validateDesignConfig({
     PANEL: { config: { api } },
     DATABASE: { config: prisma ? { orm } : { orm, provider: "sqlite" } },
-    GRAPH: { config: { graphs: [{ ...definition, limits }] } },
+    GRAPH: { config: { graphs: [
+      { ...definition, limits },
+      ...(prisma ? [{ ...definition, id: "related-subjects", group: { relation: "needs", labelField: "title" }, limits }] : []),
+    ] } },
   });
   if (!config.ok) throw Error(config.issues.join("\n"));
   const file = schemaFile(dir, orm);
@@ -131,7 +135,13 @@ async function checkGraph(request: ReturnType<typeof graphRequest>) {
   expect((await request({ action: "search", graph, query: "o" })).search).toMatchObject({
     results: [{ id: "1", label: "Foundations" }, { id: "2", label: "Algorithms" }], partial: true,
   });
-  expect((await request({ action: "search", graph, query: "5" })).search.results).toEqual([{ id: "5", label: "Networks" }]);
+  expect((await request({ action: "search", graph, query: "05" })).search.results).toEqual([{ id: "5", label: "Networks" }]);
+  for (const query of ["%", "_", "50%_DONE!"]) {
+    expect((await request({ action: "search", graph, group: "1", query })).search).toEqual({ results: [], partial: false });
+    expect((await request({ action: "search", graph, group: "2", query })).search).toEqual({
+      results: [{ id: "6", label: "Literal 50%_done!" }], partial: false,
+    });
+  }
   const expanded = await request({ action: "expand", graph, id: "3", group: "1" });
   expect(expanded.page.nodes.map((node: { id: string }) => node.id).sort()).toEqual(["1", "2", "3"]);
   expect(expanded.page.edges.map((edge: { source: string; target: string }) => [edge.source, edge.target])).toEqual([
@@ -176,7 +186,6 @@ describe("generated bounded graph queries", () => {
     try {
       const request = graphRequest(dir, api, { "@/lib/db": { db } });
       await checkGraph(request);
-      expect((await request({ action: "search", graph: "subjects", group: "1", query: "%" })).search.results).toEqual([]);
     } finally {
       await db.destroy();
     }
@@ -270,17 +279,22 @@ prismaTest.each(["rest", "trpc"] as const)("Prisma SQLite exercises the generate
   const prisma = new PrismaClient();
   try {
     await prisma.formation.createMany({ data: [{ id: 1, name: "Engineering" }, { id: 2, name: "Math" }] });
-    const titles = ["Foundations", "Algorithms", "Graphs", "Logic", "Networks"];
+    const titles = ["Foundations", "Algorithms", "Graphs", "Logic", "Networks", "Literal 50%_done!"];
     for (const [index, title] of titles.entries()) {
-      await prisma.subject.create({ data: { id: index + 1, title, semester: [1, 2, 3, 1, 4][index], privateNotes: "internal" } });
+      await prisma.subject.create({ data: { id: index + 1, title, semester: [1, 2, 3, 1, 4, 4][index], privateNotes: "internal" } });
     }
     const keys = (ids: number[]) => ids.map((id) => ({ id }));
     await prisma.formation.update({ where: { id: 1 }, data: { subjects: { connect: keys([1, 2, 3]) } } });
-    await prisma.formation.update({ where: { id: 2 }, data: { subjects: { connect: keys([1, 4, 5]) } } });
+    await prisma.formation.update({ where: { id: 2 }, data: { subjects: { connect: keys([1, 4, 5, 6]) } } });
     for (const [id, needs] of [[1, [2, 3]], [2, [3]], [3, [1, 4, 5]]] as const) {
       await prisma.subject.update({ where: { id }, data: { needs: { connect: keys([...needs]) } } });
     }
-    await checkGraph(graphRequest(dir, api, { "@/lib/prisma": { prisma } }));
+    const request = graphRequest(dir, api, { "@/lib/prisma": { prisma } });
+    await checkGraph(request);
+    const grouped = await request({ action: "initial", graph: "related-subjects", group: "3" });
+    expect(grouped.page.nodes.map((node: { id: string }) => node.id)).toEqual(["1", "2"]);
+    const matching = await request({ action: "search", graph: "related-subjects", group: "3", query: "Algorithms" });
+    expect(matching.search.results).toEqual([{ id: "2", label: "Algorithms" }]);
   } finally {
     await prisma.$disconnect();
   }

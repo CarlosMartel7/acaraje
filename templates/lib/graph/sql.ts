@@ -9,7 +9,7 @@ const Scope = imp("t:Scope@@/lib/graph/adapter");
 const GraphDefinition = imp("t:GraphDefinition@@/lib/graph/contract");
 const Relation = imp("t:Relation@@/lib/graph/contract");
 const Pair = imp("t:Pair@@/lib/graph/contract");
-const databaseId = imp("databaseId@@/lib/graph/adapter");
+const searchCondition = imp("searchCondition@@/lib/graph/search");
 type Dialect = "postgresql" | "mysql" | "sqlite";
 
 export default function writeSqlGraph(dialect: Dialect) {
@@ -44,16 +44,7 @@ export const graphAdapter: ${Adapter} = {
   async list(graph, fields, scope, limit, search, id) {
     const filters = [membership(graph, scope, "node")];
     if (id !== undefined) filters.push(${sql}\`\${ident("node", "id")} = \${id}\`);
-    if (search) {
-      const exact = ${databaseId}(search, graph.idKind);
-      const terms = [];
-      if (exact !== null) terms.push(${sql}\`\${ident("node", "id")} = \${exact}\`);
-      if (graph.searchTitle) {
-        const escaped = search.toLowerCase().replace(/[!%_]/g, (character) => "!" + character);
-        terms.push(${sql}\`LOWER(CAST(\${ident("node", graph.node.titleField)} AS ${dialect === "mysql" ? "CHAR" : "TEXT"})) LIKE \${"%" + escaped + "%"} ESCAPE '!'\`);
-      }
-      filters.push(terms.length ? ${sql}\`(\${${sql}.join(terms, ${sql}\` OR \`)})\` : ${sql}\`1 = 0\`);
-    }
+    if (search) filters.push(${searchCondition}(graph, ident("node", "id"), ident("node", graph.node.titleField), search));
     const { rows } = await ${sql}<${Row}>\`SELECT \${columns("node", fields)} FROM \${ident(graph.model)} AS \${ident("node")}
       WHERE \${${sql}.join(filters, ${sql}\` AND \`)} ORDER BY \${ident("node", "id")} LIMIT \${limit}\`.execute(${db});
     return rows;

@@ -1,9 +1,16 @@
 import { recordIdKind } from "../../templates/lib/crud/record-ids";
+import { prismaRelationArguments } from "../metadata/prisma-declarations";
 import type { GraphInput } from "./design";
 
 type Field = PrismaSchema.PrismaField;
 type Model = PrismaSchema.PrismaModel;
 type Pair = { from: string; to: string };
+type PrismaTable = { name: string[]; id: string; uuid: boolean };
+type PrismaMembership =
+  | { table: PrismaTable; pairs: Pair[] }
+  | { table: PrismaTable; bridge: string[]; source: string; target: string };
+
+type PrismaLookup = { table: PrismaTable; title: string; group?: PrismaMembership };
 
 export type GraphRelation =
   | { kind: "prisma"; target: string; field: string; many: boolean; inverse: string; inverseMany: boolean }
@@ -15,6 +22,7 @@ export type GraphDefinition = Omit<GraphInput, "edges" | "group"> & {
   searchTitle: boolean;
   edges: (Omit<GraphInput["edges"][number], "relation"> & { relation: GraphRelation })[];
   group?: { relation: GraphRelation; labelField: string; idKind: ReturnType<typeof recordIdKind> };
+  prismaLookup?: PrismaLookup;
 };
 
 function isText(type: string): boolean {
@@ -32,10 +40,10 @@ function identity(model: Model, orm: "prisma" | "pure-sql") {
   const keys = model.fields.filter((field) => field.isId);
   const [key] = keys;
   if (keys.length !== 1 || key?.name !== "id" || !isScalar(key, orm)) return null;
-  if (orm === "prisma") return /^(String|Int|BigInt)$/.test(key.type) ? recordIdKind(model) : null;
+  if (orm === "prisma") return /^(String|Int|BigInt)$/.test(key.type ?? "") ? recordIdKind(model) : null;
   if (isText(key.type)) return "string";
-  if (/^(integer|int|smallint|tinyint|mediumint|serial|int2|int4)\b/i.test(key.type)) return "int";
-  if (/^(bigint|bigserial|int8)\b/i.test(key.type)) return "bigint";
+  if (/^(integer|int|smallint|tinyint|mediumint|serial|int2|int4)\b/i.test(key.type ?? "")) return "int";
+  if (/^(bigint|bigserial|int8)\b/i.test(key.type ?? "")) return "bigint";
   return null;
 }
 
@@ -43,14 +51,47 @@ function prismaRelation(model: Model, reference: string, models: Map<string, Mod
   const field = model.fields.find((field) => field.name === reference && field.isRelation);
   const target = field && models.get(field.type);
   if (!field || !target) return;
-  const relationName = (field: Field) => field.attributes.find((attr) => attr.startsWith("@relation("))
-    ?.match(/^@relation\(\s*(?:name:\s*)?"([^"]+)"/)?.[1];
+  const relationName = (field: Field) => prismaRelationArguments(field.rawLine ?? "").name;
   const inverse = target.fields.filter((candidate) =>
     candidate.name !== (target === model ? reference : "") && candidate.isRelation &&
     candidate.type === model.name && relationName(candidate) === relationName(field),
   );
   if (inverse.length !== 1) return;
   return { kind: "prisma", target: target.name, field: reference, many: field.isList, inverse: inverse[0].name, inverseMany: inverse[0].isList };
+}
+
+function prismaTable(model: Model): PrismaTable | undefined {
+  const table = model.table;
+  const key = table?.columns.find((column) => column.field === "id");
+  if (!table || !key) return;
+  return { name: table.schema ? [table.schema, table.name] : [table.name], id: key.name, uuid: /^uuid$/i.test(key.type ?? "") };
+}
+
+const prismaColumn = (model: Model, field: string) => model.table?.columns.find((column) => column.field === field)?.name;
+
+function prismaMembership(model: Model, target: Model, relation: Extract<GraphRelation, { kind: "prisma" }>, table: PrismaTable): PrismaMembership | undefined {
+  const sourceField = model.fields.find((field) => field.name === relation.field)!;
+  const targetField = target.fields.find((field) => field.name === relation.inverse)!;
+  const source = prismaRelationArguments(sourceField.rawLine ?? "");
+  const inverse = prismaRelationArguments(targetField.rawLine ?? "");
+  if (sourceField.isList && targetField.isList) {
+    const sourceFirst = model === target ? sourceField.name < targetField.name : model.name < target.name;
+    const first = sourceFirst ? model : target;
+    const last = sourceFirst ? target : model;
+    const joinName = "_" + (source.name ?? (first.name + "To" + last.name));
+    const schema = first.table?.schema;
+    return { table, bridge: schema ? [schema, joinName] : [joinName], source: sourceFirst ? "A" : "B", target: sourceFirst ? "B" : "A" };
+  }
+  const reverse = source.fields.length === 0;
+  const keys = reverse ? inverse : source;
+  const fromFields = reverse ? keys.references : keys.fields;
+  const toFields = reverse ? keys.fields : keys.references;
+  const pairs = fromFields.flatMap((field, index) => {
+    const from = prismaColumn(model, field);
+    const to = prismaColumn(target, toFields[index]);
+    return from !== undefined && to !== undefined ? [{ from, to }] : [];
+  });
+  if (pairs.length && pairs.length === fromFields.length && pairs.length === toFields.length) return { table, pairs };
 }
 
 function sqlRelation(model: string, reference: string, schema: PrismaSchema.ParsedSchema): GraphRelation | undefined {
@@ -137,9 +178,24 @@ export function resolveGraphs(
         if (groupId) group = { relation, labelField: input.group.labelField, idKind: groupId };
       }
     }
+    let prismaLookup: PrismaLookup | undefined;
+    if (orm === "prisma" && start === issues.length) {
+      const table = prismaTable(model);
+      const title = prismaColumn(model, input.node.titleField);
+      if (!table || title === undefined) issue("could not resolve the model's database columns");
+      else {
+        prismaLookup = { table, title };
+        if (group?.relation.kind === "prisma") {
+          const target = models.get(group.relation.target)!;
+          const groupTable = prismaTable(target);
+          prismaLookup.group = groupTable && prismaMembership(model, target, group.relation, groupTable);
+          if (!prismaLookup.group) issue(`could not resolve the database columns for group relation "${input.group?.relation}"`);
+        }
+      }
+    }
     if (start === issues.length && idKind) {
       graphs.push({
-        ...input, idKind, edges, group,
+        ...input, idKind, edges, group, prismaLookup,
         searchTitle: isText(model.fields.find((field) => field.name === input.node.titleField)!.type),
       });
     }

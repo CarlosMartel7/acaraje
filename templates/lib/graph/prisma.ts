@@ -8,8 +8,15 @@ const Scope = imp("t:Scope@@/lib/graph/adapter");
 const GraphDefinition = imp("t:GraphDefinition@@/lib/graph/contract");
 const Relation = imp("t:Relation@@/lib/graph/contract");
 const databaseId = imp("databaseId@@/lib/graph/adapter");
+const searchCondition = imp("searchCondition@@/lib/graph/search");
+const PrismaMembership = imp("t:PrismaMembership@@/lib/graph/contract");
+const GraphId = imp("t:GraphId@@/lib/graph/adapter");
+const sql = imp("sql@kysely");
+const viewQueryBuilder = imp("viewQueryBuilder@@/lib/views/database");
+const runViewQuery = imp("runViewQuery@@/lib/views/database");
+const PrismaTable = imp("t:PrismaTable@@/lib/graph/contract");
 
-export default function writePrismaGraph() {
+export default function writePrismaGraph(dialect: Triggers.Dialect) {
   return code`
 type FindMany = (args: Record<string, unknown>) => Promise<${Row}[]>;
 function delegate(model: string): { findMany: FindMany } {
@@ -33,17 +40,49 @@ function groupWhere(graph: ${GraphDefinition}, scope: ${Scope}) {
 }
 
 const order = { id: "asc" };
+const ident = ${sql}.id;
+
+function prismaKey(table: ${PrismaTable}, id: ${GraphId}) {
+  return table.uuid ? ${sql}\`CAST(\${id} AS uuid)\` : ${sql}\`\${id}\`;
+}
+
+function searchMembership(group: ${PrismaMembership}, sourceId: string, id: ${GraphId}) {
+  const table = ident(...group.table.name);
+  const groupId = ident("grp", group.table.id);
+  const match = ${sql}\`\${groupId} = \${prismaKey(group.table, id)}\`;
+  if ("bridge" in group) {
+    return ${sql}\`EXISTS (SELECT 1 FROM \${ident(...group.bridge)} AS \${ident("bridge")}
+      JOIN \${table} AS \${ident("grp")} ON \${ident("bridge", group.target)} = \${groupId}
+      WHERE \${ident("bridge", group.source)} = \${ident("node", sourceId)} AND \${match})\`;
+  }
+  const pairs = group.pairs.map(({ from, to }) => ${sql}\`\${ident("node", from)} = \${ident("grp", to)}\`);
+  return ${sql}\`EXISTS (SELECT 1 FROM \${table} AS \${ident("grp")} WHERE \${${sql}.join(pairs, ${sql}\` AND \`)} AND \${match})\`;
+}
+
+// Prisma's contains filter treats LIKE metacharacters as patterns. Use the same escaped
+// predicate as the SQL adapter, and apply membership before the result limit.
+function searchRows(graph: ${GraphDefinition}, scope: ${Scope}, limit: number, search: string) {
+  const { table, title, group } = graph.prismaLookup!;
+  const idColumn = ident("node", table.id);
+  const titleColumn = ident("node", title);
+  const fields = graph.node.titleField === "id" ? ${sql}\`\${idColumn} AS \${ident("id")}\`
+    : ${sql}\`\${idColumn} AS \${ident("id")}, \${${sql}\`CAST(\${titleColumn} AS ${dialect === "mysql" ? "CHAR" : "TEXT"})\`} AS \${ident(graph.node.titleField)}\`;
+  const filters = [${searchCondition}(graph, idColumn, titleColumn, search, table.uuid)];
+  if (group && scope.group !== undefined) filters.push(searchMembership(group, table.id, scope.group));
+  const query = ${sql}\`SELECT \${fields} FROM \${ident(...table.name)} AS \${ident("node")}
+    WHERE \${${sql}.join(filters, ${sql}\` AND \`)} ORDER BY \${idColumn} LIMIT \${limit}\`;
+  return ${runViewQuery}<${Row}>(query.compile(${viewQueryBuilder}));
+}
 
 export const graphAdapter: ${Adapter} = {
   list(graph, fields, scope, limit, search, id) {
+    if (search && graph.searchTitle) return searchRows(graph, scope, limit, search);
     const where: Record<string, unknown> = groupWhere(graph, scope);
     if (id !== undefined) where.id = id;
     if (search) {
       const exact = ${databaseId}(search, graph.idKind);
-      where.OR = [
-        ...(graph.searchTitle ? [{ [graph.node.titleField]: { contains: search } }] : []),
-        ...(exact !== null ? [{ id: exact }] : []),
-      ];
+      if (exact === null) return Promise.resolve([]);
+      where.id = exact;
     }
     return delegate(graph.model).findMany({ where, select: select(fields), orderBy: order, take: limit });
   },
