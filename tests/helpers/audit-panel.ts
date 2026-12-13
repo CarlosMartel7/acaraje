@@ -177,5 +177,15 @@ export function auditPanel({ dir, api, model, client, readRow }: AuditPanelOptio
       const url = "http://panel.test/api/audit/history?" + new URLSearchParams(input as Record<string, string>);
       return route("app/api/audit/history/route.ts").GET({ url });
     },
+    reviewRestore: (id: number, event: number): Promise<Answer> => {
+      const input = { model, id: String(id), event };
+      if (audit) return viaTrpc(() => audit.restorePreview.call(input));
+      const url = "http://panel.test/api/audit/history/restore?" + new URLSearchParams({ ...input, event: String(event) });
+      return route("app/api/audit/history/restore/route.ts").GET({ url });
+    },
+    restore: (id: number, event: number, version: string): Promise<Answer> => {
+      const input = { model, id: String(id), event, version };
+      return audit ? viaTrpc(() => audit.restore.call(input)) : route("app/api/audit/history/restore/route.ts").POST(json(input));
+    },
   };
 }
