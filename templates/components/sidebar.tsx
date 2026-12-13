@@ -5,6 +5,7 @@ const usePathname = imp("usePathname@next/navigation")
 const useState = imp("useState@react")
 const LayoutDashboard = imp("LayoutDashboard@lucide-react")
 const Table2 = imp("Table2@lucide-react")
+const Network = imp("Network@lucide-react");
 const GitBranch = imp("GitBranch@lucide-react")
 const Braces = imp("Braces@lucide-react")
 const Wrench = imp("Wrench@lucide-react")
@@ -189,6 +190,7 @@ export function Sidebar() {
               return <SubLink key={view.id} href={href} label={${viewLabel}(view)} isActive={isWithin(pathname, href) || isWithin(decodeURI(pathname), decodeURI(href))} />;
             })}
           </NavGroup>
+          <NavLink href={${acarajePath}("/graph")} label="Graph" icon={${Network}} pathname={pathname} />
           <NavLink href={${acarajePath}("/seeder")} label="Seeder" icon={${Sprout}} pathname={pathname} />
           <NavGroup href={driveHref} label="Drive" icon={${Cloud}} pathname={pathname}>
             <SubLink href={driveHref} label="Upload" icon={${Upload}} isActive={pathname === driveHref} />
