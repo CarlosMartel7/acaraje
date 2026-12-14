@@ -4,7 +4,7 @@ import path from "path";
 
 import { loadCatalog } from "../src/registry/catalog";
 import { REGISTRY_DIR, resolveEntries } from "../src/registry/contract";
-import { compatibleRange, installComplete, installEntries } from "../src/registry/install";
+import { installComplete, installEntries, rangeFit } from "../src/registry/install";
 import { generateComponents } from "../src/steps/generate-components";
 import writePackageJson from "../templates/config/package.json";
 import { runCommand } from "./helpers/run-command";
@@ -150,16 +150,19 @@ test("refuses unknown IDs, a folder without package.json and a project without t
 });
 
 test.each([
-  ["^3.11.3", "^3.11.3", true],
-  ["^3.0.0", "^3.11.3", true],
-  ["~3.2.0", "^3.11.3", true],
-  ["3.12.0", "^3.11.3", true],
-  ["^2.15.0", "^3.11.3", false],
-  ["^0.12.0", "^0.13.0", false],
-  ["^0.12.4", "^0.12.0", true],
-  ["latest", "^3.11.3", false],
-])("compatibleRange(%s, %s) is %s", (declared, wanted, expected) => {
-  expect(compatibleRange(declared, wanted)).toBe(expected);
+  ["^3.11.3", "^3.11.3", "within"],
+  ["^3.12.0", "^3.11.3", "within"],
+  ["3.12.0", "^3.11.3", "within"],
+  ["^0.12.4", "^0.12.0", "within"],
+  ["^3.0.0", "^3.11.3", "overlapping"],
+  [">=3.11.3", "^3.11.3", "overlapping"],
+  ["~3.2.0", "^3.11.3", "disjoint"],
+  ["^2.15.0", "^3.11.3", "disjoint"],
+  ["^0.12.0", "^0.13.0", "disjoint"],
+  ["latest", "^3.11.3", "unknown"],
+  ["github:recharts/recharts", "^3.11.3", "unknown"],
+])("rangeFit(%s, %s) is %s", (declared, wanted, expected) => {
+  expect(rangeFit(declared, wanted)).toBe(expected);
 });
 
 describe("acaraje component add", () => {

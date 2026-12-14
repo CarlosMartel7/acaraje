@@ -801,8 +801,8 @@ into `components/acaraje/`. Missing npm dependencies (such as `recharts`) are ad
 
 The installed files are yours. Running `component add` again reuses identical files and never
 replaces one you edited: it reports the file as a conflict and leaves it as it is. A dependency your
-project already declares is never changed; if its version may not suit the component, the command
-reports it. The command exits with an error when anything was not installed as asked.
+project already declares is never changed; if the range you declare allows versions the component
+doesn't support, the command reports it. The command exits with an error when anything was not installed as asked.
 
 ### Data Export
 

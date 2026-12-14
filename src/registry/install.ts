@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import semver from "semver";
 import { CatalogEntry, REGISTRY_DIR, resolveEntries } from "./contract";
 
 // Installs catalog entries into a project as editable source. Installed files belong to the
@@ -7,7 +8,10 @@ import { CatalogEntry, REGISTRY_DIR, resolveEntries } from "./contract";
 // conflict), and the project's package.json only gains missing dependencies.
 
 export type FileOutcome = "created" | "reused" | "conflict" | "failed";
-export type DependencyOutcome = "added" | "present" | "incompatible";
+// present: the declared range is within the components' range. overlapping: it also allows
+// versions the components don't support (reported, not changed). incompatible: it allows none of
+// the versions they need, or can't be compared (reported, and the install is incomplete).
+export type DependencyOutcome = "added" | "present" | "overlapping" | "incompatible";
 
 export interface FileResult {
   /** Project-relative path, with forward slashes. */
@@ -45,23 +49,45 @@ export interface InstallOptions {
 
 const toPosix = (file: string) => file.split(path.sep).join("/");
 
-/** The first version a range admits, as [major, minor], or undefined for ranges such as "latest". */
-function lowestVersion(range: string): [number, number] | undefined {
-  const match = /(\d+)(?:\.(\d+))?/.exec(range.replace(/^[\^~>=<v\s]+/, ""));
-  return match ? [Number(match[1]), Number(match[2] ?? 0)] : undefined;
+/**
+ * How a project's declared range fits the range a component was built against, comparing every
+ * version each allows: "within" when every version the project allows satisfies the component,
+ * "overlapping" when only some do (the project may install an older or newer major), and
+ * "disjoint" when none do. Ranges that aren't semver ranges (tags such as "latest", git or file
+ * references) can't be compared: "unknown".
+ */
+export type RangeFit = "within" | "overlapping" | "disjoint" | "unknown";
+
+export function rangeFit(declared: string, wanted: string): RangeFit {
+  if (declared === wanted) return "within";
+  if (semver.validRange(declared) === null || semver.validRange(wanted) === null) return "unknown";
+  if (semver.subset(declared, wanted)) return "within";
+  return semver.intersects(declared, wanted) ? "overlapping" : "disjoint";
 }
 
+const DEPENDENCY_OUTCOME: Record<RangeFit, DependencyOutcome> = {
+  within: "present",
+  overlapping: "overlapping",
+  disjoint: "incompatible",
+  unknown: "incompatible",
+};
+
 /**
- * Whether a project's declared range can satisfy the range a component was built against: both
- * start in the same major version (the same minor below 1.0, where minors may break). Ranges that
- * name no version (tags, git or file references) can't be checked and count as incompatible.
+ * What the project should check about a dependency, in one line for both commands, or undefined
+ * when there is nothing to check.
  */
-export function compatibleRange(declared: string, wanted: string): boolean {
-  if (declared === wanted) return true;
-  const a = lowestVersion(declared);
-  const b = lowestVersion(wanted);
-  if (!a || !b) return false;
-  return a[0] === b[0] && (a[0] !== 0 || a[1] === b[1]);
+export function dependencyProblem(result: DependencyResult): string | undefined {
+  const { name, wanted, declared } = result;
+  if (result.outcome === "added" || result.outcome === "present") return undefined;
+  if (declared === undefined) return `${name}: needs ${wanted}`;
+  switch (rangeFit(declared, wanted)) {
+    case "overlapping":
+      return `${name}: the project declares ${declared}, which also allows versions the components don't support; they need ${wanted}`;
+    case "disjoint":
+      return `${name}: the project declares ${declared}, which allows none of the versions the components need (${wanted})`;
+    default:
+      return `${name}: the project declares ${declared}, which can't be compared with the ${wanted} the components need`;
+  }
 }
 
 type PackageJson = { dependencies?: Record<string, string>; devDependencies?: Record<string, string>; [key: string]: unknown };
@@ -103,7 +129,7 @@ export function ensureDependencies(
       missing[name] = range;
       results.push({ name, wanted: range, outcome: "added" });
     } else {
-      results.push({ name, wanted: range, declared, outcome: compatibleRange(declared, range) ? "present" : "incompatible" });
+      results.push({ name, wanted: range, declared, outcome: DEPENDENCY_OUTCOME[rangeFit(declared, range)] });
     }
   }
   if (Object.keys(missing).length === 0) return { ok: true, dependencies: results };

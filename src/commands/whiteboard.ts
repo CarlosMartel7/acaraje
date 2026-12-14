@@ -1,5 +1,6 @@
 import * as p from "@clack/prompts";
 import { loadCatalog } from "../registry/catalog";
+import { dependencyProblem } from "../registry/install";
 import { addWhiteboard } from "../whiteboard/add";
 
 export async function WhiteboardAdd(): Promise<void> {
@@ -16,8 +17,8 @@ export async function WhiteboardAdd(): Promise<void> {
   else if (added.length > 0) {
     p.log.info(`Added to package.json (run \`npm install\`): ${added.map((dependency) => `${dependency.name}@${dependency.wanted}`).join(", ")}`);
   }
-  for (const dependency of result.dependencies.filter((dependency) => dependency.outcome === "incompatible")) {
-    p.log.warn(`${dependency.name}: the Whiteboard was built for ${dependency.wanted}, the project declares ${dependency.declared}.`);
+  for (const problem of result.dependencies.map(dependencyProblem)) {
+    if (problem) p.log.warn(`${problem}. package.json was not changed for it.`);
   }
   p.outro(`Open ${result.instance.route} while \`npm run dev\` runs. Delete ${result.instance.folder}/ when you no longer need it.`);
 }

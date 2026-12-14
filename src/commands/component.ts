@@ -1,7 +1,7 @@
 import * as p from "@clack/prompts";
 import { CATALOG_VERSION, loadCatalog } from "../registry/catalog";
 import { REGISTRY_DIR } from "../registry/contract";
-import { FileResult, InstallResult, installComplete, installEntries } from "../registry/install";
+import { FileResult, InstallResult, dependencyProblem, installComplete, installEntries } from "../registry/install";
 
 const FILE_LABELS: Record<FileResult["outcome"], string> = {
   created: "Created",
@@ -26,14 +26,9 @@ export function formatInstallReport(result: Extract<InstallResult, { ok: true }>
       `Added to package.json (run \`npm install\`):\n${added.map((dependency) => `  ${dependency.name}@${dependency.wanted}`).join("\n")}`,
     );
   }
-  const incompatible = result.dependencies.filter((dependency) => dependency.outcome === "incompatible");
-  if (incompatible.length > 0) {
-    const lines = incompatible.map((dependency) =>
-      dependency.declared === undefined
-        ? `  ${dependency.name}: needs ${dependency.wanted}`
-        : `  ${dependency.name}: the components were built for ${dependency.wanted}, the project declares ${dependency.declared}`,
-    );
-    sections.push(`Check these dependencies (package.json was not changed for them):\n${lines.join("\n")}`);
+  const problems = result.dependencies.map(dependencyProblem).filter((problem): problem is string => problem !== undefined);
+  if (problems.length > 0) {
+    sections.push(`Check these dependencies (package.json was not changed for them):\n${problems.map((problem) => `  ${problem}`).join("\n")}`);
   }
   if (result.dependencyError) sections.push(result.dependencyError);
   return sections;
