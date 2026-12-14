@@ -25,6 +25,7 @@ const stubs = {
   "@/lib/utils": { cn: (...classes: unknown[]) => classes.filter(Boolean).join(" ") },
   "@/components/ui/card": hostModule("Card", "CardHeader", "CardTitle", "CardDescription", "CardContent"),
   "@/components/ui/skeleton": hostModule("Skeleton"),
+  "@/components/ui/tabs": hostModule("Tabs", "TabsContent", "TabsList", "TabsTrigger"),
 };
 const exporter = (instance: string) => loadRegistryModule(dir, `app/school-admin/${instance}/_components/export.ts`, stubs);
 
@@ -160,4 +161,27 @@ test("every catalog piece variant exports alone, type-checks and renders its pie
     const source = fs.readFileSync(path.join(panelDir, "whiteboard-1", route, "page.tsx"), "utf-8");
     expect([route, source.match(/<section /g)?.length, source.includes(`<${componentName}\n`)]).toEqual([route, 1, true]);
   }
+});
+
+test("a block's chart swap is kept in the exported page and draws the swapped chart", () => {
+  const { exportPage } = exporter("whiteboard");
+  const placement = (variantId: string) => ({
+    key: "piece-1", pieceId: "metrics-trend-block", variantId, column: 0, row: 0, columns: 6, rows: 4,
+    fields: { title: "Enrollment Overview" }, note: "",
+  });
+  const charts: string[] = [];
+  for (const variant of ["area-trend", "line-trend", "bar-trend"]) {
+    const route = `swap-${variant}`;
+    const source: string = exportPage({ placements: [placement(variant)] }, { routeName: route, whiteboardRoute: "/school-admin/whiteboard" });
+    expect(source.includes('chart="bar"')).toBe(variant === "bar-trend");
+    const file = path.join(panelDir, "whiteboard", route, "page.tsx");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, source);
+    const { default: Page } = loadRegistryModule(dir, `app/school-admin/whiteboard/${route}/page.tsx`, stubs);
+    const tree = render(Page, {});
+    charts.push(findAll(tree, (e: Element) => ["AreaChart", "LineChart", "BarChart"].includes(e.type)).map((e) => e.type).join());
+    // The block keeps its metrics whatever the chart.
+    expect(findAll(tree, (e: Element) => e.type === "dt").map((e) => textOf(e))).toEqual(["Entry 1", "Entry 2", "Entry 3"]);
+  }
+  expect(charts).toEqual(["AreaChart", "LineChart", "BarChart"]);
 });

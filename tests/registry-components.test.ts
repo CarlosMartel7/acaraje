@@ -81,6 +81,7 @@ describe("the Enrollment Overview starter pieces", () => {
     "@/lib/utils": { cn: (...classes: unknown[]) => classes.filter(Boolean).join(" ") },
     "@/components/ui/card": hostModule("Card", "CardHeader", "CardTitle", "CardDescription", "CardContent"),
     "@/components/ui/skeleton": hostModule("Skeleton"),
+    "@/components/ui/tabs": hostModule("Tabs", "TabsContent", "TabsList", "TabsTrigger"),
   };
   const load = (file: string) => loadRegistryModule(dir, `${REGISTRY_DIR}/${file}`, stubs);
   const byType = (type: string) => (element: Element) => element.type === type;
@@ -382,6 +383,86 @@ describe("the Enrollment Overview starter pieces", () => {
 
     const { initials } = load("shared/item-list.tsx");
     expect(["Entry 12", "Ada Lovelace", "  ", "Ana Maria Souza"].map(initials)).toEqual(["E1", "AL", "?", "AS"]);
+  });
+
+  const chartTypes = (tree: any) => findAll(tree, (e) => ["AreaChart", "LineChart", "BarChart", "PieChart"].includes(e.type)).map((e) => e.type);
+
+  test("Metrics and Trend shows its metrics above the trend, drawn as the chosen chart", () => {
+    const { MetricsTrendBlock } = load("blocks/metrics-trend-block.tsx");
+    const area = render(MetricsTrendBlock, variantProps("metrics-trend-block", "area-trend"));
+    expect(findAll(area, byType("dt")).map((e) => textOf(e))).toEqual(["Entry 1", "Entry 2", "Entry 3"]);
+    expect(findAll(area, byType("div")).filter((e) => findAll(e, byType("dt")).length === 1).map((e) => textOf(e))).toEqual([
+      "Entry 11,284+4.2%",
+      "Entry 2586+8.5%",
+      "Entry 392.4-1.2%",
+    ]);
+    expect(chartTypes(area)).toEqual(["AreaChart"]);
+    expect(chartTypes(render(MetricsTrendBlock, variantProps("metrics-trend-block", "line-trend")))).toEqual(["LineChart"]);
+    expect(chartTypes(render(MetricsTrendBlock, variantProps("metrics-trend-block", "bar-trend")))).toEqual(["BarChart"]);
+  });
+
+  test("Chart and Breakdown pairs a donut or ranking with values and shares, or shows conversion stages", () => {
+    const { ChartBreakdownBlock } = load("blocks/chart-breakdown-block.tsx");
+    const donut = render(ChartBreakdownBlock, variantProps("chart-breakdown-block", "donut"));
+    expect(chartTypes(donut)).toEqual(["PieChart"]);
+    expect(props(donut, "Pie")[0].innerRadius).toBe("62%");
+    const breakdown = findAll(donut, (e) => e.type === "ul" && e.props["aria-label"] === "Enrollment Breakdown breakdown")[0];
+    expect(findAll(breakdown, byType("li")).map((e) => textOf(e))).toEqual([
+      "Entry 1420 · 40%",
+      "Entry 2260 · 24.8%",
+      "Entry 3180 · 17.1%",
+      "Entry 4120 · 11.4%",
+      "Entry 570 · 6.7%",
+    ]);
+    // The dots match the slices.
+    expect(findAll(breakdown, (e) => e.props.style?.background !== undefined).map((e) => e.props.style.background)).toEqual(
+      [1, 2, 3, 4, 5].map((n) => `hsl(var(--chart-${n}))`),
+    );
+
+    const ranking = render(ChartBreakdownBlock, { ...variantProps("chart-breakdown-block", "ranking"), items: [{ label: "A", value: 1 }, { label: "B", value: 3 }] });
+    expect(findAll(ranking, byType("BarChart"))[0].props.layout).toBe("vertical");
+    expect(findAll(ranking, (e) => e.type === "li" && !e.props.key).map((e) => textOf(e)).slice(-2)).toEqual(["B3 · 75%", "A1 · 25%"]);
+
+    const funnel = render(ChartBreakdownBlock, variantProps("chart-breakdown-block", "conversion-stages"));
+    expect(chartTypes(funnel)).toEqual([]);
+    expect(findAll(funnel, byType("ol"))[0].props["aria-label"]).toBe("Enrollment Breakdown");
+    expect(textOf(funnel)).toContain("Stage 2860 · 71.7%71.7% of the previous stage");
+  });
+
+  test("Chart and Activity sets the trend beside its own scrolling feed", () => {
+    const { ChartActivityBlock } = load("blocks/chart-activity-block.tsx");
+    const tree = render(ChartActivityBlock, variantProps("chart-activity-block", "line-and-feed"));
+    expect(chartTypes(tree)).toEqual(["LineChart"]);
+    const feed = findAll(tree, (e) => e.type === "section" && e.props["aria-label"] === "Recent Activity")[0];
+    expect(findAll(feed, byType("li"))).toHaveLength(8);
+    expect(findAll(feed, (e) => String(e.props.className).includes("overflow-y-auto"))).toHaveLength(1);
+    expect(chartTypes(render(ChartActivityBlock, variantProps("chart-activity-block", "bars-and-feed")))).toEqual(["BarChart"]);
+  });
+
+  test("Chart and Table shows the same rows as a chart and as a table with a header per series", () => {
+    const { ChartTableBlock } = load("blocks/chart-table-block.tsx");
+    const tree = render(ChartTableBlock, variantProps("chart-table-block", "bars-and-table"));
+    expect(chartTypes(tree)).toEqual(["BarChart"]);
+    expect(findAll(tree, byType("th")).slice(0, 3).map((e) => textOf(e))).toEqual(["Entry", "Series 1", "Series 2"]);
+    expect(findAll(tree, byType("tr")).slice(1, 3).map((e) => textOf(e))).toEqual(["Entry 19289", "Entry 28891"]);
+    expect(findAll(tree, byType("thead"))[0].props.className).toContain("sticky");
+    expect(chartTypes(render(ChartTableBlock, variantProps("chart-table-block", "lines-and-table")))).toEqual(["LineChart"]);
+  });
+
+  test("Tabbed Overview gives each tab its own kind of content, starting on the first", () => {
+    const { TabbedOverviewBlock } = load("blocks/tabbed-overview-block.tsx");
+    const tree = render(TabbedOverviewBlock, variantProps("tabbed-overview-block", "mixed-tabs"));
+    expect(props(tree, "Tabs")[0].defaultValue).toBe("tab-0");
+    expect(findAll(tree, byType("TabsTrigger")).map((e) => [e.props.value, textOf(e)])).toEqual([
+      ["tab-0", "Trend"],
+      ["tab-1", "Metrics"],
+      ["tab-2", "Activity"],
+    ]);
+    const panels = findAll(tree, byType("TabsContent"));
+    expect(panels.map((e) => e.props.value)).toEqual(["tab-0", "tab-1", "tab-2"]);
+    expect(chartTypes(panels[0])).toEqual(["AreaChart"]);
+    expect(findAll(panels[1], byType("dt")).map((e) => textOf(e))).toEqual(["Entry 1", "Entry 2", "Entry 3"]);
+    expect(findAll(panels[2], byType("li"))).toHaveLength(5);
   });
 
   test("a sixth series gets the neutral Other color instead of reusing the first", () => {

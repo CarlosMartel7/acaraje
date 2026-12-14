@@ -288,6 +288,7 @@ const stubs = (db: unknown) => ({
   "@/lib/utils": { cn: (...classes: unknown[]) => classes.filter(Boolean).join(" ") },
   "@/components/ui/card": hostModule("Card", "CardHeader", "CardTitle", "CardDescription", "CardContent"),
   "@/components/ui/skeleton": hostModule("Skeleton"),
+  "@/components/ui/tabs": hostModule("Tabs", "TabsContent", "TabsList", "TabsTrigger"),
   "@/lib/db": { db },
 });
 

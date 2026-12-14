@@ -18,6 +18,13 @@ import writeTrendCard from "../../templates/registry/cards/trend-card";
 import writeItemList from "../../templates/registry/shared/item-list";
 import writeActivityFeed from "../../templates/registry/cards/activity-feed";
 import writeProfileCard from "../../templates/registry/cards/profile-card";
+import writeSeriesChart from "../../templates/registry/blocks/series-chart";
+import writeMetricStrip from "../../templates/registry/blocks/metric-strip";
+import writeMetricsTrendBlock from "../../templates/registry/blocks/metrics-trend-block";
+import writeChartBreakdownBlock from "../../templates/registry/blocks/chart-breakdown-block";
+import writeChartActivityBlock from "../../templates/registry/blocks/chart-activity-block";
+import writeChartTableBlock from "../../templates/registry/blocks/chart-table-block";
+import writeTabbedOverviewBlock from "../../templates/registry/blocks/tabbed-overview-block";
 import { CatalogEntry, EntryProvenance, JsonObject, PieceField } from "./contract";
 
 // The bundled Registry entries. Starter titles are English and school-themed; sample data is
@@ -791,5 +798,253 @@ export function Example() {
     },
     size: { columns: 3, rows: 3 },
     minSize: { columns: 2, rows: 3 },
+  },
+};
+
+// ---- Overview blocks ----------------------------------------------------------------------------
+
+const OVERVIEW_REFERENCES = [1, 2, 3, 4, 5, 13, 21, 48, 49].map((n) => `${SHADCN_STUDIO}${String(n).padStart(2, "0")}`);
+
+const OVERVIEW_METRICS: JsonObject[] = [
+  { label: "Entry 1", value: 1284, change: 4.2 },
+  { label: "Entry 2", value: 586, change: 8.5 },
+  { label: "Entry 3", value: 92.4, change: -1.2 },
+];
+
+export const overviewFoundation: CatalogEntry = {
+  id: "overview-foundation",
+  title: "Overview foundation",
+  description: "The chart slot (line, area or bars over the same rows) and the metric strip the Overview blocks compose.",
+  files: [
+    { path: "blocks/series-chart.tsx", write: writeSeriesChart },
+    { path: "blocks/metric-strip.tsx", write: writeMetricStrip },
+  ],
+  registryDependencies: ["dashboard-foundation", "line-chart", "area-chart", "bar-chart"],
+  dependencies: {},
+  compatibility: { projectFiles: ["lib/utils.ts"] },
+  ownership: "project",
+  example: `import { SeriesChart } from "@/components/acaraje/blocks/series-chart";
+
+export function Example() {
+  return (
+    <SeriesChart
+      kind="bar"
+      height={200}
+      data={[{ label: "Entry 1", series1: 4 }]}
+      series={[{ key: "series1", label: "Series 1" }]}
+    />
+  );
+}
+`,
+  provenance: original(),
+};
+
+export const metricsTrendBlock: CatalogEntry = {
+  id: "metrics-trend-block",
+  title: "Metrics and trend",
+  description: "A row of headline metrics above the trend they come from; the trend can be an area, a line or bars.",
+  files: [{ path: "blocks/metrics-trend-block.tsx", write: writeMetricsTrendBlock }],
+  registryDependencies: ["overview-foundation"],
+  dependencies: {},
+  compatibility: { projectFiles: [] },
+  ownership: "project",
+  example: `import { MetricsTrendBlock } from "@/components/acaraje/blocks/metrics-trend-block";
+
+export function Example() {
+  return (
+    <MetricsTrendBlock
+      title="Enrollment Overview"
+      metrics={[{ label: "Entry 1", value: 1284, change: 4.2 }]}
+      data={[{ label: "Entry 1", series1: 420 }]}
+      series={[{ key: "series1", label: "Series 1" }]}
+    />
+  );
+}
+`,
+  provenance: original(...OVERVIEW_REFERENCES),
+  piece: {
+    family: "blocks",
+    component: "MetricsTrendBlock",
+    file: "blocks/metrics-trend-block.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Enrollment Overview", description: "Key figures and how they got here" },
+    variants: [
+      { id: "area-trend", label: "Area trend", props: {} },
+      { id: "line-trend", label: "Line trend", props: { chart: "line" } },
+      { id: "bar-trend", label: "Bar trend", props: { chart: "bar" } },
+    ],
+    samples: { metrics: OVERVIEW_METRICS, ...SERIES_SAMPLE },
+    size: { columns: 6, rows: 4 },
+    minSize: { columns: 4, rows: 3 },
+  },
+};
+
+export const chartBreakdownBlock: CatalogEntry = {
+  id: "chart-breakdown-block",
+  title: "Chart and breakdown",
+  description: "Items as a donut or a ranking beside their values and shares, or as conversion stages in a funnel.",
+  files: [{ path: "blocks/chart-breakdown-block.tsx", write: writeChartBreakdownBlock }],
+  registryDependencies: ["dashboard-foundation", "list-foundation", "pie-chart", "bar-chart", "funnel-chart"],
+  dependencies: {},
+  compatibility: { projectFiles: [] },
+  ownership: "project",
+  example: `import { ChartBreakdownBlock } from "@/components/acaraje/blocks/chart-breakdown-block";
+
+export function Example() {
+  return (
+    <ChartBreakdownBlock
+      title="Enrollment Breakdown"
+      valueLabel="Students"
+      items={[
+        { label: "Entry 1", value: 420 },
+        { label: "Entry 2", value: 260 },
+      ]}
+    />
+  );
+}
+`,
+  provenance: original(...OVERVIEW_REFERENCES),
+  piece: {
+    family: "blocks",
+    component: "ChartBreakdownBlock",
+    file: "blocks/chart-breakdown-block.tsx",
+    fields: [TITLE, DESCRIPTION, { prop: "valueLabel", label: "Value label" }],
+    defaults: { title: "Enrollment Breakdown", description: "Students per program", valueLabel: "Students" },
+    variants: [
+      { id: "donut", label: "Donut", props: {} },
+      { id: "ranking", label: "Ranking", props: { chart: "bar" } },
+      {
+        id: "conversion-stages",
+        label: "Conversion stages",
+        props: { chart: "funnel", items: [1200, 860, 540, 320, 210].map((value, index) => ({ label: `Stage ${index + 1}`, value })) },
+      },
+    ],
+    samples: { items: [420, 260, 180, 120, 70].map((value, index) => ({ label: `Entry ${index + 1}`, value })) },
+    size: { columns: 6, rows: 3 },
+    minSize: { columns: 4, rows: 3 },
+  },
+};
+
+export const chartActivityBlock: CatalogEntry = {
+  id: "chart-activity-block",
+  title: "Chart and activity",
+  description: "A trend beside the recent events behind it, with the feed scrolling on its own.",
+  files: [{ path: "blocks/chart-activity-block.tsx", write: writeChartActivityBlock }],
+  registryDependencies: ["overview-foundation", "activity-feed"],
+  dependencies: {},
+  compatibility: { projectFiles: [] },
+  ownership: "project",
+  example: `import { ChartActivityBlock } from "@/components/acaraje/blocks/chart-activity-block";
+
+export function Example() {
+  return (
+    <ChartActivityBlock
+      title="Enrollment Activity"
+      data={[{ label: "Entry 1", series1: 420 }]}
+      series={[{ key: "series1", label: "Series 1" }]}
+      items={[{ title: "Entry 1", description: "Stage 1", time: "2 min ago" }]}
+    />
+  );
+}
+`,
+  provenance: original(...OVERVIEW_REFERENCES),
+  piece: {
+    family: "blocks",
+    component: "ChartActivityBlock",
+    file: "blocks/chart-activity-block.tsx",
+    fields: [TITLE, DESCRIPTION, { prop: "activityTitle", label: "Activity title" }],
+    defaults: { title: "Enrollment Activity", description: "New enrollments and the latest changes", activityTitle: "Recent Activity" },
+    variants: [
+      { id: "line-and-feed", label: "Line and feed", props: {} },
+      { id: "bars-and-feed", label: "Bars and feed", props: { chart: "bar" } },
+    ],
+    samples: { ...SERIES_SAMPLE, items: ACTIVITY_SAMPLE },
+    size: { columns: 6, rows: 4 },
+    minSize: { columns: 4, rows: 3 },
+  },
+};
+
+export const chartTableBlock: CatalogEntry = {
+  id: "chart-table-block",
+  title: "Chart and table",
+  description: "The chart of a few series above the table of the same rows, with exact values and a header kept in view.",
+  files: [{ path: "blocks/chart-table-block.tsx", write: writeChartTableBlock }],
+  registryDependencies: ["overview-foundation"],
+  dependencies: {},
+  compatibility: { projectFiles: [] },
+  ownership: "project",
+  example: `import { ChartTableBlock } from "@/components/acaraje/blocks/chart-table-block";
+
+export function Example() {
+  return (
+    <ChartTableBlock
+      title="Attendance Summary"
+      labelHeader="Grade"
+      data={[{ label: "Entry 1", series1: 92, series2: 89 }]}
+      series={[
+        { key: "series1", label: "Series 1" },
+        { key: "series2", label: "Series 2" },
+      ]}
+    />
+  );
+}
+`,
+  provenance: original(...OVERVIEW_REFERENCES),
+  piece: {
+    family: "blocks",
+    component: "ChartTableBlock",
+    file: "blocks/chart-table-block.tsx",
+    fields: [TITLE, DESCRIPTION, { prop: "labelHeader", label: "Label column" }],
+    defaults: { title: "Attendance Summary", description: "Average attendance per grade and term", labelHeader: "Entry" },
+    variants: [
+      { id: "bars-and-table", label: "Bars and table", props: {} },
+      { id: "lines-and-table", label: "Lines and table", props: { chart: "line" } },
+    ],
+    samples: { data: seriesRows({ series1: [92, 88, 95, 84, 90, 87], series2: [89, 91, 93, 86, 87, 90] }), series: seriesList(2) },
+    size: { columns: 6, rows: 5 },
+    minSize: { columns: 4, rows: 4 },
+  },
+};
+
+export const tabbedOverviewBlock: CatalogEntry = {
+  id: "tabbed-overview-block",
+  title: "Tabbed overview",
+  description: "Tabs that each show a chart, metrics or a list about the same subject in the space of one block.",
+  files: [{ path: "blocks/tabbed-overview-block.tsx", write: writeTabbedOverviewBlock }],
+  registryDependencies: ["overview-foundation", "activity-feed"],
+  dependencies: {},
+  compatibility: { projectFiles: ["components/ui/tabs.tsx"] },
+  ownership: "project",
+  example: `import { TabbedOverviewBlock } from "@/components/acaraje/blocks/tabbed-overview-block";
+
+export function Example() {
+  return (
+    <TabbedOverviewBlock
+      title="School Overview"
+      tabs={[
+        { label: "Metrics", type: "metrics", metrics: [{ label: "Entry 1", value: 1284 }] },
+        { label: "Activity", type: "list", items: [{ title: "Entry 1", time: "2 min ago" }] },
+      ]}
+    />
+  );
+}
+`,
+  provenance: original(...OVERVIEW_REFERENCES),
+  piece: {
+    family: "blocks",
+    component: "TabbedOverviewBlock",
+    file: "blocks/tabbed-overview-block.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "School Overview", description: "Enrollment at a glance" },
+    variants: [{ id: "mixed-tabs", label: "Chart, metrics and list", props: {} }],
+    samples: {
+      tabs: [
+        { label: "Trend", type: "chart", chart: "area", ...SERIES_SAMPLE },
+        { label: "Metrics", type: "metrics", metrics: OVERVIEW_METRICS },
+        { label: "Activity", type: "list", items: ACTIVITY_SAMPLE.slice(0, 5) },
+      ],
+    },
+    size: { columns: 6, rows: 4 },
+    minSize: { columns: 4, rows: 3 },
   },
 };

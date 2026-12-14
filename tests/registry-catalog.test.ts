@@ -210,6 +210,17 @@ describe("the bundled chart catalog", () => {
     });
   });
 
+  test("offers the five Overview blocks with their chart swaps", () => {
+    const blocks = pieces.filter(({ piece }) => piece.family === "blocks").map(({ id, piece }) => [id, piece.variants.map((variant) => variant.label)]);
+    expect(blocks).toEqual([
+      ["metrics-trend-block", ["Area trend", "Line trend", "Bar trend"]],
+      ["chart-breakdown-block", ["Donut", "Ranking", "Conversion stages"]],
+      ["chart-activity-block", ["Line and feed", "Bars and feed"]],
+      ["chart-table-block", ["Bars and table", "Lines and table"]],
+      ["tabbed-overview-block", ["Chart, metrics and list"]],
+    ]);
+  });
+
   test("no variant differs from its default only in theme or finish", () => {
     for (const { id, piece } of pieces) {
       for (const variant of piece.variants.slice(1)) {

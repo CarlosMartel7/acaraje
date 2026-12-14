@@ -57,12 +57,16 @@ test("an empty cell opens the Charts, Cards and Blocks picker, previewing the re
   const { view } = editor();
   view.find(cellButton(1, 1), "cell").props.onClick();
   const picker = view.find(label("Add a piece"), "picker");
-  expect(findAll(picker, byType("TabsTrigger")).map((tab) => textOf(tab))).toEqual(["Charts", "Cards", "Blocks"]);
+  // The picker's own tabs (a Tabbed Overview preview inside it has tabs of its own).
+  const families = findAll(picker, byType("TabsList"))[0];
+  expect(findAll(families, byType("TabsTrigger")).map((tab) => textOf(tab))).toEqual(["Charts", "Cards", "Blocks"]);
   const tab = (value: string) => findAll(picker, (e) => e.type === "TabsContent" && e.props.value === value)[0];
   expect(textOf(tab("charts"))).toContain("Line chart3 variants");
   expect(textOf(tab("charts"))).toContain("Pie chart2 variants");
   expect(textOf(tab("cards"))).toContain("Metric card");
-  expect(textOf(tab("blocks"))).toBe("No blocks in this catalog version yet.");
+  for (const block of ["Metrics and trend3 variants", "Chart and breakdown3 variants", "Chart and activity2 variants", "Chart and table2 variants", "Tabbed overview1 variant"]) {
+    expect(textOf(tab("blocks"))).toContain(block);
+  }
   // The previews are the catalog components themselves, rendered with sample data.
   expect(findAll(tab("charts"), byType("Pie"))).toHaveLength(1);
   expect(textOf(tab("cards"))).toContain("Total Students1,284");
