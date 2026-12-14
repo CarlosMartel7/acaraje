@@ -8,6 +8,7 @@ import writeWhiteboardBoard from "../../templates/whiteboard/board";
 import writeWhiteboardGeometry from "../../templates/whiteboard/geometry";
 import writeWhiteboardPicker from "../../templates/whiteboard/picker";
 import writeWhiteboardInspector from "../../templates/whiteboard/inspector";
+import writeWhiteboardExport from "../../templates/whiteboard/export";
 import { writeWhiteboardPieces } from "../../templates/whiteboard/pieces";
 
 // A Whiteboard instance is one self-contained folder under the panel's routes:
@@ -44,6 +45,7 @@ export function whiteboardFiles(catalog: CatalogEntry[]): { path: string; conten
     { path: `${PREVIEW_DIR}/geometry.ts`, content: writeWhiteboardGeometry() },
     { path: `${PREVIEW_DIR}/picker.tsx`, content: writeWhiteboardPicker() },
     { path: `${PREVIEW_DIR}/inspector.tsx`, content: writeWhiteboardInspector() },
+    { path: `${PREVIEW_DIR}/export.ts`, content: writeWhiteboardExport() },
     { path: `${PREVIEW_DIR}/pieces.ts`, content: writeWhiteboardPieces(resolution.entries)() },
     ...resolution.files.map((file) => ({ path: `${PREVIEW_DIR}/${file.path}`, content: file.content })),
   ];
