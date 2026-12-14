@@ -5,6 +5,7 @@ import AcarajeDesign, { DesignOptions } from "./commands/design"
 import AcarajeTriggers, { TriggersOptions, TriggersSyncCommand } from "./commands/triggers"
 import AcarajeViews, { ViewsOptions, ViewsSyncCommand } from "./commands/views"
 import { API_LAYERS, ApiLayer } from "./shared/api-layer"
+import { ComponentAdd, ComponentList } from "./commands/component"
 
 const program = new Command()
 
@@ -90,5 +91,20 @@ views
   .command("sync")
   .description("Read the installed views again after SQL changed outside the panel, and report what changed")
   .action(async () => ViewsSyncCommand())
+
+// The Component Registry bundled with this version of the CLI.
+const component = program
+  .command("component")
+  .description("Install editable dashboard components from the Acaraje Registry")
+
+component
+  .command("add <ids...>")
+  .description("Copy components (and the shared files they need) into components/acaraje/ and add missing dependencies to package.json")
+  .action(async (ids: string[]) => ComponentAdd(ids))
+
+component
+  .command("list")
+  .description("List the components this version of the CLI can install")
+  .action(() => ComponentList())
 
 program.parse()
