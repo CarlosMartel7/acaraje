@@ -7,6 +7,7 @@ import { generateWhiteboard } from "../src/whiteboard/generate";
 import type { Element } from "./helpers/component-harness";
 import { findAll, hostModule, loadRegistryModule, mount, reactHooks, textOf, rechartsHost } from "./helpers/registry-render";
 import { writePanelBase } from "./helpers/registry-type-check";
+import { directoryHandle, domError, type Tree } from "./helpers/fake-directory";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-whiteboard-save-"));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -30,41 +31,6 @@ const stubs = {
 const load = (file: string) => loadRegistryModule(dir, `${COMPONENTS}/${file}`, stubs);
 const INSTANCE = { folder: "app/school-admin/whiteboard", route: "/school-admin/whiteboard" };
 
-// An in-memory stand-in for the File System Access API's directory handles, failing the way
-// browsers do: NotFoundError for a missing entry, TypeMismatchError for the wrong kind.
-type Tree = { [name: string]: Tree | string };
-const domError = (name: string) => Object.assign(new Error(name), { name });
-function directoryHandle(name: string, tree: Tree, options: { denyWrites?: boolean } = {}): any {
-  return {
-    name,
-    async getDirectoryHandle(child: string, { create = false } = {}) {
-      if (!(child in tree)) {
-        if (!create) throw domError("NotFoundError");
-        if (options.denyWrites) throw domError("NotAllowedError");
-        tree[child] = {};
-      }
-      if (typeof tree[child] === "string") throw domError("TypeMismatchError");
-      return directoryHandle(child, tree[child] as Tree, options);
-    },
-    async getFileHandle(child: string, { create = false } = {}) {
-      if (!(child in tree) && !create) throw domError("NotFoundError");
-      if (typeof tree[child] === "object") throw domError("TypeMismatchError");
-      return {
-        async createWritable() {
-          let content = "";
-          return {
-            async write(data: string) {
-              content += data;
-            },
-            async close() {
-              tree[child] = content;
-            },
-          };
-        },
-      };
-    },
-  };
-}
 const instanceTree = (): Tree => ({ "_components": { "editor.tsx": "…" }, "page.tsx": "…", "layout.tsx": "…" });
 
 describe("saveToProject", () => {

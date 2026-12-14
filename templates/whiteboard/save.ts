@@ -2,7 +2,8 @@ import { registrySource } from "../registry/source";
 
 // Puts an exported page in the project: written straight into this Whiteboard's folder through
 // the browser's directory picker (Chromium-based browsers), or downloaded for manual placement.
-// An existing page folder is never written over.
+// An existing page folder is never written over: saves to one page are serialized across tabs,
+// and the page is written only into a folder that is still empty once created.
 export const writeWhiteboardSave = registrySource(`
 import { ROUTE_NAME_PATTERN } from "./export";
 
@@ -27,6 +28,7 @@ export interface DirectoryHandle {
   name: string;
   getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<DirectoryHandle>;
   getFileHandle(name: string, options?: { create?: boolean }): Promise<FileHandle>;
+  keys(): AsyncIterableIterator<string>;
 }
 export type DirectoryPicker = (options?: { id?: string; mode?: "read" | "readwrite" }) => Promise<DirectoryHandle>;
 
@@ -53,6 +55,28 @@ export type SaveOutcome =
   | { ok: false; reason: "unsupported" | "cancelled" | "denied" | "wrong-folder" | "exists" | "invalid-name" | "failed"; message: string };
 
 const errorName = (error: unknown) => (error && typeof error === "object" && "name" in error ? String((error as { name: unknown }).name) : "");
+
+// The Web Locks API: one holder per lock name at a time, across every tab of the origin.
+interface LockManager {
+  request<T>(name: string, callback: () => Promise<T>): Promise<T>;
+}
+
+// Where the browser has no Web Locks, saves are at least serialized within this tab.
+const tabQueues = new Map<string, Promise<unknown>>();
+
+/** Runs \`task\` while holding the lock \`name\`, so no other save to that page runs at the same time. */
+function withLock<T>(name: string, task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : (navigator as unknown as { locks?: LockManager }).locks;
+  if (locks && typeof locks.request === "function") return locks.request(name, task);
+  const run = (tabQueues.get(name) ?? Promise.resolve()).then(task);
+  tabQueues.set(name, run.catch(() => undefined));
+  return run;
+}
+
+async function isEmpty(directory: DirectoryHandle): Promise<boolean> {
+  for await (const _entry of directory.keys()) return false;
+  return true;
+}
 
 async function exists(directory: DirectoryHandle, name: string): Promise<boolean> {
   try {
@@ -108,16 +132,23 @@ export async function saveToProject(
     };
   }
 
+  const chosen = directory;
+  const taken: SaveOutcome = { ok: false, reason: "exists", message: target.path + " already exists and was left as it is. Choose another name." };
   try {
-    if (await exists(directory, routeName)) {
-      return { ok: false, reason: "exists", message: target.path + " already exists and was left as it is. Choose another name." };
-    }
-    const folder = await directory.getDirectoryHandle(routeName, { create: true });
-    const file = await folder.getFileHandle("page.tsx", { create: true });
-    const writable = await file.createWritable();
-    await writable.write(source);
-    await writable.close();
-    return { ok: true, ...target, directory };
+    // The check and the write happen under one lock per page, so two saves to the same name (in
+    // this tab or another) can't both find it free. The new folder must still be empty once
+    // created: the browser can't create a folder exclusively, so this also leaves alone a folder
+    // that a writer outside the browser filled in the meantime.
+    return await withLock("acaraje-whiteboard-save:" + target.path, async (): Promise<SaveOutcome> => {
+      if (await exists(chosen, routeName)) return taken;
+      const folder = await chosen.getDirectoryHandle(routeName, { create: true });
+      if (!(await isEmpty(folder))) return taken;
+      const file = await folder.getFileHandle("page.tsx", { create: true });
+      const writable = await file.createWritable();
+      await writable.write(source);
+      await writable.close();
+      return { ok: true, ...target, directory: chosen };
+    });
   } catch (error) {
     if (errorName(error) === "NotAllowedError") {
       return { ok: false, reason: "denied", message: "Permission to write was declined. Use Download TSX and save the file as " + target.path + "." };
