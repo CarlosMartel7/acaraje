@@ -151,7 +151,10 @@ export function exportPage(board: Board, options: ExportOptions): string {
     for (const [prop, value] of Object.entries(props)) {
       if (value === null || typeof value !== "object" || piece.fields.some((field) => field.prop === prop)) continue;
       const name = uniqueName(camelCase((placement.fields.title || piece.title) + " " + prop));
-      declarations.push("const " + name + " = " + literal(value) + ";");
+      // Typed as the prop it feeds, so literal values (a tab's "chart", a variant name) keep their
+      // literal types, and real data replacing the sample is checked against the component.
+      const type = "ComponentProps<typeof " + piece.componentName + '>["' + prop + '"]';
+      declarations.push("const " + name + ": " + type + " = " + literal(value) + ";");
       constants.set(prop, name);
     }
 
@@ -180,6 +183,7 @@ export function exportPage(board: Board, options: ExportOptions): string {
     '// then import the components from "@/components/acaraje/…", replace the samples with real data,',
     "// and move the page to its own route.",
     "",
+    ...(declarations.length > 0 ? ['import type { ComponentProps } from "react";', ""] : []),
     ...importLines,
     ...(declarations.length > 0 ? ["", declarations.join("\\n\\n")] : []),
     "",

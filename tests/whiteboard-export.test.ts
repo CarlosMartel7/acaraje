@@ -61,8 +61,11 @@ test("emits one page: relative imports, the used samples, variants, text and adj
   expect(source).toContain("//   npx acaraje component add metric-card pie-chart trend-card");
   expect(source).toContain("export default function Page1() {");
   // Samples become named constants; scalars and variants stay inline.
-  expect(source).toContain('const studentsBySubjectData = [\n  { label: "Entry 1", value: 48 },\n  { label: "Entry 2", value: 32 },');
-  expect(source).toContain("const enrollmentTrendSeries = [");
+  expect(source).toContain('import type { ComponentProps } from "react";');
+  expect(source).toContain(
+    'const studentsBySubjectData: ComponentProps<typeof PieChartCard>["data"] = [\n  { label: "Entry 1", value: 48 },\n  { label: "Entry 2", value: 32 },',
+  );
+  expect(source).toContain('const enrollmentTrendSeries: ComponentProps<typeof TrendCard>["series"] = [');
   expect(source).toContain('          title="Students by Subject"\n          description="Current enrollment by subject"\n          variant="donut"');
   expect(source).toContain("value={1284}");
   expect(source).toContain('description={"He said \\"hi\\" & left \\\\ {braces} <tag>"}');
@@ -102,8 +105,8 @@ test("names constants and the page safely whatever the titles say", () => {
     })),
   };
   const source = exportPage(twice, { routeName: "page-2", whiteboardRoute: "/school-admin/whiteboard" });
-  expect(source).toContain("const pieChartData = [");
-  expect(source).toContain("const classData = [");
+  expect(source).toContain('const pieChartData: ComponentProps<typeof PieChartCard>["data"] = [');
+  expect(source).toContain('const classData: ComponentProps<typeof PieChartCard>["data"] = [');
   expect(source).toContain('title=""');
 });
 
