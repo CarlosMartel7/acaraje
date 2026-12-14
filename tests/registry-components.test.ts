@@ -5,7 +5,7 @@ import path from "path";
 import { loadCatalog } from "../src/registry/catalog";
 import { CatalogEntry, REGISTRY_DIR, resolveEntries } from "../src/registry/contract";
 import type { Element } from "./helpers/component-harness";
-import { findAll, hostModule, loadRegistryModule, render, textOf } from "./helpers/registry-render";
+import { findAll, hostModule, loadRegistryModule, render, textOf, rechartsHost } from "./helpers/registry-render";
 import { typeCheckReact, writePanelBase } from "./helpers/registry-type-check";
 
 jest.setTimeout(120000);
@@ -76,7 +76,7 @@ describe("type-checking the catalog against React, Recharts and lucide-react", (
 describe("the Enrollment Overview starter pieces", () => {
   const dir = installedCatalog();
   const stubs = {
-    recharts: hostModule("Cell", "Pie", "PieChart", "LineChart", "Line", "XAxis", "YAxis", "CartesianGrid", "Tooltip", "Legend", "ResponsiveContainer"),
+    recharts: rechartsHost,
     "lucide-react": hostModule("ArrowUpRight", "ArrowDownRight", "Minus", "Users"),
     "@/lib/utils": { cn: (...classes: unknown[]) => classes.filter(Boolean).join(" ") },
     "@/components/ui/card": hostModule("Card", "CardHeader", "CardTitle", "CardDescription", "CardContent"),
@@ -161,6 +161,130 @@ describe("the Enrollment Overview starter pieces", () => {
     ]);
   });
 
+  const variantProps = (id: string, variantId: string) => {
+    const { defaults, samples, variants } = piece(id);
+    return { ...samples, ...variants.find((variant) => variant.id === variantId)!.props, ...defaults };
+  };
+  const props = (tree: any, type: string) => findAll(tree, byType(type)).map((e) => e.props);
+
+  test("line variants: several series with a legend, and highlighted points with a labelled target", () => {
+    const { LineChartCard } = load("charts/line-chart.tsx");
+    const multiple = render(LineChartCard, variantProps("line-chart", "multiple-series"));
+    expect(props(multiple, "Line").map((p) => [p.name, p.stroke, p.dot])).toEqual([
+      ["Series 1", "hsl(var(--chart-1))", false],
+      ["Series 2", "hsl(var(--chart-2))", false],
+      ["Series 3", "hsl(var(--chart-3))", false],
+    ]);
+    expect(props(multiple, "Legend")).toHaveLength(1);
+
+    const highlighted = render(LineChartCard, variantProps("line-chart", "highlighted-points"));
+    expect(props(highlighted, "Line")[0].dot).toEqual({ r: 4, fill: "hsl(var(--chart-1))", stroke: "hsl(var(--card))", strokeWidth: 2 });
+    expect(props(highlighted, "ReferenceLine").map((p) => [p.y, p.label.value])).toEqual([[500, "Target"]]);
+    expect(textOf(findAll(highlighted, byType("figcaption"))[0])).toContain("Target: 500");
+    expect(props(highlighted, "Legend")).toHaveLength(0);
+  });
+
+  test("area variants: a gradient fill per color, and stacked series sharing one stack", () => {
+    const { AreaChartCard } = load("charts/area-chart.tsx");
+    const area = render(AreaChartCard, variantProps("area-chart", "area"));
+    const [single] = props(area, "Area");
+    expect(single.fill).toBe("url(#acaraje-area-hsl-var-chart-1-)");
+    expect(single.stackId).toBeUndefined();
+    expect(props(area, "linearGradient").map((p) => p.id)).toEqual(["acaraje-area-hsl-var-chart-1-"]);
+
+    const stacked = render(AreaChartCard, variantProps("area-chart", "stacked"));
+    expect(props(stacked, "Area").map((p) => p.stackId)).toEqual(["total", "total", "total"]);
+    expect(props(stacked, "linearGradient")).toHaveLength(3);
+    expect((findAll(stacked, byType("figure"))[0].props["aria-label"])).toBe("Cumulative Enrollment");
+  });
+
+  test("the side-by-side comparison gives each measure its own chart and scale, never a second axis", () => {
+    const { ComparisonChartCard } = load("charts/comparison-chart.tsx");
+    const tree = render(ComparisonChartCard, variantProps("comparison-chart", "side-by-side"));
+    const charts = findAll(tree, byType("ComposedChart"));
+    expect(charts).toHaveLength(2);
+    for (const chart of charts) expect(findAll(chart, byType("YAxis"))).toHaveLength(1);
+    expect(props(tree, "Line").map((p) => [p.dataKey, p.stroke])).toEqual([
+      ["series1", "hsl(var(--chart-1))"],
+      ["series2", "hsl(var(--chart-2))"],
+    ]);
+    expect(findAll(tree, byType("header")).map((e) => textOf(e))).toEqual(["Series 1586", "Series 295"]);
+  });
+
+  test("bar variants keep their encodings: orientation, ranking, groups, stacks and divergence", () => {
+    const { BarChartCard } = load("charts/bar-chart.tsx");
+    const chart = (variant: string) => findAll(render(BarChartCard, variantProps("bar-chart", variant)), byType("BarChart"))[0];
+
+    const vertical = chart("vertical");
+    expect(vertical.props.layout).toBe("horizontal");
+    expect(props(vertical, "Bar")[0].radius).toEqual([4, 4, 0, 0]);
+
+    const ranking = chart("horizontal-ranking");
+    expect(ranking.props.layout).toBe("vertical");
+    expect(ranking.props.data.map((row: any) => row.series1)).toEqual([95, 92, 90, 88, 84]);
+    expect(props(ranking, "Bar")[0].radius).toEqual([0, 4, 4, 0]);
+    expect(props(ranking, "YAxis")[0].type).toBe("category");
+
+    const grouped = chart("grouped");
+    expect(props(grouped, "Bar").map((p) => [p.stackId, p.fill])).toEqual([
+      [undefined, "hsl(var(--chart-1))"],
+      [undefined, "hsl(var(--chart-2))"],
+    ]);
+    expect(grouped.props.barGap).toBe(2);
+
+    const stacked = chart("stacked");
+    expect(props(stacked, "Bar").map((p) => [p.stackId, p.radius, p.stroke])).toEqual([
+      ["total", [0, 0, 0, 0], "hsl(var(--card))"],
+      ["total", [0, 0, 0, 0], "hsl(var(--card))"],
+      ["total", [4, 4, 0, 0], "hsl(var(--card))"],
+    ]);
+
+    const diverging = chart("diverging");
+    expect(props(diverging, "Cell").map((p) => p.fill)).toEqual(
+      ["chart-1", "chart-2", "chart-1", "chart-2", "chart-1", "chart-2"].map((token) => `hsl(var(--${token}))`),
+    );
+    expect(props(diverging, "ReferenceLine").map((p) => [p.y, p.stroke])).toEqual([[0, "hsl(var(--muted-foreground))"]]);
+    expect(props(diverging, "Legend")).toHaveLength(0);
+  });
+
+  test("scatter variants: one group, colored groups with a legend, and bubbles sized by a third measure", () => {
+    const { ScatterChartCard } = load("charts/scatter-chart.tsx");
+    const scatter = render(ScatterChartCard, variantProps("scatter-chart", "scatter"));
+    expect(props(scatter, "Scatter")).toHaveLength(1);
+    expect(props(scatter, "ZAxis")[0].range).toEqual([64, 64]);
+    expect(props(scatter, "XAxis")[0].label.value).toBe("Study hours");
+    expect(props(scatter, "Legend")).toHaveLength(0);
+    expect(textOf(findAll(scatter, byType("li"))[0])).toBe(
+      "Series 1: Entry 1 (Study hours 2, Exam score 61); Entry 2 (Study hours 3.5, Exam score 68); Entry 3 (Study hours 5, Exam score 72); " +
+        "Entry 4 (Study hours 6, Exam score 79); Entry 5 (Study hours 7.5, Exam score 83); Entry 6 (Study hours 9, Exam score 88)",
+    );
+
+    const grouped = render(ScatterChartCard, variantProps("scatter-chart", "grouped"));
+    expect(props(grouped, "Scatter").map((p) => [p.name, p.fill])).toEqual([
+      ["Series 1", "hsl(var(--chart-1))"],
+      ["Series 2", "hsl(var(--chart-2))"],
+      ["Series 3", "hsl(var(--chart-3))"],
+    ]);
+    expect(props(grouped, "Legend")).toHaveLength(1);
+
+    const bubble = render(ScatterChartCard, variantProps("scatter-chart", "bubble"));
+    expect(props(bubble, "ZAxis")[0]).toMatchObject({ dataKey: "size", range: [64, 640], name: "Size" });
+    expect(textOf(findAll(bubble, byType("li"))[0])).toContain("Entry 1 (Study hours 2, Exam score 61, Size 12)");
+
+    const empty = render(ScatterChartCard, { title: "T", xLabel: "x", yLabel: "y", groups: [{ label: "A", points: [] }] });
+    expect(textOf(findAll(empty, (e) => e.props.role === "status")[0])).toBe("No data to show yet.");
+  });
+
+  test("a sixth series gets the neutral Other color instead of reusing the first", () => {
+    const { chartColor } = load("lib/chart-theme.ts");
+    expect([0, 4, 5, 9].map(chartColor)).toEqual([
+      "hsl(var(--chart-1))",
+      "hsl(var(--chart-5))",
+      "hsl(var(--muted-foreground))",
+      "hsl(var(--muted-foreground))",
+    ]);
+  });
+
   test("cards show loading, error and empty states instead of the chart", () => {
     const { PieChartCard } = load("charts/pie-chart.tsx");
     const loading = render(PieChartCard, { title: "T", data: [{ label: "A", value: 1 }], loading: true });
@@ -177,7 +301,9 @@ describe("the Enrollment Overview starter pieces", () => {
   test("chart files are client components; the frame and cards without charts are not", () => {
     const read = (file: string) => fs.readFileSync(path.join(dir, REGISTRY_DIR, file), "utf-8");
     expect(read("charts/line-chart.tsx").startsWith('"use client";\n')).toBe(true);
-    expect(read("charts/pie-chart.tsx").startsWith('"use client";\n')).toBe(true);
+    for (const chart of ["pie-chart", "cartesian", "area-chart", "comparison-chart", "bar-chart", "scatter-chart"]) {
+      expect(read(`charts/${chart}.tsx`).startsWith('"use client";\n')).toBe(true);
+    }
     expect(read("cards/metric-card.tsx")).not.toContain("use client");
     expect(read("shared/dashboard-card.tsx")).not.toContain("use client");
   });

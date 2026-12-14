@@ -83,6 +83,14 @@ export function hostModule(...names: string[]): Record<string, string> {
   return Object.fromEntries(names.map((name) => [name, name]));
 }
 
+/**
+ * recharts as host elements: every capitalized export renders as an element of that name, so
+ * tests can inspect the props a chart passes (series, colors, stacking, reference lines).
+ */
+export const rechartsHost: Record<string, string> = new Proxy({} as Record<string, string>, {
+  get: (_, name) => (typeof name === "string" && /^[A-Z]/.test(name) ? name : undefined),
+});
+
 // A minimal hooks runtime for one root component (useState, useRef, useMemo, useCallback,
 // useEffect). setState re-renders synchronously. Nested components are called as plain functions,
 // so only the root may use hooks; a nested component that does fails the render.

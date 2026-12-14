@@ -180,3 +180,40 @@ test("the bundled catalog is valid and versioned with the CLI", () => {
   expect(loadCatalog()).toBe(CATALOG_ENTRIES);
   expect(CATALOG_VERSION).toBe(packageJson.version);
 });
+
+describe("the bundled chart catalog", () => {
+  const pieces = CATALOG_ENTRIES.filter((entry) => entry.piece).map((entry) => ({ id: entry.id, piece: entry.piece! }));
+  // Props that only restyle a chart. A variant must change how data is encoded or composed, so a
+  // different finish is a prop of the same entry, never a new variant or entry.
+  const FINISH = new Set(["color", "gradient", "curved", "showGrid", "showLegend", "height", "className"]);
+
+  test("offers every agreed cartesian variant", () => {
+    const variants = Object.fromEntries(pieces.map(({ id, piece }) => [id, piece.variants.map((variant) => variant.label)]));
+    expect(variants["line-chart"]).toEqual(["Line", "Multiple series", "Points and target"]);
+    expect(variants["area-chart"]).toEqual(["Area", "Stacked"]);
+    expect(variants["comparison-chart"]).toEqual(["Side by side"]);
+    expect(variants["bar-chart"]).toEqual(["Vertical", "Horizontal ranking", "Grouped", "Stacked", "Diverging"]);
+    expect(variants["scatter-chart"]).toEqual(["Scatter", "Grouped", "Bubble"]);
+  });
+
+  test("no variant differs from its default only in theme or finish", () => {
+    for (const { id, piece } of pieces) {
+      for (const variant of piece.variants.slice(1)) {
+        const encoding = Object.keys(variant.props).filter((prop) => !FINISH.has(prop));
+        expect({ id, variant: variant.id, encoding: encoding.length > 0 }).toEqual({ id, variant: variant.id, encoding: true });
+      }
+    }
+  });
+
+  test("no two entries or variants render the same props", () => {
+    const seen = new Map<string, string>();
+    for (const { id, piece } of pieces) {
+      for (const variant of piece.variants) {
+        const key = piece.component + JSON.stringify({ ...piece.samples, ...variant.props });
+        expect(seen.get(key)).toBeUndefined();
+        seen.set(key, `${id}/${variant.id}`);
+      }
+    }
+    expect(new Set(pieces.map(({ piece }) => piece.component)).size).toBe(pieces.length);
+  });
+});

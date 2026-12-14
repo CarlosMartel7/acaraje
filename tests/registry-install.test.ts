@@ -38,10 +38,11 @@ test("installs the school components with their shared files into a clean panel"
   const dir = cleanPanel();
   const result = ok(installEntries(dir, loadCatalog(), SCHOOL));
 
-  expect(result.entries.map((entry) => entry.id)).toEqual(["dashboard-foundation", "metric-card", "pie-chart", "line-chart", "trend-card"]);
+  expect(result.entries.map((entry) => entry.id)).toEqual(["dashboard-foundation", "metric-card", "pie-chart", "cartesian-foundation", "line-chart", "trend-card"]);
   expect(installed(dir)).toEqual([
     "cards/metric-card.tsx",
     "cards/trend-card.tsx",
+    "charts/cartesian.tsx",
     "charts/line-chart.tsx",
     "charts/pie-chart.tsx",
     "lib/chart-theme.ts",
@@ -108,7 +109,7 @@ test("refuses unknown IDs, a folder without package.json and a project without t
   const dir = cleanPanel();
   expect(installEntries(dir, loadCatalog(), ["pie-chart", "radar-chart"])).toEqual({
     ok: false,
-    reason: expect.stringMatching(/^Unknown component: radar-chart\. Available: dashboard-foundation, metric-card/),
+    reason: expect.stringMatching(/^Unknown component: radar-chart\. Available: dashboard-foundation, cartesian-foundation, metric-card/),
   });
 
   fs.rmSync(path.join(dir, "components", "ui", "skeleton.tsx"));
@@ -143,7 +144,7 @@ describe("acaraje component add", () => {
     const run = await runCommand("component", dir, { args: [SCHOOL] });
     expect(run.exitCodes).toEqual([]);
     const output = run.output.join("\n");
-    expect(output).toContain("Installing metric-card, pie-chart, trend-card, with dashboard-foundation, line-chart into components/acaraje/.");
+    expect(output).toContain("Installing metric-card, pie-chart, trend-card, with dashboard-foundation, cartesian-foundation, line-chart into components/acaraje/.");
     expect(output).toContain("Created:\n  components/acaraje/lib/chart-theme.ts");
     expect(output).toContain("Added to package.json (run `npm install`):\n  react-is@^19.0.0\n  recharts@^3.11.3");
     expect(output).toContain('import { PieChartCard } from "@/components/acaraje/charts/pie-chart";');

@@ -6,7 +6,7 @@ import { transformSync } from "@swc/core";
 import { loadCatalog } from "../src/registry/catalog";
 import { generateWhiteboard, nextWhiteboardFolder } from "../src/whiteboard/generate";
 import type { Element } from "./helpers/component-harness";
-import { findAll, hostModule, loadRegistryModule, render, textOf } from "./helpers/registry-render";
+import { findAll, hostModule, loadRegistryModule, render, textOf, rechartsHost } from "./helpers/registry-render";
 import { typeCheckReact, writePanelBase } from "./helpers/registry-type-check";
 
 jest.setTimeout(120000);
@@ -20,7 +20,7 @@ generateWhiteboard(dir, "school-admin", loadCatalog());
 generateWhiteboard(dir, "school-admin", loadCatalog(), nextWhiteboardFolder(panelDir));
 
 const stubs = {
-  recharts: hostModule("Cell", "Pie", "PieChart", "LineChart", "Line", "XAxis", "YAxis", "CartesianGrid", "Tooltip", "Legend", "ResponsiveContainer"),
+  recharts: rechartsHost,
   "lucide-react": hostModule("ArrowUpRight", "ArrowDownRight", "Minus"),
   "@/lib/utils": { cn: (...classes: unknown[]) => classes.filter(Boolean).join(" ") },
   "@/components/ui/card": hostModule("Card", "CardHeader", "CardTitle", "CardDescription", "CardContent"),
@@ -126,4 +126,35 @@ test("the exported file type-checks and renders from a preview subroute in base 
   // Notes are comments only.
   expect(textOf(tree)).not.toContain("Agent note");
   expect(textOf(tree)).not.toContain("active enrollment");
+});
+
+test("every catalog piece variant exports alone, type-checks and renders its piece", () => {
+  const { PIECES } = loadRegistryModule(dir, "app/school-admin/whiteboard-1/_components/pieces.ts", stubs);
+  const { exportPage } = exporter("whiteboard-1");
+  const routes: [string, string, string][] = [];
+  for (const piece of PIECES) {
+    for (const variant of piece.variants) {
+      const route = `variant-${piece.id}-${variant.id}`;
+      const board = {
+        placements: [{
+          key: "piece-1", pieceId: piece.id, variantId: variant.id, column: 0, row: 0,
+          columns: piece.size.columns, rows: piece.size.rows, fields: { ...piece.defaults }, note: "",
+        }],
+      };
+      const file = path.join(panelDir, "whiteboard-1", route, "page.tsx");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, exportPage(board, { routeName: route, whiteboardRoute: "/school-admin/whiteboard-1" }));
+      routes.push([route, piece.componentName, piece.defaults.title]);
+    }
+  }
+  expect(routes.length).toBeGreaterThanOrEqual(17);
+  expect(typeCheckReact(dir, ["app/school-admin/whiteboard-1/variant-*/page.tsx"])).toBe("");
+  for (const [route, componentName, title] of routes) {
+    const { default: Page } = loadRegistryModule(dir, `app/school-admin/whiteboard-1/${route}/page.tsx`, stubs);
+    const tree = render(Page, {});
+    // The piece rendered with its starter title, and the exported section holds exactly it.
+    expect([route, textOf(tree).startsWith(title)]).toEqual([route, true]);
+    const source = fs.readFileSync(path.join(panelDir, "whiteboard-1", route, "page.tsx"), "utf-8");
+    expect([route, source.match(/<section /g)?.length, source.includes(`<${componentName}\n`)]).toEqual([route, 1, true]);
+  }
 });

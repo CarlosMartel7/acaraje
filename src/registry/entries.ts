@@ -2,7 +2,12 @@ import writeChartTheme from "../../templates/registry/lib/chart-theme";
 import writeFormat from "../../templates/registry/lib/format";
 import writeDashboardCard from "../../templates/registry/shared/dashboard-card";
 import writeChangeIndicator from "../../templates/registry/shared/change-indicator";
+import writeCartesian from "../../templates/registry/charts/cartesian";
 import writeLineChart from "../../templates/registry/charts/line-chart";
+import writeAreaChart from "../../templates/registry/charts/area-chart";
+import writeComparisonChart from "../../templates/registry/charts/comparison-chart";
+import writeBarChart from "../../templates/registry/charts/bar-chart";
+import writeScatterChart from "../../templates/registry/charts/scatter-chart";
 import writePieChart from "../../templates/registry/charts/pie-chart";
 import writeMetricCard from "../../templates/registry/cards/metric-card";
 import writeTrendCard from "../../templates/registry/cards/trend-card";
@@ -35,6 +40,30 @@ const SERIES_SAMPLE: JsonObject = {
   series: [{ key: "series1", label: "Series 1" }],
 };
 
+/** Generic rows: Entry 1…N, with one value per series from each series' list. */
+function seriesRows(values: Record<string, number[]>): JsonObject[] {
+  const length = Math.max(...Object.values(values).map((list) => list.length));
+  return Array.from({ length }, (_, index) => {
+    const row: JsonObject = { label: `Entry ${index + 1}` };
+    for (const [key, list] of Object.entries(values)) row[key] = list[index];
+    return row;
+  });
+}
+
+/** Series 1…N for the keys series1…seriesN. */
+function seriesList(count: number): JsonObject[] {
+  return Array.from({ length: count }, (_, index) => ({ key: `series${index + 1}`, label: `Series ${index + 1}` }));
+}
+
+const THREE_SERIES: JsonObject = {
+  data: seriesRows({
+    series1: [180, 196, 204, 221, 236, 250],
+    series2: [140, 151, 149, 166, 172, 188],
+    series3: [100, 108, 117, 125, 132, 148],
+  }),
+  series: seriesList(3),
+};
+
 export const dashboardFoundation: CatalogEntry = {
   id: "dashboard-foundation",
   title: "Dashboard foundation",
@@ -62,12 +91,37 @@ export function Example() {
   provenance: original(),
 };
 
+export const cartesianFoundation: CatalogEntry = {
+  id: "cartesian-foundation",
+  title: "Cartesian chart foundation",
+  description: "Row and series types, axes, tooltip, reference lines and the accessible value list shared by the line, area, bar and comparison charts.",
+  files: [{ path: "charts/cartesian.tsx", write: writeCartesian }],
+  registryDependencies: ["dashboard-foundation"],
+  dependencies: RECHARTS,
+  compatibility: { projectFiles: ["lib/utils.ts"] },
+  ownership: "project",
+  example: `import { ChartFrame, ChartValues } from "@/components/acaraje/charts/cartesian";
+
+const data = [{ label: "Entry 1", series1: 4 }];
+const series = [{ key: "series1", label: "Series 1" }];
+
+export function Example() {
+  return (
+    <ChartFrame label="Custom chart" height={160} values={<ChartValues data={data} series={series} />}>
+      <svg role="presentation" width="100%" height="100%" />
+    </ChartFrame>
+  );
+}
+`,
+  provenance: original(),
+};
+
 export const lineChart: CatalogEntry = {
   id: "line-chart",
   title: "Line chart",
   description: "A responsive line chart for one or more series, usable alone or as a dashboard card.",
   files: [{ path: "charts/line-chart.tsx", write: writeLineChart }],
-  registryDependencies: ["dashboard-foundation"],
+  registryDependencies: ["dashboard-foundation", "cartesian-foundation"],
   dependencies: RECHARTS,
   compatibility: { projectFiles: ["lib/utils.ts"] },
   ownership: "project",
@@ -93,10 +147,232 @@ export function Example() {
     file: "charts/line-chart.tsx",
     fields: [TITLE, DESCRIPTION],
     defaults: { title: "Enrollment Over Time", description: "Students enrolled per period" },
-    variants: [{ id: "line", label: "Line", props: {} }],
+    variants: [
+      { id: "line", label: "Line", props: {} },
+      { id: "multiple-series", label: "Multiple series", props: THREE_SERIES },
+      {
+        id: "highlighted-points",
+        label: "Points and target",
+        props: { highlightPoints: true, referenceLines: [{ value: 500, label: "Target" }] },
+      },
+    ],
     samples: SERIES_SAMPLE,
     size: { columns: 4, rows: 3 },
     minSize: { columns: 2, rows: 2 },
+  },
+};
+
+export const areaChart: CatalogEntry = {
+  id: "area-chart",
+  title: "Area chart",
+  description: "Filled areas for one or more series, overlapping or stacked into a total, with optional reference lines.",
+  files: [{ path: "charts/area-chart.tsx", write: writeAreaChart }],
+  registryDependencies: ["dashboard-foundation", "cartesian-foundation"],
+  dependencies: RECHARTS,
+  compatibility: { projectFiles: ["lib/utils.ts"] },
+  ownership: "project",
+  example: `import { AreaChartCard } from "@/components/acaraje/charts/area-chart";
+
+export function Example() {
+  return (
+    <AreaChartCard
+      title="Cumulative Enrollment"
+      stacked
+      data={[
+        { label: "Entry 1", series1: 180, series2: 140 },
+        { label: "Entry 2", series1: 196, series2: 151 },
+      ]}
+      series={[
+        { key: "series1", label: "Series 1" },
+        { key: "series2", label: "Series 2" },
+      ]}
+    />
+  );
+}
+`,
+  provenance: original(
+    `${SHADCN_STUDIO}39`,
+    `${SHADCN_STUDIO}40`,
+    "https://echarts.apache.org/examples/en/editor.html?c=area-stack-gradient",
+    "https://echarts.apache.org/examples/en/editor.html?c=area-simple",
+  ),
+  piece: {
+    family: "charts",
+    component: "AreaChartCard",
+    file: "charts/area-chart.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Cumulative Enrollment", description: "Students enrolled to date" },
+    variants: [
+      { id: "area", label: "Area", props: {} },
+      { id: "stacked", label: "Stacked", props: { ...THREE_SERIES, stacked: true } },
+    ],
+    samples: {
+      data: seriesRows({ series1: [120, 260, 410, 530, 690, 820, 940, 1080] }),
+      series: seriesList(1),
+    },
+    size: { columns: 4, rows: 3 },
+    minSize: { columns: 2, rows: 2 },
+  },
+};
+
+export const comparisonChart: CatalogEntry = {
+  id: "comparison-chart",
+  title: "Side-by-side comparison",
+  description: "One small chart per measure over the same categories, each on its own scale, instead of a second y axis.",
+  files: [{ path: "charts/comparison-chart.tsx", write: writeComparisonChart }],
+  registryDependencies: ["dashboard-foundation", "cartesian-foundation"],
+  dependencies: RECHARTS,
+  compatibility: { projectFiles: ["lib/utils.ts"] },
+  ownership: "project",
+  example: `import { ComparisonChartCard } from "@/components/acaraje/charts/comparison-chart";
+
+export function Example() {
+  return (
+    <ComparisonChartCard
+      title="Enrollment vs. Attendance"
+      data={[
+        { label: "Entry 1", series1: 420, series2: 92.5 },
+        { label: "Entry 2", series1: 468, series2: 90.1 },
+      ]}
+      series={[
+        { key: "series1", label: "Series 1" },
+        { key: "series2", label: "Series 2" },
+      ]}
+    />
+  );
+}
+`,
+  provenance: original("https://echarts.apache.org/examples/en/editor.html?c=grid-multiple"),
+  piece: {
+    family: "charts",
+    component: "ComparisonChartCard",
+    file: "charts/comparison-chart.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Enrollment vs. Attendance", description: "Each measure on its own scale" },
+    variants: [{ id: "side-by-side", label: "Side by side", props: {} }],
+    samples: {
+      data: seriesRows({ series1: [420, 468, 455, 512, 540, 586], series2: [92.5, 90.1, 93.4, 91.8, 94.2, 95] }),
+      series: seriesList(2),
+    },
+    size: { columns: 6, rows: 3 },
+    minSize: { columns: 4, rows: 3 },
+  },
+};
+
+export const barChart: CatalogEntry = {
+  id: "bar-chart",
+  title: "Bar chart",
+  description: "Vertical or horizontal bars, a ranking, grouped or stacked series, and diverging bars around zero.",
+  files: [{ path: "charts/bar-chart.tsx", write: writeBarChart }],
+  registryDependencies: ["dashboard-foundation", "cartesian-foundation"],
+  dependencies: RECHARTS,
+  compatibility: { projectFiles: ["lib/utils.ts"] },
+  ownership: "project",
+  example: `import { BarChartCard } from "@/components/acaraje/charts/bar-chart";
+
+export function Example() {
+  return (
+    <BarChartCard
+      title="Attendance by Grade"
+      orientation="horizontal"
+      sort="descending"
+      data={[
+        { label: "Entry 1", series1: 92 },
+        { label: "Entry 2", series1: 88 },
+      ]}
+      series={[{ key: "series1", label: "Series 1" }]}
+    />
+  );
+}
+`,
+  provenance: original(`${SHADCN_STUDIO}63`, `${SHADCN_STUDIO}45`, `${SHADCN_STUDIO}61`, `${SHADCN_STUDIO}51`, `${SHADCN_STUDIO}06`),
+  piece: {
+    family: "charts",
+    component: "BarChartCard",
+    file: "charts/bar-chart.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Attendance by Grade", description: "Average attendance per grade" },
+    variants: [
+      { id: "vertical", label: "Vertical", props: {} },
+      { id: "horizontal-ranking", label: "Horizontal ranking", props: { orientation: "horizontal", sort: "descending" } },
+      {
+        id: "grouped",
+        label: "Grouped",
+        props: { data: seriesRows({ series1: [92, 88, 95, 84, 90], series2: [89, 91, 93, 86, 87] }), series: seriesList(2) },
+      },
+      { id: "stacked", label: "Stacked", props: { ...THREE_SERIES, stacked: true } },
+      {
+        id: "diverging",
+        label: "Diverging",
+        props: { data: seriesRows({ series1: [4.2, -1.8, 2.6, -3.1, 0.9, -0.6] }), series: seriesList(1), diverging: true },
+      },
+    ],
+    samples: { data: seriesRows({ series1: [92, 88, 95, 84, 90] }), series: seriesList(1) },
+    size: { columns: 4, rows: 3 },
+    minSize: { columns: 2, rows: 3 },
+  },
+};
+
+/** Generic scatter points: Entry n at (x, y), with a size for bubbles. */
+function scatterPoints(points: [number, number, number][], first = 1): JsonObject[] {
+  return points.map(([x, y, size], index) => ({ label: `Entry ${first + index}`, x, y, size }));
+}
+
+const SCATTER_GROUP_1 = scatterPoints([[2, 61, 12], [3.5, 68, 20], [5, 72, 16], [6, 79, 28], [7.5, 83, 22], [9, 88, 30]]);
+const SCATTER_GROUP_2 = scatterPoints([[1.5, 55, 10], [3, 63, 14], [4, 66, 18], [5.5, 74, 12], [8, 80, 24]], 7);
+const SCATTER_GROUP_3 = scatterPoints([[2.5, 70, 16], [4.5, 77, 26], [6.5, 85, 20], [8.5, 91, 32]], 12);
+
+export const scatterChart: CatalogEntry = {
+  id: "scatter-chart",
+  title: "Scatter chart",
+  description: "Points placed by two measures: one group, several groups in their own colors, or bubbles sized by a third measure.",
+  files: [{ path: "charts/scatter-chart.tsx", write: writeScatterChart }],
+  registryDependencies: ["dashboard-foundation", "cartesian-foundation"],
+  dependencies: RECHARTS,
+  compatibility: { projectFiles: ["lib/utils.ts"] },
+  ownership: "project",
+  example: `import { ScatterChartCard } from "@/components/acaraje/charts/scatter-chart";
+
+export function Example() {
+  return (
+    <ScatterChartCard
+      title="Study Time vs. Exam Score"
+      xLabel="Study hours"
+      yLabel="Exam score"
+      groups={[{ label: "Series 1", points: [{ x: 2, y: 61 }, { x: 5, y: 72 }] }]}
+    />
+  );
+}
+`,
+  provenance: original(
+    `${SHADCN_STUDIO}59`,
+    "https://echarts.apache.org/examples/en/editor.html?c=scatter-simple",
+    "https://echarts.apache.org/examples/en/editor.html?c=scatter-clustering",
+  ),
+  piece: {
+    family: "charts",
+    component: "ScatterChartCard",
+    file: "charts/scatter-chart.tsx",
+    fields: [TITLE, DESCRIPTION, { prop: "xLabel", label: "X axis" }, { prop: "yLabel", label: "Y axis" }],
+    defaults: { title: "Study Time vs. Exam Score", description: "One point per student", xLabel: "Study hours", yLabel: "Exam score" },
+    variants: [
+      { id: "scatter", label: "Scatter", props: {} },
+      {
+        id: "grouped",
+        label: "Grouped",
+        props: {
+          groups: [
+            { label: "Series 1", points: SCATTER_GROUP_1 },
+            { label: "Series 2", points: SCATTER_GROUP_2 },
+            { label: "Series 3", points: SCATTER_GROUP_3 },
+          ],
+        },
+      },
+      { id: "bubble", label: "Bubble", props: { bubble: true, sizeLabel: "Size" } },
+    ],
+    samples: { groups: [{ label: "Series 1", points: SCATTER_GROUP_1 }] },
+    size: { columns: 4, rows: 3 },
+    minSize: { columns: 3, rows: 3 },
   },
 };
 

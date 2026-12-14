@@ -22,7 +22,7 @@ import { addWhiteboard } from "../src/whiteboard/add";
 import writePackageJson from "../templates/config/package.json";
 import type { Node } from "./helpers/component-harness";
 import { cleanupProjects, exists, generatedProject, read, writeSchema } from "./helpers/generated-project";
-import { findAll, hostModule, loadRegistryModule, render, textOf } from "./helpers/registry-render";
+import { findAll, hostModule, loadRegistryModule, render, textOf, rechartsHost } from "./helpers/registry-render";
 import { typeCheckReact } from "./helpers/registry-type-check";
 import { runCommand } from "./helpers/run-command";
 import { createSqliteKysely } from "./helpers/sqlite-kysely";
@@ -283,7 +283,7 @@ const write = (file: string, content: string) => {
 };
 
 const stubs = (db: unknown) => ({
-  recharts: hostModule("Cell", "Pie", "PieChart", "LineChart", "Line", "XAxis", "YAxis", "CartesianGrid", "Tooltip", "Legend", "ResponsiveContainer"),
+  recharts: rechartsHost,
   "lucide-react": hostModule("ArrowUpRight", "ArrowDownRight", "Minus"),
   "@/lib/utils": { cn: (...classes: unknown[]) => classes.filter(Boolean).join(" ") },
   "@/components/ui/card": hostModule("Card", "CardHeader", "CardTitle", "CardDescription", "CardContent"),

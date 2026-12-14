@@ -1,39 +1,31 @@
 import { registrySource } from "../source";
 
 // A reusable line chart: on its own (LineChart) inside any layout, or framed as a dashboard card
-// (LineChartCard). Rows hold one label and one number per series key.
+// (LineChartCard). Rows hold one label and one number per series key. Points can be highlighted,
+// and reference lines mark targets or averages.
 export const writeLineChart = registrySource(`
-import {
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart as Rechart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Legend, Line, LineChart as Rechart, ResponsiveContainer } from "recharts";
 
-import { cn } from "@/lib/utils";
-import { axisTick, chartColor, gridStroke, tooltipLabelStyle, tooltipStyle } from "../lib/chart-theme";
-import { formatCompact, formatValue } from "../lib/format";
+import { surfaceStroke } from "../lib/chart-theme";
 import { DashboardCard, type DashboardCardState } from "../shared/dashboard-card";
+import {
+  type ChartRow,
+  type ChartSeries,
+  ChartFrame,
+  ChartValues,
+  type ReferenceMark,
+  ReferenceValues,
+  cartesianAxes,
+  referenceLines,
+  seriesColor,
+} from "./cartesian";
 
-/** One point on the x axis: its label and a value for each series key. */
-export type LineChartRow = { label: string } & Record<string, string | number>;
-
-export interface LineSeries {
-  /** The row property holding this series' values. */
-  key: string;
-  /** The name shown in the legend and tooltip. */
-  label: string;
-  /** Any CSS color; defaults to the theme's chart colors in order. */
-  color?: string;
-}
+export type LineChartRow = ChartRow;
+export type LineSeries = ChartSeries;
 
 export interface LineChartProps {
-  data: LineChartRow[];
-  series: LineSeries[];
+  data: ChartRow[];
+  series: ChartSeries[];
   /** Fixed height in pixels; fills the parent's height when omitted. */
   height?: number;
   showGrid?: boolean;
@@ -41,6 +33,10 @@ export interface LineChartProps {
   showLegend?: boolean;
   /** Smooth curves instead of straight segments. */
   curved?: boolean;
+  /** Draw a marker on every point, not only the hovered one. */
+  highlightPoints?: boolean;
+  /** Dashed lines across the chart, such as a target. */
+  referenceLines?: ReferenceMark[];
   /** Describes the chart to assistive technology. Defaults to the series names. */
   ariaLabel?: string;
   className?: string;
@@ -53,61 +49,48 @@ export function LineChart({
   showGrid = true,
   showLegend,
   curved = true,
+  highlightPoints = false,
+  referenceLines: marks,
   ariaLabel,
   className,
 }: LineChartProps) {
   const legend = showLegend ?? series.length > 1;
-  const label = ariaLabel ?? "Line chart of " + series.map((s) => s.label).join(", ");
   return (
-    <figure
-      className={cn("m-0 w-full", height === undefined && "h-full min-h-40", className)}
-      style={height === undefined ? undefined : { height }}
-      aria-label={label}
+    <ChartFrame
+      label={ariaLabel ?? "Line chart of " + series.map((s) => s.label).join(", ")}
+      height={height}
+      className={className}
+      values={
+        <>
+          <ChartValues data={data} series={series} />
+          <ReferenceValues marks={marks} />
+        </>
+      }
     >
       <ResponsiveContainer width="100%" height="100%">
         <Rechart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-          {showGrid ? <CartesianGrid stroke={gridStroke} strokeDasharray="3 3" vertical={false} /> : null}
-          <XAxis dataKey="label" tick={axisTick} tickLine={false} axisLine={false} minTickGap={16} />
-          <YAxis tick={axisTick} tickLine={false} axisLine={false} width={40} tickFormatter={formatCompact} />
-          <Tooltip
-            contentStyle={tooltipStyle}
-            labelStyle={tooltipLabelStyle}
-            formatter={(value) => (typeof value === "number" ? formatValue(value) : String(value))}
-          />
+          {cartesianAxes({ showGrid })}
           {legend ? <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} /> : null}
-          {series.map((s, index) => (
-            <Line
-              key={s.key}
-              dataKey={s.key}
-              name={s.label}
-              type={curved ? "monotone" : "linear"}
-              stroke={s.color ?? chartColor(index)}
-              strokeWidth={2}
-              dot={false}
-              activeDot={{ r: 4 }}
-              isAnimationActive={false}
-            />
-          ))}
+          {referenceLines(marks)}
+          {series.map((s, index) => {
+            const color = seriesColor(s, index);
+            return (
+              <Line
+                key={s.key}
+                dataKey={s.key}
+                name={s.label}
+                type={curved ? "monotone" : "linear"}
+                stroke={color}
+                strokeWidth={2}
+                dot={highlightPoints ? { r: 4, fill: color, stroke: surfaceStroke, strokeWidth: 2 } : false}
+                activeDot={{ r: 5, stroke: surfaceStroke, strokeWidth: 2 }}
+                isAnimationActive={false}
+              />
+            );
+          })}
         </Rechart>
       </ResponsiveContainer>
-      <figcaption className="sr-only">
-        <ChartValues data={data} series={series} />
-      </figcaption>
-    </figure>
-  );
-}
-
-/** The plotted values as a list, for screen readers. */
-function ChartValues({ data, series }: Pick<LineChartProps, "data" | "series">) {
-  return (
-    <ul>
-      {data.map((row) => (
-        <li key={row.label}>
-          {row.label}:{" "}
-          {series.map((s) => s.label + " " + formatValue(row[s.key] ?? "no value")).join(", ")}
-        </li>
-      ))}
-    </ul>
+    </ChartFrame>
   );
 }
 
@@ -137,7 +120,7 @@ export function LineChartCard({
       empty={empty ?? chart.data.length === 0}
       emptyMessage={emptyMessage}
     >
-      <LineChart {...chart} />
+      <LineChart ariaLabel={title} {...chart} />
     </DashboardCard>
   );
 }

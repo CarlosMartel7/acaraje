@@ -5,7 +5,7 @@ import path from "path";
 import { loadCatalog } from "../src/registry/catalog";
 import { generateWhiteboard } from "../src/whiteboard/generate";
 import type { Element } from "./helpers/component-harness";
-import { findAll, hostModule, loadRegistryModule, mount, reactHooks, textOf } from "./helpers/registry-render";
+import { findAll, hostModule, loadRegistryModule, mount, reactHooks, textOf, rechartsHost } from "./helpers/registry-render";
 import { writePanelBase } from "./helpers/registry-type-check";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-whiteboard-editor-"));
@@ -16,7 +16,7 @@ const COMPONENTS = "app/school-admin/whiteboard/_components";
 
 const stubs = {
   react: reactHooks,
-  recharts: hostModule("Cell", "Pie", "PieChart", "LineChart", "Line", "XAxis", "YAxis", "CartesianGrid", "Tooltip", "Legend", "ResponsiveContainer"),
+  recharts: rechartsHost,
   "lucide-react": hostModule("ArrowUpRight", "ArrowDownRight", "Minus"),
   "@/lib/utils": { cn: (...classes: unknown[]) => classes.filter(Boolean).join(" ") },
   "@/components/ui/card": hostModule("Card", "CardHeader", "CardTitle", "CardDescription", "CardContent"),
@@ -59,7 +59,7 @@ test("an empty cell opens the Charts, Cards and Blocks picker, previewing the re
   const picker = view.find(label("Add a piece"), "picker");
   expect(findAll(picker, byType("TabsTrigger")).map((tab) => textOf(tab))).toEqual(["Charts", "Cards", "Blocks"]);
   const tab = (value: string) => findAll(picker, (e) => e.type === "TabsContent" && e.props.value === value)[0];
-  expect(textOf(tab("charts"))).toContain("Line chart1 variant");
+  expect(textOf(tab("charts"))).toContain("Line chart3 variants");
   expect(textOf(tab("charts"))).toContain("Pie chart2 variants");
   expect(textOf(tab("cards"))).toContain("Metric card");
   expect(textOf(tab("blocks"))).toBe("No blocks in this catalog version yet.");

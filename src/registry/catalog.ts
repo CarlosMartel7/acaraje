@@ -1,13 +1,35 @@
 import packageJson from "../../package.json";
 import { PANEL_PACKAGES } from "../../templates/config/package.json";
 import { CatalogEntry, validateCatalog } from "./contract";
-import { dashboardFoundation, lineChart, metricCard, pieChart, trendCard } from "./entries";
+import {
+  areaChart,
+  barChart,
+  cartesianFoundation,
+  comparisonChart,
+  dashboardFoundation,
+  lineChart,
+  metricCard,
+  pieChart,
+  scatterChart,
+  trendCard,
+} from "./entries";
 
 /** The catalog ships with the CLI: its version is the Acaraje package's. */
 export const CATALOG_VERSION: string = packageJson.version;
 
 /** Every entry of the bundled Registry, in picker order. */
-export const CATALOG_ENTRIES: CatalogEntry[] = [dashboardFoundation, metricCard, trendCard, lineChart, pieChart];
+export const CATALOG_ENTRIES: CatalogEntry[] = [
+  dashboardFoundation,
+  cartesianFoundation,
+  metricCard,
+  trendCard,
+  lineChart,
+  areaChart,
+  comparisonChart,
+  barChart,
+  scatterChart,
+  pieChart,
+];
 
 let checked: CatalogEntry[] | undefined;
 

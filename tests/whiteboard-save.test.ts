@@ -5,7 +5,7 @@ import path from "path";
 import { loadCatalog } from "../src/registry/catalog";
 import { generateWhiteboard } from "../src/whiteboard/generate";
 import type { Element } from "./helpers/component-harness";
-import { findAll, hostModule, loadRegistryModule, mount, reactHooks, textOf } from "./helpers/registry-render";
+import { findAll, hostModule, loadRegistryModule, mount, reactHooks, textOf, rechartsHost } from "./helpers/registry-render";
 import { writePanelBase } from "./helpers/registry-type-check";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-whiteboard-save-"));
@@ -16,7 +16,7 @@ const COMPONENTS = "app/school-admin/whiteboard/_components";
 
 const stubs = {
   react: reactHooks,
-  recharts: hostModule("Cell", "Pie", "PieChart", "LineChart", "Line", "XAxis", "YAxis", "CartesianGrid", "Tooltip", "Legend", "ResponsiveContainer"),
+  recharts: rechartsHost,
   "lucide-react": hostModule("ArrowUpRight", "ArrowDownRight", "Minus"),
   "@/lib/utils": { cn: (...classes: unknown[]) => classes.filter(Boolean).join(" ") },
   "@/components/ui/card": hostModule("Card", "CardHeader", "CardTitle", "CardDescription", "CardContent"),
