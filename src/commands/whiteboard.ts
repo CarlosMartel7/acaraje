@@ -13,8 +13,7 @@ export async function WhiteboardAdd(): Promise<void> {
 
   p.log.success(`Created ${result.instance.folder}/`);
   const added = result.dependencies.filter((dependency) => dependency.outcome === "added");
-  if (result.dependencyError) p.log.warn(result.dependencyError);
-  else if (added.length > 0) {
+  if (added.length > 0) {
     p.log.info(`Added to package.json (run \`npm install\`): ${added.map((dependency) => `${dependency.name}@${dependency.wanted}`).join(", ")}`);
   }
   for (const problem of result.dependencies.map(dependencyProblem)) {
