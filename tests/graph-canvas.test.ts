@@ -18,6 +18,19 @@ function generated(api: "rest" | "trpc") {
 const node = (id: string, column?: string) => ({ id, column, title: "Subject " + id, fields: [] });
 const edge = (source: string, target: string) => ({ source, target, relation: 0, incomingLabel: "Unlocks", outgoingLabel: "Needs" });
 
+test("Dial keeps configured colors and puts missing values last", () => {
+  const dir = generated("rest");
+  const { dialLayout } = loadGeneratedModule(dir, "lib/graph/dial.ts");
+  const nodes = [node("a"), { ...node("b"), category: "Z", level: "2" }, { ...node("c"), category: "A", level: "1" }];
+  const layout = dialLayout(nodes, [{ value: "Z", color: "#123abc" }]);
+  expect(layout.sectors.map((s: { label: string }) => s.label)).toEqual(["Z", "A", "Unclassified"]);
+  expect(layout.positions.get("b").color).toBe("#123abc");
+  expect(layout.rings.at(-1)).toEqual({ label: "No level", radius: 1 });
+  const point = layout.positions.get("a");
+  expect(Math.hypot(point.x, point.y)).toBeCloseTo(1);
+  expect(dialLayout([nodes[2]], []).positions.get("c").color).toEqual(layout.positions.get("c").color);
+});
+
 test("groups records into numeric columns and stacks records in the same column", () => {
   const dir = generated("rest");
   const { graphLayout } = loadGeneratedModule(dir, "lib/graph/layout.ts");
@@ -44,7 +57,7 @@ test.each(["rest", "trpc"] as const)("%s emits a sidebar entry, graph and group 
   const files = [
     "components/routes/graph/index.tsx", "components/routes/graph/canvas.tsx",
     "components/routes/graph/workspace.tsx", "components/routes/graph/details.tsx",
-    "app/school-admin/graph/page.tsx", "query/hooks/use-graph.ts",
+    "app/school-admin/graph/page.tsx", "query/hooks/use-graph.ts", "components/routes/graph/dial.tsx",
   ];
   for (const file of files) {
     const source = read(dir, file);
@@ -56,6 +69,12 @@ test.each(["rest", "trpc"] as const)("%s emits a sidebar entry, graph and group 
   expect(page).toContain('action: "initial"');
   expect(page).toContain('setFocusInAll(id);');
   const workspace = read(dir, files[2]);
+  expect(page).toContain('action: "overview"');
+  expect(workspace).toContain("switchMode(selected ?? undefined)");
+  const dial = read(dir, files[6]);
+  expect(dial).toContain("Open in Tree");
+  expect(dial).toContain("Inspect point");
+  expect(dial).toContain("webglcontextlost");
   expect(workspace).toContain("Partial results");
   expect(workspace).toContain('action: "expand"');
   expect(workspace).toContain('action: "search"');

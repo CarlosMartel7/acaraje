@@ -31,3 +31,17 @@ not production latency predictions. They exclude network, ORM, membership
 joins, real identifier lengths and cold bundle loading. The attachment was
 unavailable for a pixel comparison. Visual criteria here follow the written
 reference for sectors, rings and cross-sector highlights.
+
+## Generated Dial check
+
+With the generated component at 200 points and 500 edges, the same browser
+reported 376 ms from script injection through two frames, 63 ms to select a
+point with ordinary labels hidden and 85 ms to focus a sector. The latter
+includes Playwright's button click. Rebuilding Sigma on every focus had taken
+248 ms. Changing only the camera and emphasis when the data stays the same
+avoids that cost. A simulated WebGL context loss exposed Open in Tree.
+
+The generated SQLite ranking query over 480 points returned 201 rows (including
+the overflow probe) in 2.70, 0.85 and 0.93 ms, with 11,841 bytes of point JSON.
+These timings exclude edge discovery. Ranking can scan the whole formation
+even though only a bounded sample reaches the panel.

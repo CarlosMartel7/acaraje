@@ -30,6 +30,14 @@ test.each(["rest", "trpc"] as const)("update-schema publishes valid graph change
   const added = await apply([graph]);
   expect(added).toEqual([expect.objectContaining({ id: "subjects", label: "Subjects" })]);
 
+  const before = read(dir, GRAPH_CONFIG_FILE);
+  const dial = { enabled: true, categoryField: "title", levelField: "missingLevel" };
+  writeJson(dir, "acaraje-design.json", { ...design, GRAPH: { config: { graphs: [{ ...graph, dial }] } } });
+  const invalid = await runCommand("update-schema", dir);
+  expect(invalid.exitCodes).toEqual([1]);
+  expect(invalid.output.join("\n")).toContain("Subject.missingLevel");
+  expect(read(dir, GRAPH_CONFIG_FILE)).toEqual(before);
+
   writeSchema(dir, "pure-sql", schema.replace("title TEXT", "name TEXT"));
   const renamed = await apply([{ ...graph, label: "Course prerequisites", node: { titleField: "name" } }]);
   expect(renamed).toEqual([expect.objectContaining({ label: "Course prerequisites", node: expect.objectContaining({ titleField: "name" }) })]);
