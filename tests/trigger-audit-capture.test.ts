@@ -363,12 +363,21 @@ describe("proposals", () => {
   });
 
   test("reinstalls older Detailed update triggers without changing the selected fields", () => {
-    const older = installed("sqlite", productStatements("sqlite", DETAILED)).map((trigger): Triggers.InstalledTrigger => ({
-      ...trigger,
-      ownership: trigger.ownership.managed ? { ...trigger.ownership, version: 1 } : trigger.ownership,
-    }));
-    const review = build("sqlite", older, { operation: "audit", table: "Product", capture: DETAILED });
-    expect(review).toMatchObject({ ok: true, proposal: { operation: "edit", capture: DETAILED } });
+    const capture: Triggers.AuditCaptureSettings = { ...DETAILED, operations: ["UPDATE"], fields: ["status"] };
+    const older = installed("sqlite", [`
+CREATE TRIGGER "acaraje_audit_Product_update" AFTER UPDATE ON "Product" FOR EACH ROW
+BEGIN
+  /* acaraje:managed-trigger kind=audit version=1 */
+  /* acaraje:audit-capture ${JSON.stringify(capture)} */
+  INSERT INTO "AuditLogs" ("payload") VALUES (json_object(
+    'version', 1, 'fields', json_array('status'),
+    'records', json_array(json_object('key', json_object('id', CAST(NEW.id AS TEXT)),
+      'before', json_object('status', OLD.status), 'after', json_object('status', NEW.status)))
+  ));
+END`]);
+    expect(panel("sqlite", older).audit.readInstalledCapture(older, "sqlite")).toMatchObject({ status: "configured", capture });
+    const review = build("sqlite", older, { operation: "audit", table: "Product", capture });
+    expect(review).toMatchObject({ ok: true, proposal: { operation: "edit", capture } });
     expect(review.proposal.notes).toContain("Upgrades audit capture so future edits can verify whether all changed values were kept.");
   });
 
