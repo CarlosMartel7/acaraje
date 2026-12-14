@@ -10,6 +10,7 @@ const GraphDefinition = imp("t:GraphDefinition@@/lib/graph/contract");
 const Relation = imp("t:Relation@@/lib/graph/contract");
 const Pair = imp("t:Pair@@/lib/graph/contract");
 const searchCondition = imp("searchCondition@@/lib/graph/search");
+const overviewQuery = imp("overviewQuery@@/lib/graph/display");
 const displayExcerpt = imp("displayExcerpt@@/lib/graph/display");
 type Dialect = "postgresql" | "mysql" | "sqlite";
 
@@ -47,6 +48,13 @@ function columns(alias: string, fields: string[], text: string[]) {
 }
 
 export const graphAdapter: ${Adapter} = {
+  async overview(graph, scope, limit, sector) {
+    if (!graph.dial?.enabled) throw new Error("Dial is disabled");
+    const query = ${overviewQuery}([graph.model], "id", graph.node.titleField, graph.dial.categoryField,
+      graph.dial.levelField, membership(graph, scope, "node"), limit, sector);
+    return (await query.execute(${db})).rows;
+  },
+
   async list(graph, fields, scope, limit, search, id) {
     const filters = [membership(graph, scope, "node")];
     if (id !== undefined) filters.push(${sql}\`\${ident("node", "id")} = \${id}\`);

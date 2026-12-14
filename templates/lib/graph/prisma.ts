@@ -14,6 +14,7 @@ const GraphId = imp("t:GraphId@@/lib/graph/adapter");
 const sql = imp("sql@kysely");
 const viewQueryBuilder = imp("viewQueryBuilder@@/lib/views/database");
 const runViewQuery = imp("runViewQuery@@/lib/views/database");
+const overviewQuery = imp("overviewQuery@@/lib/graph/display");
 const displayExcerpt = imp("displayExcerpt@@/lib/graph/display");
 const PrismaTable = imp("t:PrismaTable@@/lib/graph/contract");
 const Prisma = imp("t:Prisma@@prisma/client");
@@ -97,6 +98,14 @@ function searchRows(graph: ${GraphDefinition}, scope: ${Scope}, limit: number, s
 }
 
 export const graphAdapter: ${Adapter} = {
+  overview(graph, scope, limit, sector) {
+    const { table, title, dial, group } = graph.prismaLookup!;
+    if (!dial) throw new Error("Missing Dial columns");
+    const member = group && scope.group !== undefined ? searchMembership(group, table.id, scope.group) : ${sql}\`1 = 1\`;
+    const query = ${overviewQuery}(table.name, table.id, title, dial.category, dial.level, member, limit, sector);
+    return ${runViewQuery}<${Row}>(query.compile(${viewQueryBuilder}));
+  },
+
   list(graph, fields, scope, limit, search, id) {
     if (search && graph.searchTitle) return searchRows(graph, scope, limit, search);
     const where: Record<string, unknown> = groupWhere(graph, scope);

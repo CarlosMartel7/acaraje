@@ -14,6 +14,7 @@ export type Scope = { group?: GraphId; outside?: boolean };
 export type Related = { source: GraphId; target: GraphId };
 
 export interface Adapter {
+  overview(graph: ${GraphDefinition}, scope: Scope, limit: number, sector?: string): Promise<Row[]>;
   list(graph: ${GraphDefinition}, fields: string[], scope: Scope, limit: number, search?: string, id?: GraphId): Promise<Row[]>;
   groups(graph: ${GraphDefinition}, limit: number, id?: GraphId): Promise<Row[]>;
   pairs(graph: ${GraphDefinition}, relation: ${Relation}, ids: GraphId[], limit: number): Promise<Related[]>;
@@ -22,7 +23,7 @@ export interface Adapter {
 
 /** The only record fields the graph reads from either database adapter. */
 export function nodeFields(graph: ${GraphDefinition}): string[] {
-  return [...new Set(["id", graph.node.titleField, ...graph.node.detailFields, ...(graph.layout ? [graph.layout.columnField] : [])])];
+  return [...new Set(["id", graph.node.titleField, ...graph.node.detailFields, ...(graph.dial?.enabled ? [graph.dial.categoryField, graph.dial.levelField] : []), ...(graph.layout ? [graph.layout.columnField] : [])])];
 }
 
 export function databaseId(value: unknown, kind: ${IdKind}): GraphId | null {

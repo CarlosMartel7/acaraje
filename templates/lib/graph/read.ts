@@ -40,6 +40,10 @@ function nodes(graph: ${GraphDefinition}, rows: ${Row}[]): ${GraphNode}[] {
     return [{
       id,
       title: ${displayText}(row[graph.node.titleField]) || id,
+      ...(graph.dial?.enabled ? {
+        category: ${displayText}(row[graph.dial.categoryField])?.trim() || null,
+        level: ${displayText}(row[graph.dial.levelField])?.trim() || null,
+      } : {}),
       column: graph.layout ? (${displayText}(row[graph.layout.columnField]) ?? "Unassigned") : undefined,
       fields: graph.node.detailFields.map((name) => ({ name, value: ${displayText}(row[name]) })),
     }];
@@ -116,6 +120,7 @@ async function expand(graph: ${GraphDefinition}, id: ${GraphId}, scope: ${Scope}
 export async function readGraph(request: ${GraphRequest}): Promise<${GraphResult}> {
   if (request.action === "list") return { action: "list", graphs: graphs.map((graph) => ({
     id: graph.id, label: graph.label, model: graph.model, grouped: !!graph.group, columnField: graph.layout?.columnField,
+    sectors: graph.dial?.enabled ? graph.dial.sectors : undefined,
     limits: { nodes: graph.limits.nodes, edges: graph.limits.edges, depth: graph.limits.depth },
   })) };
 
@@ -138,16 +143,26 @@ export async function readGraph(request: ${GraphRequest}): Promise<${GraphResult
     return { action: "expand", page: await expand(graph, id, scope) };
   }
 
-  const take = graph.limits.initialNodes;
-  const rows = await db.list(graph, ${nodeFields}(graph), scope, take + 1);
-  const loaded = nodes(graph, rows.slice(0, take));
+  const overview = request.action === "overview";
+  if (overview && !graph.dial?.enabled) throw new ${GraphRequestError}(400, "Dial is disabled for this graph.");
+  const take = overview ? graph.limits.nodes : graph.limits.initialNodes;
+  const rows = overview ? await db.overview(graph, scope, take + 1, request.sector)
+    : await db.list(graph, ${nodeFields}(graph), scope, take + 1);
+  const loaded = overview ? rows.slice(0, take).flatMap((row) => {
+    const id = ${idText}(row.id);
+    return id === null ? [] : [{
+      id, title: ${displayText}(row.title) || id, fields: [],
+      category: ${displayText}(row.category)?.trim() || null,
+      level: ${displayText}(row.level)?.trim() || null,
+    }];
+  }) : nodes(graph, rows.slice(0, take));
   const connected = await graphEdges(graph, loaded);
   const groups = graph.group ? await db.groups(graph, graph.limits.groups + 1) : [];
   const available = graph.group ? choices(groups.slice(0, graph.limits.groups), graph.group.labelField) : [];
   if (choice && graph.group && !available.some((group) => group.id === ${idText}(choice.id))) {
     available.splice(graph.limits.groups - 1, 1, ...choices([choice], graph.group.labelField));
   }
-  return { action: "initial", page: {
+  return { action: request.action, page: {
     nodes: loaded, edges: connected.edges, groups: available, links: [],
     partial: rows.length > take || groups.length > graph.limits.groups || connected.partial || loaded.length < Math.min(take, rows.length),
   } };

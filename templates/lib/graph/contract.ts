@@ -25,7 +25,7 @@ export interface GraphDefinition {
   idKind: IdKind;
   searchTitle: boolean;
   textFields: string[];
-  prismaLookup?: { table: PrismaTable; title: string; group?: PrismaMembership };
+  prismaLookup?: { table: PrismaTable; title: string; dial?: { category: string; level: string }; group?: PrismaMembership };
   node: { titleField: string; detailFields: string[] };
   dial?: DialConfig | { enabled: false };
   layout?: { columnField: string };
@@ -35,10 +35,10 @@ export interface GraphDefinition {
 }
 
 export type GraphOption = {
-  id: string; label: string; model: string; grouped: boolean; columnField?: string;
+  id: string; label: string; model: string; grouped: boolean; sectors?: DialSector[]; columnField?: string;
   limits: { nodes: number; edges: number; depth: number };
 };
-export type GraphNode = { id: string; title: string; column?: string; fields: { name: string; value: string | null }[] };
+export type GraphNode = { id: string; title: string; column?: string; category?: string | null; level?: string | null; fields: { name: string; value: string | null }[] };
 export type GraphEdge = { source: string; target: string; relation: number; incomingLabel: string; outgoingLabel: string };
 export type GraphChoice = { id: string; label: string };
 export type GraphLink = { id: string; title: string; relation: number; direction: "incoming" | "outgoing"; label: string; outsideGroup: boolean };
@@ -49,13 +49,14 @@ const recordId = ${z}.string().min(1).max(512);
 const base = { graph: ${z}.string().min(1).max(64), group: recordId.optional() };
 export const graphRequest = ${z}.discriminatedUnion("action", [
   ${z}.strictObject({ action: ${z}.literal("list") }),
+  ${z}.strictObject({ ...base, action: ${z}.literal("overview"), sector: ${z}.string().max(1024).optional() }),
   ${z}.strictObject({ ...base, action: ${z}.literal("initial") }),
   ${z}.strictObject({ ...base, action: ${z}.literal("search"), query: ${z}.string().trim().min(1).max(128) }),
   ${z}.strictObject({ ...base, action: ${z}.literal("expand"), id: recordId }),
 ]);
 export type GraphRequest = ${z}.infer<typeof graphRequest>;
 export type GraphResult = { action: "list"; graphs: GraphOption[] } |
-  { action: "initial" | "expand"; page: GraphPage } | { action: "search"; search: GraphSearch };
+  { action: "initial" | "expand" | "overview"; page: GraphPage } | { action: "search"; search: GraphSearch };
 
 export function groupId(graph: GraphDefinition, raw: string | undefined): string | undefined {
   if (raw === undefined) return;

@@ -10,7 +10,7 @@ type PrismaMembership =
   | { table: PrismaTable; pairs: Pair[] }
   | { table: PrismaTable; bridge: string[]; source: string; target: string };
 
-type PrismaLookup = { table: PrismaTable; title: string; group?: PrismaMembership };
+type PrismaLookup = { table: PrismaTable; title: string; dial?: { category: string; level: string }; group?: PrismaMembership };
 
 export type GraphRelation =
   | { kind: "prisma"; target: string; field: string; many: boolean; inverse: string; inverseMany: boolean }
@@ -197,6 +197,12 @@ export function resolveGraphs(
       if (!table || title === undefined) issue("could not resolve the model's database columns");
       else {
         prismaLookup = { table, title };
+        if (dial) {
+          const category = prismaColumn(model, dial.categoryField);
+          const level = prismaColumn(model, dial.levelField);
+          if (!category || !level) issue("could not resolve Dial database columns");
+          else prismaLookup.dial = { category, level };
+        }
         if (group?.relation.kind === "prisma") {
           const target = models.get(group.relation.target)!;
           const groupTable = prismaTable(target, group.textLabel ? [group.labelField] : []);
