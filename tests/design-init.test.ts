@@ -97,7 +97,7 @@ describe("initDesignFile", () => {
     expect(readDesignConfig(dir)).toEqual({
       ok: true,
       config: {
-        PANEL: { config: { name: "backoffice", api: "trpc", docker: true, routes: { protected: [] } } },
+        PANEL: { config: { name: "backoffice", api: "trpc", docker: true, whiteboard: false, routes: { protected: [] } } },
         DATABASE: { config: { orm: "prisma", schemaPath: "/prisma" } },
         STORAGE: { enable: true, config: { provider: "minio" } },
         AUTH: { config: { mode: "env" } },
@@ -116,7 +116,7 @@ describe("initDesignFile", () => {
     const result = initDesignFile(dir);
 
     expect(result.ok && result.config).toEqual({
-      PANEL: { config: { name: "Acaraje", api: "rest", docker: false, routes: { protected: [] } } },
+      PANEL: { config: { name: "Acaraje", api: "rest", docker: false, whiteboard: false, routes: { protected: [] } } },
       DATABASE: { config: { orm: "pure-sql", provider: "sqlite", schemaPath: "/db" } },
       STORAGE: { enable: true, config: { provider: "gcs" } },
       AUTH: { config: { mode: "env" } },

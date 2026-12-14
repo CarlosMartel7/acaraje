@@ -91,6 +91,8 @@ your schemas in place run:
 npx acaraje init
 ```
 
+The package installs the `acaraje` command; `create-acaraje` remains as an alias of the same CLI.
+
 The first question is whether to use your `acaraje-design.json` (see
 [the design file](#the-design-file-acaraje-designjson)):
 
@@ -160,6 +162,7 @@ so a typo can't be silently ignored.
 | `PANEL` | `config.name` | Names the admin UI route (`app/<name>/...`). Up to 15 characters, with at least one letter or digit (`My Cool Panel!` becomes `my-cool-panel`) | `Acaraje` |
 | `PANEL` | `config.api` | `rest` or `trpc` | `rest` |
 | `PANEL` | `config.docker` | Also write `docker-compose.yml` | `false` |
+| `PANEL` | `config.whiteboard` | Also generate a development-only [Whiteboard](#whiteboard) at `app/<name>/whiteboard/` | `false` |
 | `PANEL` | `config.routes.protected` | Generated routes `acaraje update-schema` must never overwrite, modify or delete, by route identifier: a model name for all of its routes (`Product`), or one of its sub-routes (`Product/[id]`, `Product/options`) | `[]` |
 | `DATABASE` *(required)* | `config.orm` | `prisma` or `pure-sql` | — |
 | `DATABASE` | `config.provider` | `postgresql`, `mysql` or `sqlite`. Required for `pure-sql`, not allowed for `prisma` (Prisma reads it from your schema) | — |
@@ -760,6 +763,54 @@ the same ORM, database provider and API layer. To keep your existing panel:
 2. Add `sigma` and `graphology` using the versions in the fresh panel's `package.json`, then install
    the dependencies with your package manager.
 3. Enable Dial in `acaraje-design.json`, run `npx acaraje update-schema`, and restart the panel.
+
+### Whiteboard
+
+The Whiteboard is a development tool for composing a dashboard from the
+[Component Registry](#component-registry) with sample data, before any query exists. Set
+`PANEL.config.whiteboard` to `true` before `npx acaraje init` and open `/<panel>/whiteboard` while
+`npm run dev` runs.
+
+In an existing panel, `npx acaraje whiteboard add` adds an instance whatever the setting says. It
+finds the panel through `acaraje-design.json`, creates the first free folder among `whiteboard`,
+`whiteboard-1`, `whiteboard-2`, … and prints the instance's URL. Existing instances and the pages
+exported into them are never touched.
+
+Everything an instance uses lives in its own folder, `app/<panel>/whiteboard/`: the editor,
+preview copies of the catalog components under `_components/`, and the pages you export into it.
+It never appears in the sidebar, it requires the panel's normal sign-in, and a production build
+answers 404 for the editor and every page under it. Delete the folder when you no longer need it:
+nothing outside it depends on it.
+
+Click an empty cell to add a piece, drag it by its grip or resize it from its corner (or use the
+arrow keys, with Shift to resize), and switch to **Mobile** to see the same layout stacked. To keep
+a layout, name the page (`page-1` is suggested) and use **Export to Project**: in Chromium-based
+browsers you pick the instance's folder once, and the page is written to
+`app/<panel>/whiteboard/<name>/page.tsx` and opens at `/<panel>/whiteboard/<name>`. In other
+browsers, **Download TSX** saves the same `page.tsx` for you to place there. An existing page
+folder is never replaced. The exported page imports the preview copies with its sample data; it
+names the `component add` command to install the components it uses, and each agent note is a
+comment beside its piece.
+
+Two agent skills work with the Whiteboard. [`skills/generate-whiteboard.md`](skills/generate-whiteboard.md)
+reads the schema and proposes dashboards. Once you approve them, it drafts them as preview pages in
+an instance. [`skills/whiteboard-to-dashboard.md`](skills/whiteboard-to-dashboard.md) turns
+exported pages into real dashboards: it installs the components, writes the queries, pages,
+loading states and (if you ask) sidebar entries, and leaves the Whiteboard folder for you to
+delete.
+
+### Component Registry
+
+The CLI bundles a catalog of dashboard components (charts, cards and blocks) as editable React
+source. `npx acaraje component list` shows the components this CLI version ships, and
+`npx acaraje component add <id...>` copies the ones you name, with the shared files they need,
+into `components/acaraje/`. Missing npm dependencies (such as `recharts`) are added to
+`package.json`; run `npm install` afterwards.
+
+The installed files are yours. Running `component add` again reuses identical files and never
+replaces one you edited: it reports the file as a conflict and leaves it as it is. A dependency your
+project already declares is never changed; if the range you declare allows versions the component
+doesn't support, the command reports it. The command exits with an error when anything was not installed as asked.
 
 ### Data Export
 

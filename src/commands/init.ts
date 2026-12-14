@@ -52,6 +52,10 @@ import {
 } from "../auth/messages";
 import { betterAuthLoginField } from "../../templates/components/routes/login/login-form";
 import { prismaInvocation, runCommand } from "../update/migration";
+import { sanitizeProjectName } from "../steps/generate-folders";
+import { loadCatalog } from "../registry/catalog";
+import { ensureDependencies } from "../registry/install";
+import { generateWhiteboard } from "../whiteboard/generate";
 import {
   BetterAuthConfig,
   DESIGN_FILE,
@@ -373,6 +377,7 @@ const C = async (opts: InitOptions = {}) => {
     const provider = resolveDbProvider(orm, prov, schema);
     generatePanel({ name, schema, orm, api, storage: storageSettings, provider, fieldMappings, graphs });
     generateConfigFiles(name, provider, storage, docker, username, password, api);
+    generateInitialWhiteboard(design);
     recordDesign(design, api);
 
     installNodeModules()
@@ -403,6 +408,7 @@ const C = async (opts: InitOptions = {}) => {
   try {
     generatePanel({ name, schema: panel.schema, orm, api, storage: storageSettings, provider: resolved.provider, fieldMappings, graphs, betterAuth: { resolved, orm } });
     generateConfigFiles(name, resolved.provider, storage, docker, "", "", api, process.cwd(), resolved);
+    generateInitialWhiteboard(design);
     recordDesign(design, api);
     installNodeModules();
     if (orm === "prisma") generatePrismaClientFor(resolvedSchemaPath);
@@ -485,6 +491,16 @@ function syncSchemaMetadata(schema: PrismaSchema.ParsedSchema, fullSchema: Prism
         "until `npx acaraje update-schema` reads the catalog.",
     );
   }
+}
+
+// PANEL.config.whiteboard: the development-only Whiteboard, with the chart dependencies its
+// previews need. Runs after package.json is written and before `npm install`.
+function generateInitialWhiteboard(design: DesignConfig, baseDir: string = process.cwd()): void {
+  if (!design.PANEL.config.whiteboard) return;
+  const instance = generateWhiteboard(baseDir, sanitizeProjectName(design.PANEL.config.name), loadCatalog());
+  const dependencies = ensureDependencies(baseDir, instance.dependencies);
+  if (!dependencies.ok) throw new Error(dependencies.reason);
+  p.log.info(`Whiteboard generated: open ${instance.route} while \`npm run dev\` runs. It is not available in production builds.`);
 }
 
 // Both installation modes record the effective design; acaraje.config.json stays for

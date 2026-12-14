@@ -108,6 +108,10 @@ const AUTH_DEPS: Record<AuthMode, Record<string, string>> = {
 
 export type AuthMode = "env" | "better-auth";
 
+// Packages every generated panel declares, whatever its options. Registry components may import
+// them without listing them as their own dependencies (src/registry/contract.ts).
+export const PANEL_PACKAGES: readonly string[] = Object.keys(packageJson.dependencies);
+
 export const writePackageJson = (dbProvider: DbProvider, api: ApiLayer = "rest", auth: AuthMode = "env") => {
   const withDriver = {
     ...packageJson,
