@@ -17,14 +17,15 @@ function LoadError({ message, retry }: { message: string; retry: () => void }) {
 }
 
 export default function GraphContent() {
+  const [dial, setDial] = ${useState}(false);
   const [graphId, setGraphId] = ${useState}("");
   const [groupId, setGroupId] = ${useState}("");
   const [focusInAll, setFocusInAll] = ${useState}<string>();
   const catalog = ${useGraph}({ action: "list" });
   const graphs = catalog.data?.action === "list" ? catalog.data.graphs : [];
   const active = graphs.find((graph) => graph.id === graphId) ?? graphs[0];
-  const dataset = ${useGraph}(active ? { action: "initial", graph: active.id, group: groupId || undefined } : null);
-  const page = dataset.data?.action === "initial" ? dataset.data.page : null;
+  const dataset = ${useGraph}(!active ? null : dial ? { action: "overview", graph: active.id, group: groupId || undefined } : { action: "initial", graph: active.id, group: groupId || undefined });
+  const page = dataset.data?.action === "initial" || dataset.data?.action === "overview" ? dataset.data.page : null;
 
   return <section className="mx-auto flex w-full max-w-screen-2xl min-w-0 flex-col gap-4 p-4 sm:p-6" aria-label="Record graph">
     <header className="flex flex-wrap items-end justify-between gap-4">
@@ -32,7 +33,7 @@ export default function GraphContent() {
       {active && <div className="flex flex-wrap gap-3">
         <label className="grid gap-1 text-xs font-medium text-muted-foreground">
           Graph
-          <select className={selectClass} value={active.id} onChange={(event) => { setGraphId(event.target.value); setGroupId(""); setFocusInAll(undefined); }}>
+          <select className={selectClass} value={active.id} onChange={(event) => { setDial(false); setGraphId(event.target.value); setGroupId(""); setFocusInAll(undefined); }}>
             {graphs.map((graph) => <option key={graph.id} value={graph.id}>{graph.label}</option>)}
           </select>
         </label>
@@ -52,9 +53,11 @@ export default function GraphContent() {
           No graphs configured. Add a graph to acaraje-design.json and run update-schema.
         </p>
       : dataset.isPending ? <p role="status">Loading records…</p>
-      : dataset.isError ? <LoadError message={dataset.error.message} retry={() => void dataset.refetch()} />
+      : dataset.isError ? <><LoadError message={dataset.error.message} retry={() => void dataset.refetch()} />
+          {dial && <button onClick={() => setDial(false)}>Open in Tree</button>}</>
       : page && <${GraphWorkspace}
-          key={JSON.stringify([active.id, groupId])}
+          key={JSON.stringify([active.id, groupId, dial])}
+          dial={dial} switchMode={(id) => { setFocusInAll(id); setDial(!dial); }}
           initial={page} graph={active} group={groupId || undefined} startAt={focusInAll}
           onSwitchToAll={(id) => { setFocusInAll(id); setGroupId(""); }} />
     }

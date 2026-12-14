@@ -6,6 +6,7 @@ const useRef = imp("useRef@react");
 const Ref = imp("t:Ref@react");
 const useState = imp("useState@react");
 const useGraph = imp("useGraph@@/query/hooks/use-graph");
+const GraphDial = imp("GraphDial@@/components/routes/graph/dial");
 const GraphCanvas = imp("GraphCanvas@@/components/routes/graph/canvas");
 const GraphDetails = imp("GraphDetails@@/components/routes/graph/details");
 const GraphPage = imp("t:GraphPage@@/lib/graph/contract");
@@ -55,10 +56,15 @@ function Search({ graph, group, inputRef, onSelect }: {
   </div>;
 }
 
-export function GraphWorkspace({ initial, graph, group, startAt, onSwitchToAll }: {
+export function GraphWorkspace({ dial, switchMode, initial, graph, group, startAt, onSwitchToAll }: {
+  dial: boolean; switchMode: (id?: string) => void;
   initial: ${GraphPage}; graph: ${GraphOption}; group?: string; startAt?: string; onSwitchToAll: (id: string) => void;
 }) {
-  const [loaded, setLoaded] = ${useState}({ nodes: initial.nodes, edges: initial.edges, partial: initial.partial });
+  const [sector, setSector] = ${useState}<string>();
+  const focused = ${useGraph}(dial && initial.partial && sector !== undefined
+    ? { action: "overview", graph: graph.id, group, sector } : null);
+  const sample = focused.data?.action === "overview" ? focused.data.page : initial;
+  const [tree, setLoaded] = ${useState}({ nodes: initial.nodes, edges: initial.edges, partial: initial.partial });
   const [selection, setSelection] = ${useState}<Selection | null>(() => startAt ? { id: startAt, expand: true, center: 1, focus: 1 } : null);
   const serial = ${useRef}(startAt ? 1 : 0);
   const searchInput = ${useRef}<HTMLInputElement>(null);
@@ -67,10 +73,18 @@ export function GraphWorkspace({ initial, graph, group, startAt, onSwitchToAll }
   const neighborhood = detail.data?.action === "expand" ? detail.data.page : null;
 
   ${useEffect}(() => {
-    if (selection?.expand && neighborhood) {
+    if (!dial && selection?.expand && neighborhood) {
       setLoaded((current) => ${mergeGraph}(current, neighborhood, selection.id, graph.limits));
     }
-  }, [graph.limits, neighborhood, selection]);
+  }, [dial, graph.limits, neighborhood, selection]);
+
+  const loaded = ${useMemo}(() => {
+    if (!dial) return tree;
+    if (!selection || !neighborhood) return sample;
+    // Reserve space for a search result or expansion even at the cap.
+    if (!selection.expand && sample.nodes.some(n => n.id === selection.id)) return sample;
+    return ${mergeGraph}(neighborhood, sample, selection.id, graph.limits);
+  }, [dial, tree, sample, selection, neighborhood, graph.limits]);
 
   const selected = selection?.id ?? null;
   const record = neighborhood?.nodes[0] ?? loaded.nodes.find((node) => node.id === selected);
@@ -90,6 +104,15 @@ export function GraphWorkspace({ initial, graph, group, startAt, onSwitchToAll }
   };
 
   return <>
+    {graph.sectors && <div role="group" aria-label="Graph view" className="flex gap-2">
+      {["Tree", "Dial"].map(mode => {
+        const current = dial === (mode === "Dial");
+        return <${Button} key={mode} size="sm" aria-pressed={current} variant={current ? "default" : "outline"}
+          onClick={() => { if (!current) switchMode(selected ?? undefined); }}>{mode}</${Button}>;
+      })}
+    </div>}
+    {focused.isFetching && <p role="status">Loading sector…</p>}
+    {focused.isError && <p role="alert">Could not load sector. <button onClick={() => void focused.refetch()}>Try again</button></p>}
     <Search graph={graph.id} group={group} inputRef={searchInput} onSelect={(id) => inspect(id, true)} />
     <p role="status" className="text-sm text-muted-foreground">
       {loaded.nodes.length} records loaded · {loaded.edges.length} links loaded{loaded.partial ? " · Partial results" : ""}
@@ -100,7 +123,11 @@ export function GraphWorkspace({ initial, graph, group, startAt, onSwitchToAll }
     </p>}
     <div className={"grid items-start gap-4 " + (record ? "lg:grid-cols-[minmax(0,1fr)_320px]" : "grid-cols-1")}>
       {loaded.nodes.length > 0
-        ? <${GraphCanvas} nodes={loaded.nodes} edges={loaded.edges} groupedColumns={!!graph.columnField}
+        ? dial && graph.sectors
+          ? <${GraphDial} nodes={loaded.nodes} edges={loaded.edges} sectors={graph.sectors}
+              selected={selected} paths={paths} sector={sector} onSector={setSector}
+              onTree={() => switchMode(selected ?? undefined)} onSelect={(id) => inspect(id, false)} />
+          : <${GraphCanvas} nodes={loaded.nodes} edges={loaded.edges} groupedColumns={!!graph.columnField}
             selected={selected} center={selection?.center ?? 0} paths={paths}
             onSelect={(id) => inspect(id, false)} />
         : <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">No records match this graph and group.</p>}
@@ -111,7 +138,7 @@ export function GraphWorkspace({ initial, graph, group, startAt, onSwitchToAll }
             onRetry={() => void detail.refetch()} pending={detail.isPending} error={detail.error?.message}
             focus={selection?.focus ?? 0} partial={loaded.partial || !!paths?.partial || !!neighborhood?.partial} />
         : <p role={detail.isError ? "alert" : "status"} className="text-sm text-muted-foreground">
-            {detail.isError ? detail.error.message : "Loading selected record…"}
+            {detail.isError ? <>{detail.error.message} <button onClick={() => void detail.refetch()}>Try again</button> <button onClick={close}>Close</button></> : "Loading selected record…"}
           </p>)}
     </div>
   </>;
