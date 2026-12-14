@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import type { ApiLayer } from "../shared/api-layer";
-import writeContract from "../../templates/lib/graph/contract";
+import writeContract, { DIAL_CONTRACT_MARKER } from "../../templates/lib/graph/contract";
 import writeAdapter from "../../templates/lib/graph/adapter";
 import writePrisma from "../../templates/lib/graph/prisma";
 import writeSql from "../../templates/lib/graph/sql";
@@ -13,6 +13,22 @@ import writeRouter from "../../templates/trpc/routers/graph";
 import type { GraphDefinition } from "./validate";
 
 export const GRAPH_CONFIG_FILE = "lib/graph/config.json";
+
+export function hasGraphDialSupport(baseDir: string, api: ApiLayer): boolean {
+  const file = (relativePath: string) => path.join(baseDir, relativePath);
+  try {
+    const contract = fs.readFileSync(file("lib/graph/contract.ts"), "utf8");
+    const { dependencies } = JSON.parse(fs.readFileSync(file("package.json"), "utf8"));
+    return contract.split(/\r?\n/).includes(DIAL_CONTRACT_MARKER)
+      && fs.existsSync(file(api === "rest" ? "app/api/graph/route.ts" : "server/trpc/routers/graph.ts"))
+      && fs.existsSync(file("components/routes/graph/dial.tsx"))
+      && fs.existsSync(file("lib/graph/dial.ts"))
+      && typeof dependencies?.sigma === "string"
+      && typeof dependencies?.graphology === "string";
+  } catch {
+    return false;
+  }
+}
 
 export function generateGraphConfig(graphs: GraphDefinition[], baseDir = process.cwd()): void {
   const file = path.join(baseDir, GRAPH_CONFIG_FILE);

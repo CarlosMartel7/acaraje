@@ -12,8 +12,10 @@ export type Row = Record<string, unknown>;
 export type GraphId = Exclude<ReturnType<typeof ${toId}>, null>;
 export type Scope = { group?: GraphId; outside?: boolean };
 export type Related = { source: GraphId; target: GraphId };
+export type DialRows = { limit: number; sector?: string } | { ids: string[] };
 
 export interface Adapter {
+  overview(graph: ${GraphDefinition}, scope: Scope, selection: DialRows): Promise<Row[]>;
   list(graph: ${GraphDefinition}, fields: string[], scope: Scope, limit: number, search?: string, id?: GraphId): Promise<Row[]>;
   groups(graph: ${GraphDefinition}, limit: number, id?: GraphId): Promise<Row[]>;
   pairs(graph: ${GraphDefinition}, relation: ${Relation}, ids: GraphId[], limit: number): Promise<Related[]>;

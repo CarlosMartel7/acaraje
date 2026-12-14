@@ -1,9 +1,12 @@
 import { code, imp } from "ts-poet";
 
+export const DIAL_CONTRACT_MARKER = "// acaraje:graph-dial-v1";
+
 const z = imp("z@zod");
 
 export default function writeGraphContract() {
   return code`
+${DIAL_CONTRACT_MARKER}
 export type IdKind = "int" | "bigint" | "string";
 export type Pair = { from: string; to: string };
 export type PrismaTable = { name: string[]; id: string; uuid: boolean; text: Record<string, string> };
@@ -15,6 +18,9 @@ export type Relation =
   | { kind: "sql"; target: string; pairs: Pair[] }
   | { kind: "join"; target: string; table: string; sourcePairs: Pair[]; targetPairs: Pair[] };
 
+export type DialSector = { value: string; color?: string };
+export type DialConfig = { enabled: true; categoryField: string; levelField: string; sectors: DialSector[] };
+
 export interface GraphDefinition {
   id: string;
   label: string;
@@ -22,8 +28,9 @@ export interface GraphDefinition {
   idKind: IdKind;
   searchTitle: boolean;
   textFields: string[];
-  prismaLookup?: { table: PrismaTable; title: string; group?: PrismaMembership };
+  prismaLookup?: { table: PrismaTable; title: string; dial?: { category: string; level: string }; group?: PrismaMembership };
   node: { titleField: string; detailFields: string[] };
+  dial?: DialConfig | { enabled: false };
   layout?: { columnField: string };
   group?: { relation: Relation; labelField: string; idKind: IdKind; textLabel: boolean };
   limits: { initialNodes: number; nodes: number; edges: number; depth: number; search: number; groups: number };
@@ -31,10 +38,10 @@ export interface GraphDefinition {
 }
 
 export type GraphOption = {
-  id: string; label: string; model: string; grouped: boolean; columnField?: string;
+  id: string; label: string; model: string; grouped: boolean; sectors?: DialSector[]; columnField?: string;
   limits: { nodes: number; edges: number; depth: number };
 };
-export type GraphNode = { id: string; title: string; column?: string; fields: { name: string; value: string | null }[] };
+export type GraphNode = { id: string; title: string; column?: string; sectorKey?: string; category?: string | null; level?: string | null; fields: { name: string; value: string | null }[] };
 export type GraphEdge = { source: string; target: string; relation: number; incomingLabel: string; outgoingLabel: string };
 export type GraphChoice = { id: string; label: string };
 export type GraphLink = { id: string; title: string; relation: number; direction: "incoming" | "outgoing"; label: string; outsideGroup: boolean };
@@ -45,13 +52,14 @@ const recordId = ${z}.string().min(1).max(512);
 const base = { graph: ${z}.string().min(1).max(64), group: recordId.optional() };
 export const graphRequest = ${z}.discriminatedUnion("action", [
   ${z}.strictObject({ action: ${z}.literal("list") }),
+  ${z}.strictObject({ ...base, action: ${z}.literal("overview"), sector: recordId.optional() }),
   ${z}.strictObject({ ...base, action: ${z}.literal("initial") }),
   ${z}.strictObject({ ...base, action: ${z}.literal("search"), query: ${z}.string().trim().min(1).max(128) }),
   ${z}.strictObject({ ...base, action: ${z}.literal("expand"), id: recordId }),
 ]);
 export type GraphRequest = ${z}.infer<typeof graphRequest>;
 export type GraphResult = { action: "list"; graphs: GraphOption[] } |
-  { action: "initial" | "expand"; page: GraphPage } | { action: "search"; search: GraphSearch };
+  { action: "initial" | "expand" | "overview"; page: GraphPage } | { action: "search"; search: GraphSearch };
 
 export function groupId(graph: GraphDefinition, raw: string | undefined): string | undefined {
   if (raw === undefined) return;

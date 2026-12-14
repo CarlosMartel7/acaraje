@@ -729,6 +729,12 @@ For a Prisma model `Subject` with `needs Subject[] @relation("Prerequisites")` a
   `via:Prerequisite.subjectId.neededId` as the edge relation and
   `via:Membership.subjectId.formationId` as the group relation. Both columns in each path must
   be declared foreign keys pointing to the corresponding tables.
+- To enable Dial, add `"dial": { "enabled": true, "categoryField": "category", "levelField": "semester", "sectors": [{ "value": "Math", "color": "#93B5FF" }] }`
+  to a graph. Both fields must be available display fields. Optional sectors are ordered
+  as listed and accept unique values and optional six-digit hex colors. Omit `dial` or
+  set it to `{ "enabled": false }` for Tree only.
+  Dial groups records by the full category text, ignoring spaces at the ends and preserving case.
+  Long category labels are shortened on screen.
 - Omit `layout` for an automatic left-to-right layout. Set `layout.columnField` to arrange
   nodes by a field such as semester. Omit `group` to use a single scope.
 - The signed-in panel's graph API projects only the configured display fields and record IDs.
@@ -736,6 +742,16 @@ For a Prisma model `Subject` with `needs Subject[] @relation("Prerequisites")` a
   records (`initialNodes`), 200 loaded records (`nodes`), 500 links (`edges`), five steps for
   path highlighting (`depth`), 20 search matches (`search`), and 50 groups (`groups`).
   The graph shows when results are partial.
+
+**Upgrading an existing Tree panel to Dial.** `update-schema` applies Graph settings once the
+panel has the Dial code and dependencies. Generate a fresh panel in a separate folder with
+the same ORM, database provider and API layer. To keep your existing panel:
+
+1. Bring over the files under `components/routes/graph/` and `lib/graph/` from the fresh panel,
+   except `lib/graph/config.json`. Merge any local changes to those files and keep the existing configuration.
+2. Add `sigma` and `graphology` using the versions in the fresh panel's `package.json`, then install
+   the dependencies with your package manager.
+3. Enable Dial in `acaraje-design.json`, run `npx acaraje update-schema`, and restart the panel.
 
 ### Data Export
 

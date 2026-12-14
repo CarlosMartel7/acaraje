@@ -18,6 +18,21 @@ const graph = z.strictObject({
   label: name,
   model: name,
   node: z.strictObject({ titleField: name, detailFields: fields }),
+  dial: z.discriminatedUnion("enabled", [
+    z.strictObject({ enabled: z.literal(false) }),
+    z.strictObject({
+      enabled: z.literal(true),
+      categoryField: name,
+      levelField: name,
+      sectors: z.array(z.strictObject({
+        value: name,
+        color: z.string().regex(/^#[0-9a-f]{6}$/i, "use a #RRGGBB color").optional(),
+      })).max(200).default([]).refine(
+        sectors => new Set(sectors.map(s => s.value)).size === sectors.length,
+        "sector values must be unique",
+      ),
+    }),
+  ]).optional(),
   layout: z.strictObject({ columnField: name }).optional(),
   group: z.strictObject({ relation: name, labelField: name }).optional(),
   edges: z.array(z.strictObject({

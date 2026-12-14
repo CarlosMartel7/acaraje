@@ -78,7 +78,7 @@ const graph = {
   limits: { initialNodes: 2, nodes: 4, edges: 4, search: 2 },
 };
 
-function generate(api: "rest" | "trpc", orm: "prisma" | "pure-sql", limits: Partial<typeof graph.limits> = graph.limits) {
+function generate(api: "rest" | "trpc", orm: "prisma" | "pure-sql", limits: Partial<typeof graph.limits> = graph.limits, categoryField = "semester") {
   const prisma = orm === "prisma";
   const dir = generatedProject({ orm, api, schema: prisma ? graphPrisma : graphSql });
   const definition = prisma ? {
@@ -89,6 +89,7 @@ function generate(api: "rest" | "trpc", orm: "prisma" | "pure-sql", limits: Part
     DATABASE: { config: prisma ? { orm } : { orm, provider: "sqlite" } },
     GRAPH: { config: { graphs: [
       { ...definition, limits },
+      { ...definition, id: "dial", limits, dial: { enabled: true, categoryField, levelField: "id" } },
       ...(prisma ? [{ ...definition, id: "related-subjects", group: { relation: "needs", labelField: "title" }, limits }] : []),
     ] } },
   });
@@ -122,6 +123,13 @@ function graphRequest(dir: string, api: "rest" | "trpc", database: Record<string
 
 async function checkGraph(request: ReturnType<typeof graphRequest>) {
   const graph = "subjects";
+  const overview = await request({ action: "overview", graph: "dial", group: "1" });
+  expect(overview.page.nodes.map((n: { id: string }) => n.id)).toEqual(["1", "2", "3"]);
+  expect(overview.page.nodes[0]).toEqual({ id: "1", title: "Foundations", fields: [], sectorKey: "1", category: "1", level: "1" });
+  expect(JSON.stringify(overview)).not.toMatch(/internal|semester|Networks/);
+  expect(overview.page.partial).toBe(false);
+  const selected = await request({ action: "expand", graph: "dial", group: "1", id: "1" });
+  expect(selected.page.nodes[0].fields).toEqual([{ name: "semester", value: "1" }]);
   const initial = await request({ action: "initial", graph, group: "1" });
   expect(initial.page.nodes.map((node: { id: string }) => node.id)).toEqual(["1", "2"]);
   expect(initial.page.nodes[0]).toEqual({ id: "1", title: "Foundations", column: "1", fields: [{ name: "semester", value: "1" }] });
@@ -213,12 +221,62 @@ describe("generated bounded graph queries", () => {
     }
   });
 
+  test("focus adds points while retaining other sectors and respecting the cap", async () => {
+    const dir = generate("rest", "pure-sql", { initialNodes: 1, nodes: 3 });
+    const { db } = createSqliteKysely(graphSql + fixtures);
+    try {
+      const request = graphRequest(dir, "rest", { "@/lib/db": { db } });
+      const args = { action: "overview", graph: "dial", group: "2" };
+      const ids = async (sector?: string) => {
+        const { page } = await request(sector ? { ...args, sector } : args);
+        expect(page.partial).toBe(true);
+        return page.nodes.map((n: { id: string }) => n.id);
+      };
+      expect(await ids()).toEqual(["1", "5", "4"]);
+      expect(await ids("5")).toEqual(["1", "5", "6"]);
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  test.each(["rest", "trpc"] as const)("%s focuses distinct long categories even when their displayed labels match", async (api) => {
+    const dir = generate(api, "pure-sql", { initialNodes: 1, nodes: 4 }, "title");
+    const { db } = createSqliteKysely(graphSql);
+    const prefix = "Long category ".repeat(50);
+    try {
+      await db.insertInto("Subject").values([
+        { id: 1, title: "Other" },
+        { id: 2, title: prefix + "A" },
+        { id: 3, title: "Other" },
+        { id: 4, title: prefix + "A" },
+        { id: 5, title: prefix + "B" },
+      ]).execute();
+      const request = graphRequest(dir, api, { "@/lib/db": { db } });
+      const overview = { action: "overview", graph: "dial" };
+      const first = (await request(overview)).page.nodes;
+      expect(first.map((node: { id: string }) => node.id)).toEqual(["1", "2", "5", "3"]);
+      expect(first[1].category).toEqual(first[2].category);
+      expect(first[1].sectorKey).not.toEqual(first[2].sectorKey);
+      const focused = (await request({ ...overview, sector: first[1].sectorKey })).page.nodes;
+      expect(focused.map((node: { id: string }) => node.id)).toEqual(["1", "2", "5", "4"]);
+      const expanded = (await request({ action: "expand", graph: "dial", id: "4" })).page.nodes;
+      expect(expanded[0].sectorKey).toBe(first[1].sectorKey);
+    } finally {
+      await db.destroy();
+    }
+  });
+
   test("checks REST authentication before reading the configuration or parsing a request", async () => {
     const dir = generate("rest", "pure-sql");
     const route = loadGeneratedModule(dir, "app/api/graph/route.ts", {
       "@/lib/db": {}, "@/lib/auth/require-auth": auth(false), "next/server": nextServerStub,
     });
     expect(await route.GET({ url: "invalid" })).toEqual({ status: 401 });
+    for (const action of ["overview", "expand"]) {
+      expect(await route.GET({ url: "http://localhost/api/graph?graph=dial&action=" + action })).toEqual({ status: 401 });
+    }
+    const read = loadGeneratedModule(dir, "lib/graph/read.ts", { "@/lib/db": {} }).readGraph;
+    await expect(read({ action: "overview", graph: "subjects" })).rejects.toThrow("Dial is disabled");
   });
 
   test("the default budgets cap a dense graph with more than 200 records", async () => {
@@ -234,6 +292,10 @@ describe("generated bounded graph queries", () => {
     try {
       const request = graphRequest(dir, "rest", { "@/lib/db": { db } });
       const graph = "subjects";
+      const dial = await request({ action: "overview", graph: "dial" });
+      expect(dial.page.partial).toBe(true);
+      expect(dial.page.nodes).toHaveLength(200);
+      expect(dial.page.edges).toHaveLength(500);
       const initial = await request({ action: "initial", graph });
       expect(initial.page).toMatchObject({ partial: true });
       expect(initial.page.nodes).toHaveLength(50);
@@ -260,6 +322,7 @@ describe("generated bounded graph queries", () => {
     const excluded = { router: (procedures: unknown) => procedures, protectedProcedure: { input: () => ({ query: () => ({ call: () => { throw Error("unauthorized"); } }) }) } };
     const router = loadGeneratedModule(dir, "server/trpc/routers/graph.ts", { "@/lib/prisma": { prisma }, "@/server/trpc/init": excluded, "@trpc/server": { TRPCError: TRPCErrorStub } });
     expect(() => router.graphRouter.read.call({ action: "initial", graph: "subjects" })).toThrow("unauthorized");
+    expect(() => router.graphRouter.read.call({ action: "overview", graph: "dial" })).toThrow("unauthorized");
     expect(read).not.toHaveBeenCalled();
     const adapter = loadGeneratedModule(dir, "lib/graph/database.ts", { "@/lib/prisma": { prisma } }).graphAdapter;
     const config = loadGeneratedModule(dir, "lib/graph/config.json")[0];

@@ -66,6 +66,8 @@ import writeRoutineDetail from '../../templates/components/routes/routines/detai
 import writeViewsContent from '../../templates/components/routes/views/index'
 import writeViewRowsContent from '../../templates/components/routes/views/view-rows'
 import writeViewEditor from '../../templates/components/routes/views/editor'
+import writeDial from '../../templates/components/routes/graph/dial'
+import writeDialLayout from '../../templates/lib/graph/dial'
 import writeGraphDetails from '../../templates/components/routes/graph/details'
 import writeGraphWorkspace from '../../templates/components/routes/graph/workspace'
 import writeGraphExplore from '../../templates/lib/graph/explore'
@@ -187,6 +189,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/views/view-rows.tsx': writeViewRowsContent,
   'routes/views/editor.tsx': writeViewEditor,
 
+  'routes/graph/dial.tsx': writeDial,
   'routes/graph/details.tsx': writeGraphDetails,
   'routes/graph/workspace.tsx': writeGraphWorkspace,
   'routes/graph/index.tsx': writeGraphContent,
@@ -265,6 +268,7 @@ export function generateComponents(
   fs.writeFileSync(path.join(libDir, "schema-diagram-layout.ts"), writeSchemaDiagramLayoutLib().toString())
   const graphDir = path.join(libDir, "graph")
   fs.mkdirSync(graphDir, { recursive: true })
+  fs.writeFileSync(path.join(graphDir, "dial.ts"), writeDialLayout().toString())
   fs.writeFileSync(path.join(graphDir, "explore.ts"), writeGraphExplore().toString())
   fs.writeFileSync(path.join(graphDir, "layout.ts"), writeGraphLayout().toString())
   // acarajePath must resolve under the same app/<projectName>/... folder the pages actually get

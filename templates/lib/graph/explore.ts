@@ -34,6 +34,16 @@ export function mergeGraph(current: Loaded, response: Loaded, focus: string, lim
   return { nodes: [...nodes.values()], edges: [...edges.values()], partial };
 }
 
+/** Keep the sector sample and reserve one point for an off-sample selection. */
+export function keepDialSelection(sample: Loaded, neighborhood: Loaded, id: string, limits: ${GraphOption}["limits"]): Loaded {
+  if (sample.nodes.some((node) => node.id === id)) return sample;
+  const selected = neighborhood.nodes.find((node) => node.id === id);
+  if (!selected) return sample;
+  const nodes = sample.nodes.slice(0, limits.nodes - 1);
+  return mergeGraph({ ...sample, nodes: [...nodes, selected], partial: sample.partial || nodes.length < sample.nodes.length },
+    { ...neighborhood, nodes: [] }, id, limits);
+}
+
 function trace(edges: ${GraphEdge}[], root: string, depth: number, incoming: boolean) {
   const adjacency = new Map<string, ${GraphEdge}[]>();
   for (const edge of edges) {

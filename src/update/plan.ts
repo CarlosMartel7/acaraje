@@ -1,4 +1,5 @@
 import { GraphDefinition, resolveGraphs } from "../graph/validate";
+import { hasGraphDialSupport } from "../graph/generate";
 import fs from "fs";
 import path from "path";
 import { prismaParser } from "../steps/prisma-parser";
@@ -124,6 +125,14 @@ export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.
   }
   const graphResult = resolveGraphs(config.design.GRAPH?.config.graphs ?? [], currentSchema, config.orm);
   if (!graphResult.ok) return { ok: false, message: graphResult.issues.join("\n") + "\nNothing was changed and no migration ran." };
+  if (graphResult.graphs.some((graph) => graph.dial?.enabled) && !hasGraphDialSupport(baseDir, config.api)) {
+    return {
+      ok: false,
+      message: "This panel does not have the Graph files and dependencies needed for Dial. " +
+        "Generate a panel with the current Acaraje version, or follow the Graph / Tree Editor upgrade steps in the README. " +
+        "To keep using Tree, disable Dial in acaraje-design.json before running update-schema again. Nothing was changed and no migration ran.",
+    };
+  }
   const changeSet = diffSchemas(generated.schema, currentSchema);
   const routes = planRoutes({
     changeSet,

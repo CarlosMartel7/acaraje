@@ -18,6 +18,26 @@ function generated(api: "rest" | "trpc") {
 const node = (id: string, column?: string) => ({ id, column, title: "Subject " + id, fields: [] });
 const edge = (source: string, target: string) => ({ source, target, relation: 0, incomingLabel: "Unlocks", outgoingLabel: "Needs" });
 
+test("Dial keeps configured colors and puts missing values last", () => {
+  const dir = generated("rest");
+  const { dialLayout } = loadGeneratedModule(dir, "lib/graph/dial.ts");
+  const nodes = [
+    node("a"),
+    { ...node("b"), sectorKey: "b", category: "Z", level: "2" },
+    { ...node("c"), sectorKey: "c", category: "A", level: "1" },
+  ];
+  const layout = dialLayout(nodes, [{ value: "Z", color: "#123abc" }]);
+  expect(layout.sectors.map((s: { label: string }) => s.label)).toEqual(["Z", "A", "Unclassified"]);
+  expect(layout.positions.get("b").color).toBe("#123abc");
+  expect(layout.rings.at(-1)).toEqual({ label: "No level", radius: 1 });
+  const point = layout.positions.get("a");
+  expect(Math.hypot(point.x, point.y)).toBeCloseTo(1);
+  expect(dialLayout([nodes[2]], []).positions.get("c").color).toEqual(layout.positions.get("c").color);
+  const sameLabel = dialLayout([nodes[1], { ...nodes[1], id: "d", sectorKey: "d" }], []);
+  expect(sameLabel.sectors.map((sector: { value: string }) => sector.value)).toEqual(["b", "d"]);
+  expect(sameLabel.sectors.map((sector: { label: string }) => sector.label)).toEqual(["Z · #b", "Z · #d"]);
+});
+
 test("groups records into numeric columns and stacks records in the same column", () => {
   const dir = generated("rest");
   const { graphLayout } = loadGeneratedModule(dir, "lib/graph/layout.ts");
@@ -44,7 +64,8 @@ test.each(["rest", "trpc"] as const)("%s emits a sidebar entry, graph and group 
   const files = [
     "components/routes/graph/index.tsx", "components/routes/graph/canvas.tsx",
     "components/routes/graph/workspace.tsx", "components/routes/graph/details.tsx",
-    "app/school-admin/graph/page.tsx", "query/hooks/use-graph.ts",
+    "app/school-admin/graph/page.tsx", "query/hooks/use-graph.ts", "components/routes/graph/dial.tsx",
+    "components/routes/views/editor.tsx",
   ];
   for (const file of files) {
     const source = read(dir, file);
@@ -56,6 +77,14 @@ test.each(["rest", "trpc"] as const)("%s emits a sidebar entry, graph and group 
   expect(page).toContain('action: "initial"');
   expect(page).toContain('setFocusInAll(id);');
   const workspace = read(dir, files[2]);
+  expect(page).toContain('action: "overview"');
+  expect(workspace).toContain("switchMode(selected ?? undefined)");
+  expect(workspace).toContain("onSector={showSector}");
+  expect(workspace).toContain("{ ...current, expand: false }");
+  const dial = read(dir, files[6]);
+  expect(dial).toContain("Open in Tree");
+  expect(dial).toContain("Inspect point");
+  expect(dial).toContain("webglcontextlost");
   expect(workspace).toContain("Partial results");
   expect(workspace).toContain('action: "expand"');
   expect(workspace).toContain('action: "search"');
@@ -81,6 +110,20 @@ test("merges neighborhoods within the window caps and makes room for a new focus
   expect(merged).toEqual({ nodes: [node("a"), node("b"), node("c")], edges: [edge("a", "b")], partial: true });
   expect(mergeGraph(merged, { nodes: [node("d"), node("e")], edges: [edge("d", "e")], partial: false }, "d", limits))
     .toEqual({ nodes: [node("d"), node("e")], edges: [edge("d", "e")], partial: true });
+});
+
+test("keeps the overview sample and the selected record after a full expansion", () => {
+  const dir = generated("rest");
+  const { keepDialSelection } = loadGeneratedModule(dir, "lib/graph/explore.ts");
+  const sample = { nodes: [node("a"), node("b"), node("c")], edges: [edge("a", "b"), edge("b", "c")], partial: false };
+  const neighborhood = { nodes: [node("d"), node("e"), node("f")], edges: [edge("d", "a"), edge("d", "e")], partial: false };
+  const limits = { nodes: 3, edges: 2 };
+  expect(keepDialSelection(sample, neighborhood, "d", limits)).toEqual({
+    nodes: [node("a"), node("b"), node("d")],
+    edges: [edge("a", "b"), edge("d", "a")],
+    partial: true,
+  });
+  expect(keepDialSelection(sample, neighborhood, "a", limits)).toBe(sample);
 });
 
 test("traces both directions through cycles without highlighting disconnected edges", () => {
