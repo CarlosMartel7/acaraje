@@ -4,6 +4,10 @@ import path from "path";
 
 import writeCardComponent from "../../templates/components/ui/card";
 import writeSkeletonComponent from "../../templates/components/ui/skeleton";
+import writeButtonComponent from "../../templates/components/ui/button";
+import writeInputComponent from "../../templates/components/ui/input";
+import writeSelectComponent from "../../templates/components/ui/select";
+import writeTabsComponent from "../../templates/components/ui/tabs";
 
 const ROOT = path.join(__dirname, "..", "..");
 const TSC = path.join(ROOT, "node_modules", ".bin", "tsc");
@@ -11,8 +15,8 @@ const STUBS_DIR = ".acaraje-type-check";
 const modules = (...segments: string[]) => path.join(ROOT, "node_modules", ...segments);
 
 /**
- * Writes the panel files Registry components import through "@/" into `dir` (a panel root):
- * components/ui/card.tsx and components/ui/skeleton.tsx as `acaraje init` generates them.
+ * Writes the panel UI files Registry components and the Whiteboard import through "@/" into `dir`
+ * (a panel root), as `acaraje init` generates them.
  * lib/utils.ts is stubbed by its signature when type-checking (it needs clsx and tailwind-merge).
  */
 export function writePanelBase(dir: string): void {
@@ -22,6 +26,10 @@ export function writePanelBase(dir: string): void {
   };
   write("components/ui/card.tsx", writeCardComponent().toString());
   write("components/ui/skeleton.tsx", writeSkeletonComponent().toString());
+  write("components/ui/button.tsx", writeButtonComponent().toString());
+  write("components/ui/input.tsx", writeInputComponent().toString());
+  write("components/ui/select.tsx", writeSelectComponent().toString());
+  write("components/ui/tabs.tsx", writeTabsComponent().toString());
 }
 
 /**

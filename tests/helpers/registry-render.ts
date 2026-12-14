@@ -82,3 +82,116 @@ export function textOf(node: Node | undefined): string {
 export function hostModule(...names: string[]): Record<string, string> {
   return Object.fromEntries(names.map((name) => [name, name]));
 }
+
+// A minimal hooks runtime for one root component (useState, useRef, useMemo, useCallback,
+// useEffect). setState re-renders synchronously. Nested components are called as plain functions,
+// so only the root may use hooks; a nested component that does fails the render.
+let currentHooks: { slots: any[]; index: number } | null = null;
+
+function hookState() {
+  if (!currentHooks) throw new Error("A hook ran outside the root component's render");
+  return currentHooks;
+}
+
+export const reactHooks = {
+  useState<T>(initial: T | (() => T)) {
+    const hooks = hookState();
+    const i = hooks.index++;
+    if (!(i in hooks.slots)) hooks.slots[i] = { value: typeof initial === "function" ? (initial as () => T)() : initial };
+    const slot = hooks.slots[i];
+    const rerender = (hooks as any).rerender as () => void;
+    const set = (next: T | ((previous: T) => T)) => {
+      const value = typeof next === "function" ? (next as (previous: T) => T)(slot.value) : next;
+      if (Object.is(value, slot.value)) return;
+      slot.value = value;
+      rerender();
+    };
+    return [slot.value, set] as const;
+  },
+  useRef<T>(initial: T) {
+    const hooks = hookState();
+    const i = hooks.index++;
+    if (!(i in hooks.slots)) hooks.slots[i] = { current: initial };
+    return hooks.slots[i];
+  },
+  useMemo<T>(factory: () => T, deps: unknown[]) {
+    const hooks = hookState();
+    const i = hooks.index++;
+    const previous = hooks.slots[i];
+    if (!previous || previous.deps.length !== deps.length || previous.deps.some((d: unknown, k: number) => !Object.is(d, deps[k]))) {
+      hooks.slots[i] = { value: factory(), deps };
+    }
+    return hooks.slots[i].value;
+  },
+  useCallback<T>(callback: T, deps: unknown[]) {
+    return reactHooks.useMemo(() => callback, deps);
+  },
+  useEffect(effect: () => void | (() => void), deps?: unknown[]) {
+    const hooks = hookState();
+    const i = hooks.index++;
+    const previous = hooks.slots[i];
+    const changed = !previous || !deps || previous.deps.length !== deps.length || previous.deps.some((d: unknown, k: number) => !Object.is(d, deps[k]));
+    if (changed) {
+      hooks.slots[i] = { deps: deps ?? [] };
+      ((hooks as any).effects as (() => void)[]).push(() => {
+        previous?.cleanup?.();
+        const cleanup = effect();
+        hooks.slots[i].cleanup = typeof cleanup === "function" ? cleanup : undefined;
+      });
+    }
+  },
+};
+
+export interface Mounted {
+  tree(): Node;
+  findAll(predicate: (element: Element) => boolean): Element[];
+  find(predicate: (element: Element) => boolean, what?: string): Element;
+  text(): string;
+}
+
+/** Mounts a stateful root component; event handlers found in the tree re-render it when they set state. */
+export function mount(component: (props: any) => unknown, props: Record<string, unknown>): Mounted {
+  const hooks: any = { slots: [], index: 0, effects: [] };
+  let tree: Node = { type: "Fragment", props: {}, children: [] };
+  let rendering = false;
+  let dirty = false;
+  const renderOnce = () => {
+    if (rendering) {
+      dirty = true;
+      return;
+    }
+    rendering = true;
+    try {
+      do {
+        dirty = false;
+        hooks.index = 0;
+        currentHooks = hooks;
+        let output: unknown;
+        try {
+          output = component(props);
+        } finally {
+          currentHooks = null;
+        }
+        const before = hooks.index;
+        const nodes = renderTree(output);
+        if (hooks.index !== before) throw new Error("A nested component used hooks; only the root may");
+        tree = nodes.length === 1 ? nodes[0] : { type: "Fragment", props: {}, children: nodes };
+      } while (dirty);
+    } finally {
+      rendering = false;
+    }
+    for (const effect of hooks.effects.splice(0)) effect();
+  };
+  hooks.rerender = renderOnce;
+  renderOnce();
+  return {
+    tree: () => tree,
+    findAll: (predicate) => findAll(tree, predicate),
+    find(predicate, what = "element") {
+      const found = findAll(tree, predicate);
+      if (found.length !== 1) throw new Error(`Expected one ${what}, found ${found.length}. Showing: ${textOf(tree).slice(0, 300)}`);
+      return found[0];
+    },
+    text: () => textOf(tree),
+  };
+}

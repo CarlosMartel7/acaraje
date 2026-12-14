@@ -4,6 +4,10 @@ import { CatalogEntry, resolveEntries } from "../registry/contract";
 import writeWhiteboardLayout from "../../templates/whiteboard/layout";
 import writeWhiteboardPage from "../../templates/whiteboard/page";
 import writeWhiteboardEditor from "../../templates/whiteboard/editor";
+import writeWhiteboardBoard from "../../templates/whiteboard/board";
+import writeWhiteboardGeometry from "../../templates/whiteboard/geometry";
+import writeWhiteboardPicker from "../../templates/whiteboard/picker";
+import writeWhiteboardInspector from "../../templates/whiteboard/inspector";
 import { writeWhiteboardPieces } from "../../templates/whiteboard/pieces";
 
 // A Whiteboard instance is one self-contained folder under the panel's routes:
@@ -36,6 +40,10 @@ export function whiteboardFiles(catalog: CatalogEntry[]): { path: string; conten
     { path: "layout.tsx", content: writeWhiteboardLayout() },
     { path: "page.tsx", content: writeWhiteboardPage() },
     { path: `${PREVIEW_DIR}/editor.tsx`, content: writeWhiteboardEditor() },
+    { path: `${PREVIEW_DIR}/board.ts`, content: writeWhiteboardBoard() },
+    { path: `${PREVIEW_DIR}/geometry.ts`, content: writeWhiteboardGeometry() },
+    { path: `${PREVIEW_DIR}/picker.tsx`, content: writeWhiteboardPicker() },
+    { path: `${PREVIEW_DIR}/inspector.tsx`, content: writeWhiteboardInspector() },
     { path: `${PREVIEW_DIR}/pieces.ts`, content: writeWhiteboardPieces(resolution.entries)() },
     ...resolution.files.map((file) => ({ path: `${PREVIEW_DIR}/${file.path}`, content: file.content })),
   ];
@@ -52,9 +60,12 @@ export function whiteboardDependencies(catalog: CatalogEntry[]): Record<string, 
   return placeableResolution(catalog).dependencies;
 }
 
-/** Panel files the preview components import through "@/". */
+/** Panel files the editor itself imports through "@/". */
+const EDITOR_PROJECT_FILES = ["components/ui/button.tsx", "components/ui/input.tsx", "components/ui/select.tsx", "components/ui/tabs.tsx"];
+
+/** Panel files the editor and the preview components import through "@/". */
 export function whiteboardProjectFiles(catalog: CatalogEntry[]): string[] {
-  return placeableResolution(catalog).projectFiles;
+  return [...new Set([...placeableResolution(catalog).projectFiles, ...EDITOR_PROJECT_FILES])].sort();
 }
 
 /**

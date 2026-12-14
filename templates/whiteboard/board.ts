@@ -1,0 +1,111 @@
+import { registrySource } from "../registry/source";
+
+// The Whiteboard's draft: which pieces sit where, with what text, variant and note. Pure
+// functions over plain data, shared by the editor (and, through propsFor, by the exporter), so
+// the preview and the exported page always give a piece the same props.
+export const writeWhiteboardBoard = registrySource(`
+import { GRID_COLUMNS, type JsonValue, type PieceDefinition } from "./pieces";
+
+/** A grid position: 0-based column (of GRID_COLUMNS) and row. */
+export interface Cell {
+  column: number;
+  row: number;
+}
+
+export interface Rect extends Cell {
+  columns: number;
+  rows: number;
+}
+
+/** One piece placed on the board. */
+export interface Placement extends Rect {
+  key: string;
+  pieceId: string;
+  variantId: string;
+  /** The edited text of each of the piece's fields. */
+  fields: Record<string, string>;
+  /** A private note for whoever turns the export into a real dashboard; never rendered. */
+  note: string;
+}
+
+export interface Board {
+  placements: Placement[];
+}
+
+export const EMPTY_BOARD: Board = { placements: [] };
+
+export function overlaps(a: Rect, b: Rect): boolean {
+  return a.column < b.column + b.columns && b.column < a.column + a.columns && a.row < b.row + b.rows && b.row < a.row + a.rows;
+}
+
+/** Whether \`rect\` lies inside the grid's columns and overlaps no placement other than \`ignoreKey\`. */
+export function fits(board: Board, rect: Rect, ignoreKey?: string): boolean {
+  if (rect.column < 0 || rect.row < 0 || rect.columns < 1 || rect.rows < 1) return false;
+  if (rect.column + rect.columns > GRID_COLUMNS) return false;
+  return board.placements.every((placement) => placement.key === ignoreKey || !overlaps(placement, rect));
+}
+
+/** The placement covering \`cell\`, if any. */
+export function placementAt(board: Board, cell: Cell): Placement | undefined {
+  return board.placements.find((placement) => overlaps(placement, { ...cell, columns: 1, rows: 1 }));
+}
+
+/** How many rows the grid shows: every placement plus room to add below, at least \`minimum\`. */
+export function gridRows(board: Board, spare = 2, minimum = 6): number {
+  const bottom = board.placements.reduce((max, placement) => Math.max(max, placement.row + placement.rows), 0);
+  return Math.max(minimum, bottom + spare);
+}
+
+function nextKey(board: Board): string {
+  const used = board.placements.map((placement) => Number(placement.key.replace(/^piece-/, ""))).filter(Number.isFinite);
+  return "piece-" + (used.length === 0 ? 1 : Math.max(...used) + 1);
+}
+
+export type PlaceResult = { ok: true; board: Board; placement: Placement } | { ok: false; reason: string };
+
+/**
+ * Places a new piece with its top-left corner at \`cell\`: at its default size when that fits,
+ * otherwise at the largest size down to its minimum that does.
+ */
+export function placePiece(board: Board, piece: PieceDefinition, cell: Cell): PlaceResult {
+  const widest = Math.min(piece.size.columns, GRID_COLUMNS - cell.column);
+  for (let columns = widest; columns >= piece.minSize.columns; columns--) {
+    for (let rows = piece.size.rows; rows >= piece.minSize.rows; rows--) {
+      const rect = { ...cell, columns, rows };
+      if (!fits(board, rect)) continue;
+      const placement: Placement = {
+        key: nextKey(board),
+        pieceId: piece.id,
+        variantId: piece.variants[0].id,
+        ...rect,
+        fields: { ...piece.defaults },
+        note: "",
+      };
+      return { ok: true, board: { placements: [...board.placements, placement] }, placement };
+    }
+  }
+  return {
+    ok: false,
+    reason: piece.title + " needs at least " + piece.minSize.columns + " columns by " + piece.minSize.rows + " rows of free space from this cell.",
+  };
+}
+
+export function updatePlacement(board: Board, key: string, patch: Partial<Omit<Placement, "key" | "pieceId">>): Board {
+  return { placements: board.placements.map((placement) => (placement.key === key ? { ...placement, ...patch } : placement)) };
+}
+
+export function removePlacement(board: Board, key: string): Board {
+  return { placements: board.placements.filter((placement) => placement.key !== key) };
+}
+
+/**
+ * The props a placed piece renders with: its samples, then its variant's props, then its edited
+ * text. The note is never a prop.
+ */
+export function propsFor(piece: PieceDefinition, placement: Pick<Placement, "variantId" | "fields">): Record<string, JsonValue> {
+  const variant = piece.variants.find((candidate) => candidate.id === placement.variantId) ?? piece.variants[0];
+  return { ...piece.samples, ...variant.props, ...placement.fields };
+}
+`);
+
+export default writeWhiteboardBoard;
