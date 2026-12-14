@@ -90,7 +90,7 @@ test("lays pieces out on the shared grid: desktop positions and heights, stacked
     ["TrendCard", "h-[320px] min-h-0 overflow-hidden lg:col-start-1 lg:col-span-4 lg:row-start-3 lg:row-span-3 lg:h-auto"],
   ]);
   expect(exporter("whiteboard").sectionClasses({ column: 7, row: 14, columns: 1, rows: 13 })).toBe(
-    "h-[1440px] min-h-0 overflow-hidden lg:col-start-8 lg:col-span-1 lg:row-start-[15] lg:row-span-[13] lg:h-auto",
+    "h-[1440px] min-h-0 overflow-hidden lg:col-start-8 lg:col-span-1 lg:row-start-[15] lg:row-end-[28] lg:h-auto",
   );
 });
 

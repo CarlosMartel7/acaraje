@@ -90,8 +90,15 @@ function noteComment(note: string, indent: string): string[] {
   return [indent + "{/* Agent note —", ...lines.map((line) => indent + "    " + line), indent + "*/}"];
 }
 
-/** Tailwind classes for a grid line: the scale's class when Tailwind has one, an arbitrary value otherwise. */
-function line(prefix: "col-start" | "col-span" | "row-start" | "row-span", value: number): string {
+/**
+ * A Tailwind class for a grid line: the scale's class when Tailwind 3 has one, an arbitrary value
+ * otherwise. Spans have no arbitrary form (the scale stops at 12), so a longer span is given by its
+ * end line instead; start and end lines take arbitrary values.
+ */
+function line(prefix: "col-start" | "col-span" | "row-start" | "row-span", value: number, start: number): string {
+  if ((prefix === "col-span" || prefix === "row-span") && value > 12) {
+    return "lg:" + prefix.replace("span", "end") + "-[" + (start + value) + "]";
+  }
   const max = prefix === "row-start" || prefix === "col-start" ? 13 : 12;
   return "lg:" + prefix + "-" + (value <= max ? String(value) : "[" + value + "]");
 }
@@ -102,10 +109,10 @@ export function sectionClasses(placement: Pick<Placement, "column" | "row" | "co
     "h-[" + pieceHeight(placement.rows) + "px]",
     "min-h-0",
     "overflow-hidden",
-    line("col-start", placement.column + 1),
-    line("col-span", placement.columns),
-    line("row-start", placement.row + 1),
-    line("row-span", placement.rows),
+    line("col-start", placement.column + 1, placement.column + 1),
+    line("col-span", placement.columns, placement.column + 1),
+    line("row-start", placement.row + 1, placement.row + 1),
+    line("row-span", placement.rows, placement.row + 1),
     "lg:h-auto",
   ].join(" ");
 }
