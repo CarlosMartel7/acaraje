@@ -81,6 +81,9 @@ const panelSection = z.strictObject({
       name: panelNameSchema.default(DEFAULT_PANEL_NAME),
       api: z.enum(API_LAYERS).default("rest"),
       docker: z.boolean().default(false),
+      // Generate a development-only Whiteboard at app/<panel>/whiteboard/ on `acaraje init`.
+      // `acaraje whiteboard add` adds one to an existing panel whatever this says.
+      whiteboard: z.boolean().default(false),
       routes: routesConfig,
     })
     .prefault({}),

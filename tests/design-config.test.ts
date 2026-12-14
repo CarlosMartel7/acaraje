@@ -39,7 +39,7 @@ describe("validateDesignConfig", () => {
     expect(validateDesignConfig(BASIC)).toEqual({
       ok: true,
       config: {
-        PANEL: { config: { name: "Acaraje", api: "rest", docker: false, routes: { protected: [] } } },
+        PANEL: { config: { name: "Acaraje", api: "rest", docker: false, whiteboard: false, routes: { protected: [] } } },
         DATABASE: { config: { orm: "prisma", schemaPath: "/prisma" } },
         STORAGE: { enable: true, config: { provider: "minio" } },
         AUTH: { config: { mode: "env" } },
@@ -49,7 +49,15 @@ describe("validateDesignConfig", () => {
   });
 
   test("keeps every value of the advanced README example", () => {
-    expect(validateDesignConfig(ADVANCED)).toEqual({ ok: true, config: { ...ADVANCED, AUTH: { config: { mode: "env" } }, FIELDS: { config: { mappings: [] } } } });
+    expect(validateDesignConfig(ADVANCED)).toEqual({
+      ok: true,
+      config: {
+        ...ADVANCED,
+        PANEL: { config: { ...ADVANCED.PANEL.config, whiteboard: false } },
+        AUTH: { config: { mode: "env" } },
+        FIELDS: { config: { mappings: [] } },
+      },
+    });
   });
 
   test("defaults the schema folder per ORM", () => {
@@ -282,7 +290,7 @@ describe("readDesignConfig / writeDesignConfig", () => {
 
     writeDesignConfig(result.config, dir);
 
-    expect(readDesignConfig(dir)).toEqual({ ok: true, config: { ...ADVANCED, AUTH: { config: { mode: "env" } }, FIELDS: { config: { mappings: [] } } } });
+    expect(readDesignConfig(dir)).toEqual({ ok: true, config: result.config });
     expect(fs.readFileSync(path.join(dir, DESIGN_FILE), "utf-8")).toMatch(/\n$/);
   });
 });

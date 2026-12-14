@@ -156,6 +156,7 @@ so a typo can't be silently ignored.
 | `PANEL` | `config.name` | Names the admin UI route (`app/<name>/...`). Up to 15 characters, with at least one letter or digit (`My Cool Panel!` becomes `my-cool-panel`) | `Acaraje` |
 | `PANEL` | `config.api` | `rest` or `trpc` | `rest` |
 | `PANEL` | `config.docker` | Also write `docker-compose.yml` | `false` |
+| `PANEL` | `config.whiteboard` | Also generate a development-only [Whiteboard](#whiteboard) at `app/<name>/whiteboard/` | `false` |
 | `PANEL` | `config.routes.protected` | Generated routes `acaraje update-schema` must never overwrite, modify or delete, by route identifier: a model name for all of its routes (`Product`), or one of its sub-routes (`Product/[id]`, `Product/options`) | `[]` |
 | `DATABASE` *(required)* | `config.orm` | `prisma` or `pure-sql` | — |
 | `DATABASE` | `config.provider` | `postgresql`, `mysql` or `sqlite`. Required for `pure-sql`, not allowed for `prisma` (Prisma reads it from your schema) | — |
@@ -752,6 +753,19 @@ the same ORM, database provider and API layer. To keep your existing panel:
 2. Add `sigma` and `graphology` using the versions in the fresh panel's `package.json`, then install
    the dependencies with your package manager.
 3. Enable Dial in `acaraje-design.json`, run `npx acaraje update-schema`, and restart the panel.
+
+### Whiteboard
+
+The Whiteboard is a development tool for composing a dashboard from the
+[Component Registry](#component-registry) with sample data, before any query exists. Set
+`PANEL.config.whiteboard` to `true` before `npx acaraje init` and open `/<panel>/whiteboard` while
+`npm run dev` runs.
+
+Everything the Whiteboard uses lives in its own folder, `app/<panel>/whiteboard/`: the editor,
+preview copies of the catalog components under `_components/`, and the pages you export into it.
+It never appears in the sidebar, it requires the panel's normal sign-in, and a production build
+answers 404 for the editor and every page under it. Delete the folder when you no longer need it:
+nothing outside it depends on it.
 
 ### Component Registry
 

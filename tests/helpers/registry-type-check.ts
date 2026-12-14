@@ -34,6 +34,8 @@ export function typeCheckReact(dir: string, include: string[]): string {
   const stubs = path.join(dir, STUBS_DIR);
   fs.mkdirSync(stubs, { recursive: true });
   fs.writeFileSync(path.join(stubs, "utils.d.ts"), "export declare function cn(...inputs: unknown[]): string;\n");
+  // The Whiteboard's layout guards its routes with notFound().
+  fs.writeFileSync(path.join(stubs, "next-navigation.d.ts"), "export declare function notFound(): never;\n");
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
@@ -48,10 +50,12 @@ export function typeCheckReact(dir: string, include: string[]): string {
         noEmit: true,
         skipLibCheck: true,
         isolatedModules: true,
-        types: [],
+        // Panels install @types/node; the Whiteboard layout reads process.env.NODE_ENV.
+        types: ["node"],
         typeRoots: [modules("@types")],
         paths: {
           "@/lib/utils": ["./utils.d.ts"],
+          "next/navigation": ["./next-navigation.d.ts"],
           "@/*": ["../*"],
           react: [modules("@types", "react")],
           "react/*": [modules("@types", "react", "*")],
