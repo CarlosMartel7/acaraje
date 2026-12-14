@@ -158,7 +158,7 @@ export const CONTEXT_SCENARIOS: ContextScenario[] = [
       expect(update[0]).toMatchObject({ operation: "UPDATE", affectedCount: 250, actor: "admin", source: "panel", captureMode: "Detailed" });
       expect(update[0].payload.payload.fields).toEqual(["status"]);
       expect(update[0].payload.payload.records).toHaveLength(250);
-      expect(update[0].payload.payload.records[0]).toEqual({ key: { id: "51" }, before: { status: "DRAFT" }, after: { status: "SOLD" } });
+      expect(update[0].payload.payload.records[0]).toEqual({ key: { id: "51" }, before: { status: "DRAFT" }, after: { status: "SOLD" }, uncapturedFields: [] });
       expect(await pendingRows(db)).toBe(0);
     },
   ],
@@ -231,6 +231,24 @@ export const CONTEXT_SCENARIOS: ContextScenario[] = [
       const imports = await events(db, contract);
       expect(imports.map((event) => [event.action, event.affectedCount])).toEqual(Array(4).fill(["Import", 4_000]));
       expect(await pendingRows(db)).toBe(0);
+    },
+  ],
+  [
+    "a reversal's events link the event it reverses; other writes leave the link empty",
+    async (db, { contract, context }) => {
+      await prepare(db);
+      await insertProduct(db, { name: "Lamp", status: "DRAFT" });
+      await context.withAuditContext(db.db, { action: "Update", actor: "admin" }, (trx: any) => trx.updateTable("Product").set({ status: "SOLD" }).execute());
+      const [, update] = await events(db, contract);
+      await context.withAuditContext(db.db, { action: "Restore", actor: "admin", originalEventId: update.id }, (trx: any) =>
+        trx.updateTable("Product").set({ status: "DRAFT" }).execute(),
+      );
+      const all = await events(db, contract);
+      expect(all.map((event) => [event.operation, event.action, event.originalEventId])).toEqual([
+        ["INSERT", null, null],
+        ["UPDATE", "Update", null],
+        ["UPDATE", "Restore", update.id],
+      ]);
     },
   ],
 ];

@@ -134,7 +134,7 @@ describe("record writes never manage stored files", () => {
       const index = loadGeneratedModule(appDir, "app/api/crud/Document/route.ts", stubs);
       const byId = loadGeneratedModule(appDir, "app/api/crud/Document/[id]/route.ts", stubs);
       const duplication = loadGeneratedModule(appDir, "lib/crud/duplication.ts");
-      const json = (body: unknown) => ({ json: async () => body }) as any;
+      const json = (body: unknown) => ({ json: async () => body, headers: new Headers() }) as any;
       const params = (id: unknown) => ({ params: Promise.resolve({ id: String(id) }) });
 
       const source = (await index.POST(json({ title: "Contract", fileUrl: "https://files/c.pdf", storageKey: "docs/c.pdf" }))).body;
@@ -146,7 +146,7 @@ describe("record writes never manage stored files", () => {
       await byId.PUT(json({ storageKey: "docs/replaced.pdf" }), params(source.id));
       expect((await byId.GET({} as any, params(copy.id))).body.storageKey).toBe("docs/c.pdf");
 
-      await byId.DELETE({} as any, params(source.id));
+      await byId.DELETE({ headers: new Headers() } as any, params(source.id));
       expect((await byId.GET({} as any, params(copy.id))).body).toMatchObject({ fileUrl: "https://files/c.pdf", storageKey: "docs/c.pdf" });
       expect(deleted).toEqual([]);
     } finally {

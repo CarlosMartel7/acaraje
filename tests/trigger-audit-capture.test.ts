@@ -218,7 +218,7 @@ describe("installed capture", () => {
     // A trigger missing: the settings record INSERT and UPDATE.
     expect(read([insert])).toMatchObject({ status: "unreadable", reason: expect.stringContaining("capture INSERT, but their settings record INSERT, UPDATE") });
     // A newer Acarajé's triggers.
-    expect(read([{ ...insert, ownership: { ...marker, version: 2 } }, update])).toMatchObject({ status: "unreadable", reason: expect.stringContaining("newer version") });
+    expect(read([{ ...insert, ownership: { ...marker, version: 3 } }, update])).toMatchObject({ status: "unreadable", reason: expect.stringContaining("newer version") });
     // Not an AFTER trigger.
     expect(read([{ ...insert, timing: "BEFORE" }, update])).toMatchObject({ status: "unreadable", reason: expect.stringContaining("AFTER row trigger") });
     expect(read([])).toEqual({ status: "none" });
@@ -360,6 +360,16 @@ describe("proposals", () => {
 
     const triggers = installed("sqlite", productStatements("sqlite", DETAILED));
     expect(refuse("Product", DETAILED, triggers).errors).toEqual(["Product is already captured with these settings."]);
+  });
+
+  test("reinstalls older Detailed update triggers without changing the selected fields", () => {
+    const older = installed("sqlite", productStatements("sqlite", DETAILED)).map((trigger): Triggers.InstalledTrigger => ({
+      ...trigger,
+      ownership: trigger.ownership.managed ? { ...trigger.ownership, version: 1 } : trigger.ownership,
+    }));
+    const review = build("sqlite", older, { operation: "audit", table: "Product", capture: DETAILED });
+    expect(review).toMatchObject({ ok: true, proposal: { operation: "edit", capture: DETAILED } });
+    expect(review.proposal.notes).toContain("Upgrades audit capture so future edits can verify whether all changed values were kept.");
   });
 
   test("Summary without keys on a table identified by a credential is allowed, with what it means", () => {

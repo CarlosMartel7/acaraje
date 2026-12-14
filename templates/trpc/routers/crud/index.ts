@@ -7,6 +7,7 @@ const TRPCError = imp("TRPCError@@trpc/server")
 const router = imp("router@@/server/trpc/init")
 const protectedProcedure = imp("protectedProcedure@@/server/trpc/init")
 const CrudHandlers = imp("t:CrudHandlers@@/server/trpc/routers/crud/types")
+const UndoTicket = imp("t:UndoTicket@@/lib/crud/undo")
 
 // Import alias for a model's handlers — suffixed so a model/table named like a reserved word
 // ("delete", "default", ...) still yields a valid identifier.
@@ -38,6 +39,15 @@ function handlersFor(model: string): ${CrudHandlers} {
 
 const modelInput = ${z}.object({ model: ${z}.string() });
 
+/** Runs one handler write offering Undo: its result, with the ticket (null when it can't be undone). */
+async function withUndo<T>(write: (onUndo: (ticket: ${UndoTicket} | null) => void) => Promise<T>): Promise<{ result: T; undo: ${UndoTicket} | null }> {
+  let undo: ${UndoTicket} | null = null;
+  const result = await write((ticket) => {
+    undo = ticket;
+  });
+  return { result, undo };
+}
+
 // The filter tree's shape (Crud.FilterInput). Field names, operators per field kind, values and
 // relations are validated against the model by lib/crud/resolve-filters.ts in the handler.
 const filterCondition = ${z}.object({
@@ -64,6 +74,27 @@ const relationFilter: ${z}.ZodType<Crud.RelationFilter> = ${z}.lazy(() =>
     where: filterGroup.optional(),
   }),
 );
+
+// A bulk request's shape is checked against the model by lib/crud/bulk-records.ts in the handler.
+const bulkInput = modelInput.extend({
+  target: ${z}.unknown(),
+  changes: ${z}.unknown(),
+  timeZone: ${z}.string().optional(),
+  overrides: ${z}.unknown().optional(),
+});
+
+/** The model's handlers, when they implement Bulk Update; a protected handler file written before
+ *  it existed doesn't. */
+function bulkHandlers(model: string): Required<Pick<${CrudHandlers}, "bulkPreview" | "bulkUpdate">> {
+  const handlers = handlersFor(model);
+  if (!handlers.bulkPreview || !handlers.bulkUpdate) {
+    throw new ${TRPCError}({
+      code: "PRECONDITION_FAILED",
+      message: \`Bulk Update isn't available for \${model}: its protected handlers predate Bulk Update\`,
+    });
+  }
+  return handlers as Required<Pick<${CrudHandlers}, "bulkPreview" | "bulkUpdate">>;
+}
 
 export const crudRouter = ${router}({
   list: ${protectedProcedure}
@@ -101,6 +132,20 @@ export const crudRouter = ${router}({
     .input(modelInput.extend({ id: ${z}.string() }))
     .mutation(({ input }) => handlersFor(input.model).delete(input.id)),
 
+  /** create, update and delete for a caller that offers Undo: { result, undo } (lib/crud/undo.ts).
+   *  The ticket is redeemed through undo.redeem (server/trpc/routers/undo.ts). */
+  createWithUndo: ${protectedProcedure}
+    .input(modelInput.extend({ data: ${z}.record(${z}.string(), ${z}.unknown()) }))
+    .mutation(({ input }) => withUndo((onUndo) => handlersFor(input.model).create(input.data, onUndo))),
+
+  updateWithUndo: ${protectedProcedure}
+    .input(modelInput.extend({ id: ${z}.string(), data: ${z}.record(${z}.string(), ${z}.unknown()) }))
+    .mutation(({ input }) => withUndo((onUndo) => handlersFor(input.model).update(input.id, input.data, onUndo))),
+
+  deleteWithUndo: ${protectedProcedure}
+    .input(modelInput.extend({ id: ${z}.string() }))
+    .mutation(({ input }) => withUndo((onUndo) => handlersFor(input.model).delete(input.id, onUndo))),
+
   deleteMany: ${protectedProcedure}
     .input(modelInput.extend({ ids: ${z}.array(${z}.string()).min(1, "No ids provided") }))
     .mutation(({ input }) => handlersFor(input.model).deleteMany(input.ids)),
@@ -129,6 +174,23 @@ export const crudRouter = ${router}({
         });
       }
       return handlers.duplicate(id, request);
+    }),
+
+  /** Bulk Update's read-only review of a change (see lib/crud/bulk-records.ts). A mutation, since
+   *  a selection of ids doesn't belong in a URL; nothing is written. */
+  bulkPreview: ${protectedProcedure}
+    .input(bulkInput)
+    .mutation(({ input }) => {
+      const { model, ...request } = input;
+      return bulkHandlers(model).bulkPreview(request);
+    }),
+
+  /** Bulk Update's confirmed write of a reviewed change (see lib/crud/bulk-records.ts). */
+  bulkUpdate: ${protectedProcedure}
+    .input(bulkInput.extend({ reviewed: ${z}.unknown() }))
+    .mutation(({ input }) => {
+      const { model, ...request } = input;
+      return bulkHandlers(model).bulkUpdate(request);
     }),
 });
 `

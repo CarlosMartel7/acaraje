@@ -289,7 +289,7 @@ export function AuditLogsContent({ initialTable = "", initialRecord = "", initia
         )}
       </div>
 
-      {openId !== null && <${AuditEventDetail} key={openId} id={openId} onClose={() => setOpenId(null)} />}
+      {openId !== null && <${AuditEventDetail} key={openId} id={openId} onClose={() => setOpenId(null)} onOpenEvent={setOpenId} />}
     </div>
   );
 }

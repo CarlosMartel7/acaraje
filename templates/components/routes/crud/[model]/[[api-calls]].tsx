@@ -4,6 +4,8 @@ const useParams = imp("useParams@next/navigation")
 const useMemo = imp("useMemo@react")
 const useState = imp("useState@react")
 const useCrudDelete = imp("useCrudDelete@@/query/hooks/use-crud")
+const useCrudDeleteWithUndo = imp("useCrudDeleteWithUndo@@/query/hooks/use-crud")
+const useOfferUndo = imp("useOfferUndo@@/components/routes/crud/[model]/undo-toast")
 const useCrudList = imp("useCrudList@@/query/hooks/use-crud")
 const notify = imp("notify@@/lib/notify")
 const deleteOutcome = imp("deleteOutcome@@/components/routes/crud/[model]/delete-outcome")
@@ -21,6 +23,8 @@ const visibleColumnKeys = imp("visibleColumnKeys@@/lib/presets/sources")
 const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 const useTableSettings = imp("useTableSettings@@/components/presets/use-table-settings")
 const modelFieldMappings = imp("modelFieldMappings@@/lib/crud/field-mappings")
+const buildBulkSchema = imp("buildBulkSchema@@/lib/crud/bulk-update")
+const findBulkModel = imp("findBulkModel@@/lib/crud/bulk-update")
 
 export const writeCrudListApiCalls = () => code`
 /** A duplication in progress on one row: the inline confirmation, or the Edit before modal. */
@@ -54,6 +58,9 @@ export default function AcarajeCalls_crud() {
     refetch,
   } = ${useCrudList}(model, { page, pageSize: settings.pageSize, search, filters, sortField, sortOrder });
   const deleteMutation = ${useCrudDelete}(model);
+  // One record's delete offers Undo; deleting several or all doesn't.
+  const deleteOneMutation = ${useCrudDeleteWithUndo}(model);
+  const offerUndo = ${useOfferUndo}(model);
   const duplicateMutation = ${useCrudDuplicate}(model);
 
   const modelDef = ${useMemo}(
@@ -68,6 +75,10 @@ export default function AcarajeCalls_crud() {
     const unavailable = plan ? null : "This model can't be duplicated";
     return { plan, unavailable, fields: modelDef.fields, enums: schemaData.enums };
   }, [schemaData, modelDef]);
+
+  // Bulk Update's rules for this model (the same derivation the bulk handlers run): which fields
+  // the panel offers, or why the model can't be bulk updated. Null while the schema loads.
+  const bulk = ${useMemo}(() => (schemaData && modelDef ? ${findBulkModel}(${buildBulkSchema}(schemaData), modelDef.name) : null), [schemaData, modelDef]);
 
   const [duplicating, setDuplicating] = ${useState}<DuplicationState | null>(null);
 
@@ -105,16 +116,24 @@ export default function AcarajeCalls_crud() {
   // Mapped fields (file references, colors) get a compact cell of their own.
   const fieldMappings = ${useMemo}(() => (exportSource ? ${modelFieldMappings}(exportSource.name) : {}), [exportSource]);
 
-  // One toast per delete, worded from what the API confirmed (./delete-outcome.ts). On failure the
-  // confirmation stays open.
+  // One toast per delete, worded from what the API confirmed (./delete-outcome.ts), with Undo when
+  // one record's delete can be undone. On failure the confirmation stays open.
   const handleDelete = async () => {
     if (deleteIds.length === 0) return;
     const all = deleteIds.length === 1 && deleteIds[0] === ${CRUD_DELETE_ALL_SENTINEL};
     const requested = all ? null : deleteIds.length;
+    const work: Promise<{ result: unknown; undo: Parameters<typeof offerUndo>[0] }> =
+      requested === 1
+        ? deleteOneMutation.mutateAsync(deleteIds[0])
+        : deleteMutation.mutateAsync(deleteIds).then((result) => ({ result, undo: null }));
     try {
-      await ${notify}.track(deleteMutation.mutateAsync(deleteIds), {
+      await ${notify}.track(work, {
         loading: requested === 1 ? "Deleting record…" : "Deleting records…",
-        success: (result: unknown) => ${deleteOutcome}(requested, result),
+        success: ({ result, undo }) => {
+          const outcome = ${deleteOutcome}(requested, result);
+          const action = offerUndo(undo);
+          return action ? { ...(typeof outcome === "string" ? { title: outcome } : outcome), action } : outcome;
+        },
         // The route's error text can be a raw database message, so it stays out of the toast.
         error: { title: requested === 1 ? "Couldn't delete the record" : "Couldn't delete the records", description: "The server reported an error. Try again." },
       });
@@ -132,7 +151,7 @@ export default function AcarajeCalls_crud() {
     fieldMappings,
     deleteIds,
     selectedIds,
-    deleteLoading: deleteMutation.isPending,
+    deleteLoading: deleteMutation.isPending || deleteOneMutation.isPending,
     error: listError ? listError.message : null,
     setSelectedIds,
     setDeleteIds,
@@ -153,6 +172,7 @@ export default function AcarajeCalls_crud() {
     confirmDuplicate,
     duplicateLoading: duplicateMutation.isPending,
     duplicateError: duplicateMutation.error ? (duplicateMutation.error as Error).message : null,
+    bulk,
   };
 }
 `.toString({ prefix: '"use client";' });

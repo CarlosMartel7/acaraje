@@ -24,7 +24,9 @@ import writeCrudListApiCalls from '../../templates/components/routes/crud/[model
 import writeCrudListContent from '../../templates/components/routes/crud/[model]/index'
 import writeDeleteModal from '../../templates/components/routes/crud/[model]/delete-modal'
 import writeDeleteOutcome from '../../templates/components/routes/crud/[model]/delete-outcome'
+import writeUndoToast from '../../templates/components/routes/crud/[model]/undo-toast'
 import writeDuplicateModal from '../../templates/components/routes/crud/[model]/duplicate-modal'
+import writeBulkUpdatePanel from '../../templates/components/routes/crud/[model]/bulk-update-panel'
 import writeExportDialog from '../../templates/components/routes/crud/[model]/export-dialog'
 import writeImportDialog from '../../templates/components/routes/crud/[model]/import-dialog'
 import writeFilterBar from '../../templates/components/routes/crud/[model]/filter-bar'
@@ -33,6 +35,7 @@ import writeCrudNewContent from '../../templates/components/routes/crud/[model]/
 import writeCrudEditApiCalls from '../../templates/components/routes/crud/[model]/edit/[[api-calls]]'
 import writeCrudEditContent from '../../templates/components/routes/crud/[model]/edit/index'
 import writeRecordHistory from '../../templates/components/routes/crud/[model]/edit/record-history'
+import writeRevertEdit from '../../templates/components/routes/crud/[model]/edit/revert-edit'
 
 import writeDashboardApiCalls from '../../templates/components/routes/dashboard/[[api-calls]]'
 import writeDashboardContent from '../../templates/components/routes/dashboard/index'
@@ -63,6 +66,12 @@ import writeRoutineDetail from '../../templates/components/routes/routines/detai
 import writeViewsContent from '../../templates/components/routes/views/index'
 import writeViewRowsContent from '../../templates/components/routes/views/view-rows'
 import writeViewEditor from '../../templates/components/routes/views/editor'
+import writeGraphDetails from '../../templates/components/routes/graph/details'
+import writeGraphWorkspace from '../../templates/components/routes/graph/workspace'
+import writeGraphExplore from '../../templates/lib/graph/explore'
+import writeGraphContent from '../../templates/components/routes/graph/index'
+import writeGraphCanvas from '../../templates/components/routes/graph/canvas'
+import writeGraphLayout from '../../templates/lib/graph/layout'
 import writeSchemasApiCalls from '../../templates/components/routes/schemas/[[api-calls]]'
 import writeSchemaEnumsTab from '../../templates/components/routes/schemas/enums'
 import writeSchemasContent from '../../templates/components/routes/schemas/index'
@@ -126,7 +135,9 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/index.tsx': writeCrudListContent,
   'routes/crud/[model]/delete-modal.tsx': writeDeleteModal,
   'routes/crud/[model]/delete-outcome.ts': writeDeleteOutcome,
+  'routes/crud/[model]/undo-toast.ts': writeUndoToast,
   'routes/crud/[model]/duplicate-modal.tsx': writeDuplicateModal,
+  'routes/crud/[model]/bulk-update-panel.tsx': writeBulkUpdatePanel,
   'routes/crud/[model]/export-dialog.tsx': writeExportDialog,
   'routes/crud/[model]/import-dialog.tsx': writeImportDialog,
   'routes/crud/[model]/filter-bar.tsx': writeFilterBar,
@@ -135,6 +146,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/crud/[model]/edit/[[api-calls]].tsx': writeCrudEditApiCalls,
   'routes/crud/[model]/edit/index.tsx': writeCrudEditContent,
   'routes/crud/[model]/edit/record-history.tsx': writeRecordHistory,
+  'routes/crud/[model]/edit/revert-edit.tsx': writeRevertEdit,
   'routes/crud/fields/file-field.tsx': writeFileField,
   'routes/crud/fields/file-picker-dialog.tsx': writeFilePickerDialog,
   'routes/crud/fields/color-field.tsx': writeColorField,
@@ -175,6 +187,10 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/views/view-rows.tsx': writeViewRowsContent,
   'routes/views/editor.tsx': writeViewEditor,
 
+  'routes/graph/details.tsx': writeGraphDetails,
+  'routes/graph/workspace.tsx': writeGraphWorkspace,
+  'routes/graph/index.tsx': writeGraphContent,
+  'routes/graph/canvas.tsx': writeGraphCanvas,
   'routes/schemas/[[api-calls]].tsx': writeSchemasApiCalls,
   'routes/schemas/enums.tsx': writeSchemaEnumsTab,
   'routes/schemas/index.tsx': writeSchemasContent,
@@ -247,6 +263,10 @@ export function generateComponents(
   // The Models diagram's cards and edges, mapped from the Schemas and Relations responses.
   fs.writeFileSync(path.join(libDir, "schema-diagram.ts"), writeSchemaDiagramLib().toString())
   fs.writeFileSync(path.join(libDir, "schema-diagram-layout.ts"), writeSchemaDiagramLayoutLib().toString())
+  const graphDir = path.join(libDir, "graph")
+  fs.mkdirSync(graphDir, { recursive: true })
+  fs.writeFileSync(path.join(graphDir, "explore.ts"), writeGraphExplore().toString())
+  fs.writeFileSync(path.join(graphDir, "layout.ts"), writeGraphLayout().toString())
   // acarajePath must resolve under the same app/<projectName>/... folder the pages actually get
   // generated under (see generate-front-end.ts) — never hardcoded to "acaraje".
   fs.writeFileSync(path.join(libDir, "acaraje-routes.ts"), writeAcarajeRoutes(sanitizeProjectName(name)).toString())

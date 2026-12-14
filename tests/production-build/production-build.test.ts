@@ -66,6 +66,9 @@ function generatePanel(dir: string, api: ApiLayer): void {
   step("generate-query").generateQuery(api, dir);
   step("generate-triggers").generateTriggers("Acaraje", "sqlite", "pure-sql", dir);
   step("generate-views").generateViews("Acaraje", api, "pure-sql", dir);
+  const graph = require(path.join(ROOT, "src", "graph", "generate"));
+  graph.generateGraphConfig([], dir);
+  graph.generateGraphApi("pure-sql", "sqlite", api, dir);
   step("generate-config-files").generateConfigFiles("Acaraje", "sqlite", "minio", false, "admin", "password", api, dir);
 
   const design = shared("design-config").validateDesignConfig({

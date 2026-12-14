@@ -13,13 +13,13 @@
 //   occurredAt       when the event was recorded, an absolute instant
 //   tableName        the changed table, as the panel names it (its model's table)
 //   operation        the database operation: INSERT, UPDATE or DELETE
-//   action           the panel action (Create, Update, Delete, Duplicate, Import), when known
+//   action           the panel action (Create, Update, Delete, Duplicate, Import, Restore, Undo), when known
 //   actor            who performed it, when verified (null: unknown)
 //   source           where the change came from (panel), when known (null: unknown)
 //   captureMode      Detailed or Summary, fixed on the event when it is recorded
 //   affectedCount    how many records the event changed (at least 1)
 //   payload          JSON: what was captured (see AUDIT_PAYLOAD_VERSION in lib/audit/contract.ts)
-//   originalEventId  reserved for linking a reversal to the event it reverses
+//   originalEventId  a reversal's (Restore, Undo) link to the event it reverses, when known
 
 /** The audit table's name, in every database. */
 export const AUDIT_LOG_TABLE = "AuditLogs";

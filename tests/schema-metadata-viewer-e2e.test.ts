@@ -408,11 +408,15 @@ describe("runtime browsing", () => {
     // Database Views explain a failed read from the catalog, only in a panel started with next dev
     // (tests/view-pages.test.ts shows a deployed panel never does).
     const VIEW_FAILURE_DIAGNOSIS = ["lib/views/read.ts"];
+    // A confirmed Bulk Update checks, on MySQL only, that its one table can roll back (InnoDB), and
+    // identifies its table (its schema, on PostgreSQL) to name the triggers that rewrote a value.
+    // lib/crud/bulk-records.ts holds that identity query's text, which both adapters run.
+    const BULK_UPDATE_ENGINE_CHECK = ["lib/crud/kysely-bulk-update.ts", "lib/crud/prisma-bulk-update.ts", "lib/crud/bulk-records.ts"];
 
-    test(`no page or endpoint reads the catalog, other than Audit Logs' setup checks and local view diagnosis (${api})`, () => {
+    test(`no page or endpoint reads the catalog, other than Audit Logs' setup checks, local view diagnosis and Bulk Update's engine check (${api})`, () => {
       expect(runtimeFiles.length).toBeGreaterThan(20);
       const readers = runtimeFiles.filter((file) => /information_schema|pg_catalog|sqlite_master|pragma_|acaraje-catalog/i.test(fs.readFileSync(file, "utf-8")));
-      const allowed = [...AUDIT_RUNTIME_CHECKS, ...VIEW_FAILURE_DIAGNOSIS];
+      const allowed = [...AUDIT_RUNTIME_CHECKS, ...VIEW_FAILURE_DIAGNOSIS, ...BULK_UPDATE_ENGINE_CHECK];
       expect(readers.map((file) => path.relative(dir, file)).filter((file) => !allowed.includes(file))).toEqual([]);
     });
 

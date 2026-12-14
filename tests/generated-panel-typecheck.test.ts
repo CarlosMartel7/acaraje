@@ -11,6 +11,7 @@ import { generatePresets } from "../src/steps/generate-presets";
 import { generateSchemaMetadata } from "../src/steps/generate-metadata";
 import { generateTriggers } from "../src/steps/generate-triggers";
 import { generateViews } from "../src/steps/generate-views";
+import { generateGraphApi, generateGraphConfig } from "../src/graph/generate";
 import { readGeneratedSchema } from "../src/update/generated-state";
 
 // The build check for generated panels (PR #14 audit, finding 8): the schema-dependent code must
@@ -83,6 +84,8 @@ describe.each([
   generateTriggers("Acaraje", "sqlite", orm, dir);
   // The local SQL manager of Database Views reads lib/triggers/sql.ts and target.ts.
   generateViews("Acaraje", api, orm, dir);
+  generateGraphConfig([], dir);
+  generateGraphApi(orm, "sqlite", api, dir);
 
   test("type-checks as freshly generated", () => {
     expect(typeCheckPanel(dir)).toBe("");

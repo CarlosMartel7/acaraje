@@ -21,7 +21,8 @@
     "test:postgres": "jest --runInBand tests/postgres-catalog",
     "test:mysql": "jest --runInBand tests/mysql-catalog",
     "test:trigger-db": "jest --runInBand tests/trigger-db",
-    "test:view-db": "jest --runInBand tests/view-db"
+    "test:view-db": "jest --runInBand tests/view-db",
+    "test:bulk-db": "jest --runInBand tests/bulk-db"
   },
   "keywords": [],
   "author": "",

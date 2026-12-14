@@ -1,4 +1,5 @@
 import { code, imp } from "ts-poet";
+import { writeBulkRulesDeclaration } from "../../../lib/crud/bulk-records";
 import type { SqlDialect } from "../../../api/crud/[model]/sql";
 
 const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
@@ -19,6 +20,11 @@ const withAuditContext = imp("withAuditContext@@/lib/audit/context");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
 const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
+const previewKyselyBulkUpdate = imp("previewKyselyBulkUpdate@@/lib/crud/kysely-bulk-update");
+const commitKyselyBulkUpdate = imp("commitKyselyBulkUpdate@@/lib/crud/kysely-bulk-update");
+const BulkUpdateError = imp("BulkUpdateError@@/lib/crud/bulk-records");
+const readBulkUpdateLimit = imp("readBulkUpdateLimit@@/lib/crud/bulk-update");
+const undoableKyselyWrite = imp("undoableKyselyWrite@@/lib/crud/kysely-reversals");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -55,6 +61,26 @@ const OPTIONS_PAGE_SIZE = 20;
 function rethrowFieldError(err: unknown): void {
   if (!(err instanceof ${FieldValidationError})) return;
   throw new ${TRPCError}({ code: err.status === 503 ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_CONTENT", message: err.message, cause: err });
+}
+
+${writeBulkRulesDeclaration(false)}
+// Bulk Update (lib/crud/bulk-records.ts): this table's options, with the server's per-attempt limit.
+function bulkOptions() {
+  return {
+    model: ${tableName},
+    limit: ${readBulkUpdateLimit}(process.env.ACARAJE_BULK_UPDATE_MAX_RECORDS),
+    dialect: ${JSON.stringify(dialect)} as const,
+    rules: BULK_RULES,
+  };
+}
+
+// A bulk request that can't be handled keeps its message; anything else stays in the server log,
+// since a driver's message can carry hosts, credentials or row values.
+function rethrowBulkError(err: unknown): never {
+  if (err instanceof ${BulkUpdateError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });
+  if (err instanceof ${AuditEventTooLargeError}) throw new ${TRPCError}({ code: "PAYLOAD_TOO_LARGE", message: err.message });
+  console.error("Bulk update failed", err);
+  throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "Bulk update failed" });
 }
 
 export const handlers: ${CrudHandlers} = {
@@ -105,19 +131,25 @@ export const handlers: ${CrudHandlers} = {
   },
 
   // lib/crud/kysely-writes.ts answers with the record as stored, on every database.
-  async create(data) {
+  async create(data, onUndo) {
     try {
       const values = { ...${sanitizeInput}(data), ...(await ${prepareMappedFields}(${tableName}, data, { action: "create" })) };
-      return await ${withAuditContext}(${db}, await ${panelAuditContext}("Create"), (trx) =>
-        ${insertRecord}(trx, ${tableName}, values),
-      );
+      const { result, undo } = await ${undoableKyselyWrite}(${db}, {
+        model: ${tableName},
+        operation: "INSERT",
+        audit: await ${panelAuditContext}("Create"),
+        undoable: onUndo !== undefined,
+        write: (trx) => ${insertRecord}(trx, ${tableName}, values),
+      });
+      onUndo?.(undo);
+      return result;
     } catch (err) {
       rethrowFieldError(err);
       ${internalError}(err, "Failed to create record");
     }
   },
 
-  async update(id, data) {
+  async update(id, data, onUndo) {
     try {
       const values = {
         ...${sanitizeInput}(data),
@@ -126,20 +158,33 @@ export const handlers: ${CrudHandlers} = {
           readCurrent: () => ${db}.selectFrom(${tableName} as any).selectAll().where("id" as any, "=", id).executeTakeFirst(),
         })),
       };
-      return await ${withAuditContext}(${db}, await ${panelAuditContext}("Update"), (trx) =>
-        ${updateRecord}(trx, ${tableName}, id, values),
-      );
+      const { result, undo } = await ${undoableKyselyWrite}(${db}, {
+        model: ${tableName},
+        operation: "UPDATE",
+        id,
+        audit: await ${panelAuditContext}("Update"),
+        undoable: onUndo !== undefined,
+        write: (trx) => ${updateRecord}(trx, ${tableName}, id, values),
+      });
+      onUndo?.(undo);
+      return result;
     } catch (err) {
       rethrowFieldError(err);
       ${internalError}(err, "Failed to update record");
     }
   },
 
-  async delete(id) {
+  async delete(id, onUndo) {
     try {
-      await ${withAuditContext}(${db}, await ${panelAuditContext}("Delete"), (trx) =>
-        trx.deleteFrom(${tableName} as any).where("id" as any, "=", id).execute(),
-      );
+      const { undo } = await ${undoableKyselyWrite}(${db}, {
+        model: ${tableName},
+        operation: "DELETE",
+        id,
+        audit: await ${panelAuditContext}("Delete"),
+        undoable: onUndo !== undefined,
+        write: (trx) => trx.deleteFrom(${tableName} as any).where("id" as any, "=", id).execute(),
+      });
+      onUndo?.(undo);
       return { success: true };
     } catch (err) {
       ${internalError}(err, "Failed to delete record");
@@ -183,6 +228,22 @@ export const handlers: ${CrudHandlers} = {
       // Unexpected: the driver's message can carry hosts, credentials or row values, so it stays in the server log.
       console.error("Failed to duplicate record", err);
       throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "Failed to duplicate record" });
+    }
+  },
+
+  async bulkPreview(request) {
+    try {
+      return await ${previewKyselyBulkUpdate}(${db}, { ...bulkOptions(), request });
+    } catch (err) {
+      rethrowBulkError(err);
+    }
+  },
+
+  async bulkUpdate(request) {
+    try {
+      return await ${commitKyselyBulkUpdate}(${db}, { ...bulkOptions(), request, audit: await ${panelAuditContext}("Update") });
+    } catch (err) {
+      rethrowBulkError(err);
     }
   },
 

@@ -152,10 +152,16 @@ export declare function isKnownStorageError(err: unknown): err is Error;
         "../lib/import/**/*.ts",
         // Audit Logs: the contract, the write context and the viewer's queries, with their routes.
         "../lib/audit/**/*.ts",
+        "../lib/graph/**/*.ts",
+        "../app/api/graph/**/*.ts",
+        "../server/trpc/routers/graph.ts",
         "../lib/parsed-schema.ts",
         "../app/api/crud/**/*.ts",
         "../app/api/audit/**/*.ts",
         "../server/trpc/routers/audit.ts",
+        // Undo redemption, in both API layers.
+        "../app/api/undo/**/*.ts",
+        "../server/trpc/routers/undo.ts",
         // The export download and import routes, in both API layers; they pull in lib/export,
         // lib/import and lib/auth (the real login check, lib/auth/require-auth.ts).
         "../app/api/export/**/*.ts",

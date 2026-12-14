@@ -280,7 +280,12 @@ export function buildAuditProposal(input: AuditProposalInput, context: AuditProp
     )) {
       return { ok: false, errors: ["This change could change MySQL trigger order. Use a migration that preserves the order, then run npx acaraje triggers sync."] };
     }
-    if (before && canonicalJsonEqual(before, after)) return { ok: false, errors: [option.table + " is already captured with these settings."] };
+    const upgradesEditCapture = after.mode === "Detailed" && after.operations.includes("UPDATE") &&
+      installedTriggers.some((trigger) => trigger.events.includes("UPDATE") && trigger.ownership.managed && trigger.ownership.version < ${AUDIT_TRIGGER_VERSION});
+    if (before && canonicalJsonEqual(before, after) && !upgradesEditCapture) {
+      return { ok: false, errors: [option.table + " is already captured with these settings."] };
+    }
+    if (upgradesEditCapture) notes.push("Upgrades audit capture so future edits can verify whether all changed values were kept.");
 
     let sql: ReturnType<typeof ${auditTriggerSql}>;
     try {

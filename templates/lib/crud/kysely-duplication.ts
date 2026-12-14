@@ -29,7 +29,7 @@ function isPlainObject(value: unknown): boolean {
 }
 
 /** SQLite drivers bind only numbers, strings, bigints, buffers and null; MySQL needs JSON as text. */
-function bindable(values: Record<string, unknown>, dialect: DuplicationDialect): Record<string, unknown> {
+export function bindable(values: Record<string, unknown>, dialect: DuplicationDialect): Record<string, unknown> {
   if (dialect === "postgresql") return values;
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(values)) {

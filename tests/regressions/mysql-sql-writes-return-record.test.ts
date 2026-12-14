@@ -68,6 +68,7 @@ function mysqlLikeKysely(): Kysely<any> {
 const auditContextStub = {
   AuditEventTooLargeError: class extends Error {},
   withAuditContext: (db: Kysely<any>, _context: unknown, work: (trx: Kysely<any>) => Promise<unknown>) => db.transaction().execute(work),
+  withAuditEvents: async (db: Kysely<any>, _context: unknown, work: (trx: Kysely<any>) => Promise<unknown>) => ({ result: await db.transaction().execute(work), events: [] }),
 };
 
 function panel(api: ApiLayer) {
@@ -85,7 +86,7 @@ function panel(api: ApiLayer) {
     const { handlers } = loadGeneratedModule(base, "server/trpc/routers/crud/models/Product.ts", stubs);
     return { create: (data: object) => handlers.create(data), update: (id: string, data: object) => handlers.update(id, data) };
   }
-  const json = (body: unknown) => ({ json: async () => body });
+  const json = (body: unknown) => ({ json: async () => body, headers: new Headers() });
   const params = (id: string) => ({ params: Promise.resolve({ id }) });
   const answer = async (res: Promise<{ status: number; body: any }>) => {
     const { status, body } = await res;

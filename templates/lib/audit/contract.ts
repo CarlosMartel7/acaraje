@@ -34,9 +34,12 @@ export type AuditOperation = (typeof AUDIT_OPERATIONS)[number];
 
 /**
  * The panel actions an event can name. Create and Duplicate are both INSERTs: only the action
- * tells an ordinary creation from a confirmed duplication. Changes made outside the panel name none.
+ * tells an ordinary creation from a confirmed duplication. Restore (a historical edit reverted
+ * from Record History) and Undo (a recent change undone from its toast) are reversals: their
+ * operation is the database operation the reversal ran, and originalEventId links the event they
+ * reverse when it is known. Changes made outside the panel name none.
  */
-export const AUDIT_ACTIONS = ["Create", "Update", "Delete", "Duplicate", "Import"] as const;
+export const AUDIT_ACTIONS = ["Create", "Update", "Delete", "Duplicate", "Import", "Restore", "Undo"] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 /**
@@ -71,6 +74,8 @@ export interface AuditRecordChange {
   key: AuditRecordKey;
   before?: Record<string, unknown>;
   after?: Record<string, unknown>;
+  /** Detailed UPDATE only: changed columns whose values weren't kept. Older triggers omit this. */
+  uncapturedFields?: string[];
 }
 
 /**
@@ -165,13 +170,28 @@ export function readAuditPayload(raw: unknown): AuditPayloadResult {
     if ((record.before !== undefined && !isObject(record.before)) || (record.after !== undefined && !isObject(record.after))) {
       return { ok: false, reason: "a record in the payload has invalid values" };
     }
+    const uncaptured = record.uncapturedFields;
+    if (uncaptured !== undefined && (!Array.isArray(uncaptured) || !uncaptured.every((field) => typeof field === "string"))) {
+      return { ok: false, reason: "a record in the payload has an invalid list of uncaptured fields" };
+    }
     records.push({
       key: record.key as AuditRecordKey,
       ...(record.before !== undefined ? { before: record.before as Record<string, unknown> } : {}),
       ...(record.after !== undefined ? { after: record.after as Record<string, unknown> } : {}),
+      ...(uncaptured !== undefined ? { uncapturedFields: uncaptured } : {}),
     });
   }
   return { ok: true, payload: { version: AUDIT_PAYLOAD_VERSION, fields, records } };
+}
+
+/** The uncaptured changes to one record. Null when any change predates coverage tracking. */
+export function uncapturedAuditFields(changes: AuditRecordChange[]): string[] | null {
+  const fields = new Set<string>();
+  for (const change of changes) {
+    if (change.uncapturedFields === undefined) return null;
+    for (const field of change.uncapturedFields) fields.add(field);
+  }
+  return [...fields];
 }
 
 // "2026-01-31 12:00:00" and "2026-01-31 12:00:00.123": SQLite's CURRENT_TIMESTAMP (what a Prisma

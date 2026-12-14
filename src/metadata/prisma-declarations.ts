@@ -118,6 +118,16 @@ function listElements(text: string | undefined): string[] {
   return splitArgs(trimmed.slice(1, -1));
 }
 
+export function prismaRelationArguments(field: string) {
+  const relation = prismaAttributes(field).find((attribute) => attribute.name === "@relation");
+  const { positional, named } = attributeArgs(relation?.args ?? null);
+  return {
+    name: unquote(named.name ?? positional[0]),
+    fields: listElements(named.fields),
+    references: listElements(named.references),
+  };
+}
+
 type FieldInfo = {
   name: string;
   column: string;

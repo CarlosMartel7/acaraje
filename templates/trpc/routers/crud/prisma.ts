@@ -1,4 +1,5 @@
 import { code, imp } from "ts-poet";
+import { writeBulkRulesDeclaration } from "../../../lib/crud/bulk-records";
 import { recordIdKind } from "../../../lib/crud/record-ids";
 
 const AuditEventTooLargeError = imp("AuditEventTooLargeError@@/lib/audit/context");
@@ -18,6 +19,11 @@ const parseRecordId = imp("parseRecordId@@/lib/crud/record-ids");
 const parseRecordIds = imp("parseRecordIds@@/lib/crud/record-ids");
 const prepareMappedFields = imp("prepareMappedFields@@/lib/crud/field-writes");
 const FieldValidationError = imp("FieldValidationError@@/lib/crud/field-writes");
+const previewPrismaBulkUpdate = imp("previewPrismaBulkUpdate@@/lib/crud/prisma-bulk-update");
+const commitPrismaBulkUpdate = imp("commitPrismaBulkUpdate@@/lib/crud/prisma-bulk-update");
+const BulkUpdateError = imp("BulkUpdateError@@/lib/crud/bulk-records");
+const readBulkUpdateLimit = imp("readBulkUpdateLimit@@/lib/crud/bulk-update");
+const undoablePrismaWrite = imp("undoablePrismaWrite@@/lib/crud/prisma-reversals");
 
 const LABEL_CANDIDATES = ["name", "title", "email", "code", "slug", "label", "storeName"];
 
@@ -70,6 +76,27 @@ function rethrowFieldError(err: unknown): void {
   throw new ${TRPCError}({ code: err.status === 503 ? "SERVICE_UNAVAILABLE" : "UNPROCESSABLE_CONTENT", message: err.message, cause: err });
 }
 
+${writeBulkRulesDeclaration(false)}
+// Bulk Update (lib/crud/bulk-records.ts): this model's options, with the server's per-attempt limit.
+function bulkOptions() {
+  return {
+    model: MODEL,
+    delegate: ${JSON.stringify(modelVar)},
+    limit: ${readBulkUpdateLimit}(process.env.ACARAJE_BULK_UPDATE_MAX_RECORDS),
+    caseInsensitive: ${caseInsensitive},
+    rules: BULK_RULES,
+  };
+}
+
+// A bulk request that can't be handled keeps its message; anything else stays in the server log,
+// since a driver's message can carry hosts, credentials or row values.
+function rethrowBulkError(err: unknown): never {
+  if (err instanceof ${BulkUpdateError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message });
+  if (err instanceof ${AuditEventTooLargeError}) throw new ${TRPCError}({ code: "PAYLOAD_TOO_LARGE", message: err.message });
+  console.error("Bulk update failed", err);
+  throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "Bulk update failed" });
+}
+
 export const handlers: ${CrudHandlers} = {
   async list({ page, pageSize, search, filters = [], sortField, sortOrder = "desc" }) {
     const query = ${resolveListQuery}({ filters, sortField, sortOrder }, ${filterSchema}, MODEL);
@@ -112,36 +139,59 @@ export const handlers: ${CrudHandlers} = {
     return record;
   },
 
-  async create(data) {
+  async create(data, onUndo) {
     try {
       const values = { ...${sanitizeInput}(data), ...(await ${prepareMappedFields}(MODEL, data, { action: "create" })) };
-      return await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Create"), (tx) => tx.${modelVar}.create({ data: values as any }));
+      const { result, undo } = await ${undoablePrismaWrite}<Crud.RecordRow>(${prismaClient}, {
+        model: MODEL,
+        operation: "INSERT",
+        audit: await ${panelAuditContext}("Create"),
+        undoable: onUndo !== undefined,
+        write: (tx) => tx.${modelVar}.create({ data: values as any }),
+      });
+      onUndo?.(undo);
+      return result;
     } catch (err) {
       rethrowFieldError(err);
       ${internalError}(err, "Failed to create record");
     }
   },
 
-  async update(rawId, data) {
+  async update(rawId, data, onUndo) {
     const id = recordId(rawId);
     try {
       const values = {
         ...${sanitizeInput}(data),
         ...(await ${prepareMappedFields}(MODEL, data, { action: "update", readCurrent: () => ${delegate}.findUnique({ where: { id } as any }) })),
       };
-      return await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Update"), (tx) =>
-        tx.${modelVar}.update({ where: { id } as any, data: values as any }),
-      );
+      const { result, undo } = await ${undoablePrismaWrite}<Crud.RecordRow>(${prismaClient}, {
+        model: MODEL,
+        operation: "UPDATE",
+        id,
+        audit: await ${panelAuditContext}("Update"),
+        undoable: onUndo !== undefined,
+        write: (tx) => tx.${modelVar}.update({ where: { id } as any, data: values as any }),
+      });
+      onUndo?.(undo);
+      return result;
     } catch (err) {
       rethrowFieldError(err);
       ${internalError}(err, "Failed to update record");
     }
   },
 
-  async delete(rawId) {
+  async delete(rawId, onUndo) {
     const id = recordId(rawId);
     try {
-      await ${withAuditContext}(${prismaClient}, await ${panelAuditContext}("Delete"), (tx) => tx.${modelVar}.delete({ where: { id } as any }));
+      const { undo } = await ${undoablePrismaWrite}(${prismaClient}, {
+        model: MODEL,
+        operation: "DELETE",
+        id,
+        audit: await ${panelAuditContext}("Delete"),
+        undoable: onUndo !== undefined,
+        write: (tx) => tx.${modelVar}.delete({ where: { id } as any }),
+      });
+      onUndo?.(undo);
       return { success: true };
     } catch (err) {
       ${internalError}(err, "Failed to delete record");
@@ -184,6 +234,28 @@ export const handlers: ${CrudHandlers} = {
       // Unexpected: the driver's message can carry hosts, credentials or row values, so it stays in the server log.
       console.error("Failed to duplicate record", err);
       throw new ${TRPCError}({ code: "INTERNAL_SERVER_ERROR", message: "Failed to duplicate record" });
+    }
+  },
+
+  async bulkPreview(request) {
+    try {
+      return await ${previewPrismaBulkUpdate}(${prismaClient}, { ...bulkOptions(), request });
+    } catch (err) {
+      rethrowBulkError(err);
+    }
+  },
+
+  async bulkUpdate(request) {
+    try {
+      return await ${commitPrismaBulkUpdate}(${prismaClient}, {
+        ...bulkOptions(),
+        request,
+        table: ${JSON.stringify(model.mapName ?? model.name)},
+        provider: ${JSON.stringify(schema.datasource?.provider ?? "unknown")},
+        audit: await ${panelAuditContext}("Update"),
+      });
+    } catch (err) {
+      rethrowBulkError(err);
     }
   },
 
