@@ -31,9 +31,7 @@ export interface WhiteboardInstance {
 
 /** Every file of a Whiteboard instance, relative to its folder. */
 export function whiteboardFiles(catalog: CatalogEntry[]): { path: string; content: string }[] {
-  const placeable = catalog.filter((entry) => entry.piece).map((entry) => entry.id);
-  const resolution = resolveEntries(catalog, placeable);
-  if (!resolution.ok) throw new Error(`Unknown catalog entries: ${resolution.unknown.join(", ")}`);
+  const resolution = placeableResolution(catalog);
   return [
     { path: "layout.tsx", content: writeWhiteboardLayout() },
     { path: "page.tsx", content: writeWhiteboardPage() },
@@ -43,11 +41,32 @@ export function whiteboardFiles(catalog: CatalogEntry[]): { path: string; conten
   ];
 }
 
-/** npm dependencies of every placeable piece. */
-export function whiteboardDependencies(catalog: CatalogEntry[]): Record<string, string> {
+function placeableResolution(catalog: CatalogEntry[]) {
   const resolution = resolveEntries(catalog, catalog.filter((entry) => entry.piece).map((entry) => entry.id));
   if (!resolution.ok) throw new Error(`Unknown catalog entries: ${resolution.unknown.join(", ")}`);
-  return resolution.dependencies;
+  return resolution;
+}
+
+/** npm dependencies of every placeable piece. */
+export function whiteboardDependencies(catalog: CatalogEntry[]): Record<string, string> {
+  return placeableResolution(catalog).dependencies;
+}
+
+/** Panel files the preview components import through "@/". */
+export function whiteboardProjectFiles(catalog: CatalogEntry[]): string[] {
+  return placeableResolution(catalog).projectFiles;
+}
+
+/**
+ * The first folder name free under `panelDir`: whiteboard, then whiteboard-1, whiteboard-2, …
+ * A taken name is skipped whatever it holds, so existing instances and their exported pages are
+ * never touched.
+ */
+export function nextWhiteboardFolder(panelDir: string): string {
+  for (let index = 0; ; index++) {
+    const folder = index === 0 ? WHITEBOARD_FOLDER : `${WHITEBOARD_FOLDER}-${index}`;
+    if (!fs.existsSync(path.join(panelDir, folder))) return folder;
+  }
 }
 
 /**

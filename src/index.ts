@@ -6,6 +6,7 @@ import AcarajeTriggers, { TriggersOptions, TriggersSyncCommand } from "./command
 import AcarajeViews, { ViewsOptions, ViewsSyncCommand } from "./commands/views"
 import { API_LAYERS, ApiLayer } from "./shared/api-layer"
 import { ComponentAdd, ComponentList } from "./commands/component"
+import WhiteboardAdd from "./commands/whiteboard"
 
 const program = new Command()
 
@@ -106,5 +107,15 @@ component
   .command("list")
   .description("List the components this version of the CLI can install")
   .action(() => ComponentList())
+
+// Development-only Whiteboards inside an existing panel.
+const whiteboard = program
+  .command("whiteboard")
+  .description("Manage development-only Whiteboards in the panel")
+
+whiteboard
+  .command("add")
+  .description("Add a Whiteboard at the first free app/<panel>/whiteboard, whiteboard-1, … folder and print its URL")
+  .action(async () => WhiteboardAdd())
 
 program.parse()

@@ -761,7 +761,12 @@ The Whiteboard is a development tool for composing a dashboard from the
 `PANEL.config.whiteboard` to `true` before `npx acaraje init` and open `/<panel>/whiteboard` while
 `npm run dev` runs.
 
-Everything the Whiteboard uses lives in its own folder, `app/<panel>/whiteboard/`: the editor,
+In an existing panel, `npx acaraje whiteboard add` adds an instance whatever the setting says. It
+finds the panel through `acaraje-design.json`, creates the first free folder among `whiteboard`,
+`whiteboard-1`, `whiteboard-2`, … and prints the instance's URL. Existing instances and the pages
+exported into them are never touched.
+
+Everything an instance uses lives in its own folder, `app/<panel>/whiteboard/`: the editor,
 preview copies of the catalog components under `_components/`, and the pages you export into it.
 It never appears in the sidebar, it requires the panel's normal sign-in, and a production build
 answers 404 for the editor and every page under it. Delete the folder when you no longer need it:
