@@ -540,15 +540,10 @@ export default function BulkUpdatePanel({ model, mode, selectedIds, filters, con
     }
     switch (result.status) {
       case "updated":
-        ${notify}.success({
-          title:
-            "Updated " + result.counts.updated + (result.counts.updated === 1 ? " record" : " records") +
+        ${notify}.success(
+          "Updated " + result.counts.updated + (result.counts.updated === 1 ? " record" : " records") +
             (result.counts.match > 0 ? "; " + result.counts.match + " already matched" : ""),
-          // An eligible record's part of a bulk update can be reverted from its History.
-          ...(result.revertible && result.counts.updated > 0
-            ? { description: "Open an updated record and look for Revert in History." }
-            : {}),
-        });
+        );
         setOutcome(${bulkOutcomeRows}(review, result, excludedIds));
         setStoredNote(${storedDifferenceNote}(result));
         setStage("done");

@@ -6,6 +6,10 @@ const router = imp("router@@/server/trpc/init")
 const protectedProcedure = imp("protectedProcedure@@/server/trpc/init")
 const CrudHandlers = imp("t:CrudHandlers@@/server/trpc/routers/crud/types")
 const UndoTicket = imp("t:UndoTicket@@/lib/crud/undo")
+const redeemPanelUndo = imp("redeemPanelUndo@@/lib/crud/undo-redeem")
+const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor")
+const UndoError = imp("UndoError@@/lib/crud/undo")
+const ReversalError = imp("ReversalError@@/lib/crud/reversals")
 
 // Import alias for a model's handlers — suffixed so a model/table named like a reserved word
 // ("delete", "default", ...) still yields a valid identifier.
@@ -130,8 +134,7 @@ export const crudRouter = ${router}({
     .input(modelInput.extend({ id: ${z}.string() }))
     .mutation(({ input }) => handlersFor(input.model).delete(input.id)),
 
-  /** create, update and delete for a caller that offers Undo: { result, undo } (lib/crud/undo.ts).
-   *  The ticket is redeemed through undo.redeem (server/trpc/routers/undo.ts). */
+  /** create, update and delete for a caller that offers Undo: { result, undo } (lib/crud/undo.ts). */
   createWithUndo: ${protectedProcedure}
     .input(modelInput.extend({ data: ${z}.record(${z}.string(), ${z}.unknown()) }))
     .mutation(({ input }) => withUndo((onUndo) => handlersFor(input.model).create(input.data, onUndo))),
@@ -143,6 +146,19 @@ export const crudRouter = ${router}({
   deleteWithUndo: ${protectedProcedure}
     .input(modelInput.extend({ id: ${z}.string() }))
     .mutation(({ input }) => withUndo((onUndo) => handlersFor(input.model).delete(input.id, onUndo))),
+
+  /** Runs an Undo once, for the account that made the write. Refusals carry their reason. */
+  redeemUndo: ${protectedProcedure}
+    .input(${z}.object({ id: ${z}.string().min(1) }))
+    .mutation(async ({ input }) => {
+      try {
+        return await ${redeemPanelUndo}(input.id, (await ${panelAuditContext}("Undo")).actor);
+      } catch (err) {
+        if (err instanceof ${UndoError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message, cause: { reason: "unavailable" } });
+        if (err instanceof ${ReversalError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message, cause: { reason: err.reason } });
+        throw err;
+      }
+    }),
 
   deleteMany: ${protectedProcedure}
     .input(modelInput.extend({ ids: ${z}.array(${z}.string()).min(1, "No ids provided") }))

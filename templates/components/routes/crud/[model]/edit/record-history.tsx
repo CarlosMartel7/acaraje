@@ -235,18 +235,7 @@ export function HistoryItem({
  * \`fieldTypes\` maps the model's field names to their schema types, to format values the way the
  * table does; a recorded field that isn't in the schema any more is shown as recorded.
  */
-export function RecordHistory({
-  model,
-  id,
-  fieldTypes,
-  onReverted,
-}: {
-  model: string;
-  id: string;
-  fieldTypes: Record<string, string>;
-  /** Runs after a revert changed the record, so the page can show it as stored. */
-  onReverted?: () => void;
-}) {
+export function RecordHistory({ model, id, fieldTypes }: { model: string; id: string; fieldTypes: Record<string, string> }) {
   const { data, isLoading, error, refetch, isRefetching, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError } =
     ${useRecordHistory}(model, id);
   const first = data?.pages[0];
@@ -353,9 +342,7 @@ export function RecordHistory({
           .
         </p>
       )}
-      {reverting && (
-        <${RevertEditDialog} model={model} id={id} event={reverting} fieldTypes={fieldTypes} onClose={() => setReverting(null)} onReverted={onReverted} />
-      )}
+      {reverting && <${RevertEditDialog} model={model} id={id} event={reverting} fieldTypes={fieldTypes} onClose={() => setReverting(null)} />}
     </section>
   );
 }

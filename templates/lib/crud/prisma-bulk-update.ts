@@ -12,7 +12,7 @@ const BulkUpdateRules = imp("t:BulkUpdateRules@@/lib/crud/bulk-records");
 const bulkTableIdentity = imp("bulkTableIdentity@@/lib/crud/bulk-records");
 const BULK_TABLE_IDENTITY_SQL = imp("BULK_TABLE_IDENTITY_SQL@@/lib/crud/bulk-records");
 const describePrismaError = imp("describePrismaError@@/lib/crud/prisma-duplication");
-const auditedTransactionEvents = imp("auditedTransactionEvents@@/lib/audit/context");
+const auditedTransaction = imp("auditedTransaction@@/lib/audit/context");
 const AuditContext = imp("t:AuditContext@@/lib/audit/context");
 
 // Written to lib/crud/prisma-bulk-update.ts for orm "prisma": the Bulk Update workflow
@@ -114,8 +114,8 @@ export function commitPrismaBulkUpdate(prisma: any, options: PrismaBulkCommitOpt
         : null;
     },
     // A batch of up to the limit's updates can outlast Prisma's 5-second default.
-    transaction: async (work, recorded) => {
-      const { result, events } = await ${auditedTransactionEvents}(
+    transaction: (work) =>
+      ${auditedTransaction}(
         prisma,
         options.audit,
         (tx: any) =>
@@ -138,10 +138,7 @@ export function commitPrismaBulkUpdate(prisma: any, options: PrismaBulkCommitOpt
             },
           }),
         { maxWait: 10_000, timeout: 60_000 },
-      );
-      recorded?.(events);
-      return result;
-    },
+      ),
     describeError: ${describePrismaError},
   });
 }

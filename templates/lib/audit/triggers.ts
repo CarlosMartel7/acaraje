@@ -12,7 +12,7 @@ const CaptureMode = imp("t:CaptureMode@@/lib/audit/contract");
 const isCredentialField = imp("isCredentialField@@/lib/crud/duplication");
 
 /** The version of the capture triggers this release writes, in their ownership marker. */
-export const AUDIT_TRIGGER_VERSION = 2;
+export const AUDIT_TRIGGER_VERSION = 1;
 
 // Written to lib/audit/triggers.ts: the SQL of Audit Logs' capture triggers. For one table, the
 // triggers that record every enabled operation into AuditLogs, following the event contract
@@ -25,7 +25,6 @@ export const AUDIT_TRIGGER_VERSION = 2;
 //   record key: a table identified by one can only be captured in Summary mode without keys.
 // - INSERT keeps the captured initial values, DELETE the captured last values, UPDATE the before
 //   and after of each captured column whose value changed.
-//   Detailed UPDATE also names changed columns whose values were omitted, for Revert eligibility.
 // - An UPDATE that changes only unmonitored columns is still recorded, with no values. An UPDATE
 //   that changes nothing at all is not recorded. Values are compared exactly, whatever the
 //   column's collation: a change of letter case is a change.
@@ -329,24 +328,6 @@ function differs(p: Plan, name: string): string {
   return \`OLD.\${col} IS NOT NEW.\${col} COLLATE BINARY\`;
 }
 
-// A Detailed update records only the names of omitted changes. An explicit empty list distinguishes
-// a fully captured edit from one written before the triggers recorded coverage.
-function uncapturedFieldsSql(p: Plan): string {
-  if (p.capture.mode !== "Detailed") return "";
-  const omitted = p.table.columns.filter((column) => !p.monitored.includes(column));
-  let fields: string;
-  if (p.dialect === "postgresql") {
-    fields = omitted.map(({ name }) => \`CASE WHEN \${differs(p, name)} THEN jsonb_build_array(\${literal(name)}::text) ELSE '[]'::jsonb END\`).join(" || ") || "'[]'::jsonb";
-  } else if (p.dialect === "mysql") {
-    const parts = omitted.map(({ name }) => \`IF(\${differs(p, name)}, JSON_ARRAY(\${literal(name)}), JSON_ARRAY())\`);
-    fields = parts.length ? \`JSON_MERGE_PRESERVE(JSON_ARRAY(), \${parts.join(", ")})\` : "JSON_ARRAY()";
-  } else {
-    const rows = omitted.map(({ name }) => \`SELECT \${literal(name)} AS name WHERE \${differs(p, name)}\`).join(" UNION ALL ");
-    fields = rows ? \`json((SELECT json_group_array(name) FROM (\${rows})))\` : "json_array()";
-  }
-  return \`, 'uncapturedFields', \${fields}\`;
-}
-
 // ---------------------------------------------------------------------------------------------
 // PostgreSQL: one plpgsql function for the table, and one trigger per enabled operation.
 
@@ -391,7 +372,7 @@ BEGIN
       RETURN NULL;
     END IF;
 \${changedChecks}
-    record_change := \${record(keySql(p, "NEW"), \`, 'before', before_values, 'after', after_values\${uncapturedFieldsSql(p)}\`)};
+    record_change := \${record(keySql(p, "NEW"), \`, 'before', before_values, 'after', after_values\`)};
   END IF;
   SELECT "action", "actor", "source" INTO context_action, context_actor, context_source
     FROM \${quoteIdent("postgresql", ${AUDIT_LOG_TABLE})} WHERE "operation" = 'CONTEXT' LIMIT 1;
@@ -473,7 +454,7 @@ END\`,
   )
   .join("\\n")}
 \${readContext("    ")}
-    \${insert("UPDATE", "changed", record(keySql(p, "NEW"), ", 'before', before_values, 'after', after_values" + uncapturedFieldsSql(p)))}
+    \${insert("UPDATE", "changed", record(keySql(p, "NEW"), ", 'before', before_values, 'after', after_values"))}
   END IF;
 END\`,
   };
@@ -517,7 +498,7 @@ function sqlite(p: Plan): AuditTriggerSql {
     DELETE: { body: insert("DELETE", allFields, record(keySql(p, "OLD"), \`, 'before', \${values("OLD")}\`)) },
     UPDATE: {
       when: p.table.columns.map((column) => differs(p, column.name)).join(" OR "),
-      body: insert("UPDATE", changedFields, record(keySql(p, "NEW"), \`, 'before', \${changedValues("OLD")}, 'after', \${changedValues("NEW")}\${uncapturedFieldsSql(p)}\`)),
+      body: insert("UPDATE", changedFields, record(keySql(p, "NEW"), \`, 'before', \${changedValues("OLD")}, 'after', \${changedValues("NEW")}\`)),
     },
   };
 

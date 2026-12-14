@@ -109,10 +109,7 @@ export async function lookUpRecordHistory(query: ${AuditQuery}, input: ${RecordH
   const history = await ${readRecordHistory}(query, { table: identity.table, key }, { cursor: input.cursor, limit: input.limit });
   // Each edit Record History can revert (lib/audit/restore-plan.ts) offers Revert in the timeline.
   const model = ${schemaModelName}(input.model);
-  const events = history.events.map(({ uncapturedFields, ...event }) => ({
-    ...event,
-    revertible: model !== null && ${restorePlan}(model, { ...event, uncapturedFields }).ok,
-  }));
+  const events = history.events.map((event) => ({ ...event, revertible: model !== null && ${restorePlan}(model, event).ok }));
   return { ok: true, result: { ...history, events, unidentifiable: null } };
 }
 `;

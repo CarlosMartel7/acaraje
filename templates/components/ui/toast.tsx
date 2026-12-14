@@ -10,7 +10,6 @@ const buttonVariants = imp("buttonVariants@@/components/ui/button")
 const cn = imp("cn@@/lib/utils")
 const TOAST_LIMIT = imp("TOAST_LIMIT@@/lib/notify")
 const toastManager = imp("toastManager@@/lib/notify")
-const notify = imp("notify@@/lib/notify")
 
 // The panel's single Toaster (shadcn/ui's Base UI Toast), mounted once in app/layout.tsx so toasts
 // survive client navigation. Every status shares the same neutral surface; only the icon tells them
@@ -75,17 +74,7 @@ export function Toaster() {
   return (
     <${Toast}.Provider toastManager={${toastManager}} limit={${TOAST_LIMIT}}>
       <${Toast}.Portal>
-        {/* While the pointer or focus is on the stack, Base UI pauses the toasts' timers and notify
-            pauses their actions' offer countdowns (Undo stays available until they leave). */}
-        <${Toast}.Viewport
-          className="pointer-events-none fixed inset-x-3 bottom-3 z-[100] flex flex-col-reverse gap-2 outline-none sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[380px]"
-          onMouseEnter={() => ${notify}.pauseActions("pointer", true)}
-          onMouseLeave={() => ${notify}.pauseActions("pointer", false)}
-          onFocus={() => ${notify}.pauseActions("focus", true)}
-          onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) ${notify}.pauseActions("focus", false);
-          }}
-        >
+        <${Toast}.Viewport className="pointer-events-none fixed inset-x-3 bottom-3 z-[100] flex flex-col-reverse gap-2 outline-none sm:inset-x-auto sm:bottom-4 sm:right-4 sm:w-[380px]">
           <ToastList />
         </${Toast}.Viewport>
       </${Toast}.Portal>

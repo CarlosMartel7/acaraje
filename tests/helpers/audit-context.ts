@@ -158,7 +158,7 @@ export const CONTEXT_SCENARIOS: ContextScenario[] = [
       expect(update[0]).toMatchObject({ operation: "UPDATE", affectedCount: 250, actor: "admin", source: "panel", captureMode: "Detailed" });
       expect(update[0].payload.payload.fields).toEqual(["status"]);
       expect(update[0].payload.payload.records).toHaveLength(250);
-      expect(update[0].payload.payload.records[0]).toEqual({ key: { id: "51" }, before: { status: "DRAFT" }, after: { status: "SOLD" }, uncapturedFields: [] });
+      expect(update[0].payload.payload.records[0]).toEqual({ key: { id: "51" }, before: { status: "DRAFT" }, after: { status: "SOLD" } });
       expect(await pendingRows(db)).toBe(0);
     },
   ],

@@ -10,7 +10,6 @@ const readAuditMetadata = imp("readAuditMetadata@@/lib/audit/contract");
 const AuditEventMetadata = imp("t:AuditEventMetadata@@/lib/audit/contract");
 const AuditRecordChange = imp("t:AuditRecordChange@@/lib/audit/contract");
 const AuditRecordKey = imp("t:AuditRecordKey@@/lib/audit/contract");
-const uncapturedAuditFields = imp("uncapturedAuditFields@@/lib/audit/contract");
 const isCredentialField = imp("isCredentialField@@/lib/crud/duplication");
 const isAuditTrigger = imp("isAuditTrigger@@/lib/triggers/read");
 const parsedTriggers = imp("parsedTriggers@@/lib/parsed-triggers");
@@ -340,11 +339,6 @@ export interface RecordHistoryItem extends ${AuditEventMetadata} {
   revertible: boolean;
 }
 
-/** Server-side history item before the reversal eligibility check. */
-export interface RecordedHistoryItem extends RecordHistoryItem {
-  uncapturedFields: string[] | null;
-}
-
 /**
  * Where a record's history begins, when events of an earlier record with the same key exist:
  *   deletion    the key's newest DELETE, after which the key was used again; the history starts
@@ -383,9 +377,9 @@ const sameKey = (a: Record<string, unknown>, b: ${AuditRecordKey}): boolean => {
 
 // The record's own part of one event: its matching records' values, credentials withheld, and the
 // field names they hold (in the event's order, then any others), never another record's.
-function projectRecordEvent(row: Record<string, unknown>, key: ${AuditRecordKey}): RecordedHistoryItem {
+function projectRecordEvent(row: Record<string, unknown>, key: ${AuditRecordKey}): RecordHistoryItem {
   const { payload, ...metadata } = ${readAuditEvent}(row);
-  const empty = { fields: [], changes: [], batchFields: null, keyChangedFrom: null, revertible: false, uncapturedFields: null };
+  const empty = { fields: [], changes: [], batchFields: null, keyChangedFrom: null, revertible: false };
   if (!payload.ok) return { ...metadata, ...empty, payloadError: payload.reason };
   const eventFields = payload.payload.fields.filter((name) => !${isCredentialField}({ name }));
   // A Summary event stored only the key: the record took part, and the field names are the batch's.
@@ -404,7 +398,6 @@ function projectRecordEvent(row: Record<string, unknown>, key: ${AuditRecordKey}
     ...metadata,
     fields,
     changes,
-    uncapturedFields: ${uncapturedAuditFields}(own),
     batchFields: null,
     keyChangedFrom: previous === undefined ? null : String(previous),
     payloadError: null,
@@ -470,7 +463,7 @@ async function recordBeginning(query: AuditQuery, identity: RecordHistoryIdentit
  * One event of a record's own history, projected to the record like readRecordHistory's, or null
  * when the event doesn't store the record's key or belongs to an earlier record that had it.
  */
-export async function readRecordEvent(query: AuditQuery, identity: RecordHistoryIdentity, eventId: number): Promise<RecordedHistoryItem | null> {
+export async function readRecordEvent(query: AuditQuery, identity: RecordHistoryIdentity, eventId: number): Promise<RecordHistoryItem | null> {
   const setup = await readAuditSetup(query);
   if (setup.state !== "ready") return null;
   const { base, baseParams, start } = await recordBeginning(query, identity);
@@ -490,7 +483,7 @@ export async function readRecordHistory(
   query: AuditQuery,
   identity: RecordHistoryIdentity,
   page: { cursor?: number | null; limit: number },
-): Promise<Omit<RecordHistoryResult, "unidentifiable" | "events"> & { events: RecordedHistoryItem[] }> {
+): Promise<Omit<RecordHistoryResult, "unidentifiable">> {
   const setup = await readAuditSetup(query);
   const none = { setup, identity, events: [], nextCursor: null, previousRecord: null };
   if (setup.state !== "ready") return none;

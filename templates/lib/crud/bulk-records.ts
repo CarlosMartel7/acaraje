@@ -27,12 +27,6 @@ const resolveListQuery = imp("resolveListQuery@@/lib/crud/resolve-filters");
 const ResolvedGroup = imp("t:ResolvedGroup@@/lib/crud/resolve-filters");
 const filterSchema = imp("filterSchema@@/lib/crud/filter-schema");
 const parsedSchema = imp("parsedSchema@@/lib/parsed-schema");
-const RecordedAuditEvent = imp("t:RecordedAuditEvent@@/lib/audit/context");
-const AuditRecordChange = imp("t:AuditRecordChange@@/lib/audit/contract");
-const readAuditPayload = imp("readAuditPayload@@/lib/audit/contract");
-const uncapturedAuditFields = imp("uncapturedAuditFields@@/lib/audit/contract");
-const auditColumnOf = imp("auditColumnOf@@/lib/audit/restore-plan");
-const restorePlan = imp("restorePlan@@/lib/audit/restore-plan");
 
 // Written to lib/crud/bulk-records.ts: the Bulk Update workflow both ORMs run, against the small
 // reader (and, to commit, writer) each adapter provides (lib/crud/prisma-bulk-update.ts or
@@ -440,11 +434,6 @@ export type BulkCommitResult =
        * verified trigger catalog; given only with \`stored\` differences and when the catalog names them.
        */
       triggers?: string[];
-      /**
-       * Whether at least one updated record has enough captured values to revert its part of this
-       * update in History. Absent when nothing was audited.
-       */
-      revertible?: boolean;
       counts: { updated: number; match: number };
     }
   /** Nothing was written: these reviewed records need the admin's decision. */
@@ -541,11 +530,8 @@ export interface BulkCommitOptions {
   reader: BulkReader;
   /** Why this database can't run the attempt atomically, or null when it can. */
   unsupported?(): Promise<string | null>;
-  /**
-   * Runs the work in one database transaction, rolled back if it throws. \`recorded\` receives the
-   * audit events the transaction recorded, once it commits.
-   */
-  transaction<T>(work: (store: BulkStore) => Promise<T>, recorded?: (events: ${RecordedAuditEvent}[]) => void): Promise<T>;
+  /** Runs the work in one database transaction, rolled back if it throws. */
+  transaction<T>(work: (store: BulkStore) => Promise<T>): Promise<T>;
   /** The adapter's reading of a constraint error. */
   describeError(err: unknown): { kind: "unique" | "reference"; detail?: string } | null;
   now?: Date;
@@ -655,46 +641,6 @@ function constraintMessage(described: { kind: "unique" | "reference"; detail?: s
     : "Refers to a record that doesn't exist" + (labels ? " (" + labels + ")" : "");
 }
 
-function hasRevertibleRecord(result: Extract<BulkCommitResult, { status: "updated" }>, events: ${RecordedAuditEvent}[]): boolean {
-  const model = ${parsedSchema}.models.find((candidate) => candidate.name === result.model);
-  const key = model?.fields.find((field) => field.isId);
-  if (!model || !key) return false;
-  const table = model.mapName ?? model.name;
-  const keyColumn = ${auditColumnOf}(key);
-  const updated = new Set(result.updated);
-
-  return events.some((event) => {
-    if (event.tableName !== table || event.operation !== "UPDATE" || event.captureMode !== "Detailed") return false;
-    const read = ${readAuditPayload}(event.payload);
-    if (!read.ok) return false;
-
-    const byId = new Map<string, ${AuditRecordChange}[]>();
-    for (const change of read.payload.records ?? []) {
-      const id = change.key[keyColumn];
-      if (!updated.has(id)) continue;
-      const own = byId.get(id);
-      if (own) own.push(change);
-      else byId.set(id, [change]);
-    }
-
-    for (const [id, changes] of byId) {
-      const previous = changes.map((change) => change.before?.[keyColumn]).find((key) => key != null && String(key) !== id);
-      const plan = ${restorePlan}(result.model, {
-        operation: "UPDATE",
-        changes,
-        uncapturedFields: ${uncapturedAuditFields}(changes),
-        payloadError: null,
-        batchFields: null,
-        keyChangedFrom: previous == null ? null : String(previous),
-      });
-      if (!plan.ok) continue;
-      const captured = new Set(plan.fields.map((field) => field.field));
-      if (result.written[id].every((field) => captured.has(field))) return true;
-    }
-    return false;
-  });
-}
-
 /**
  * Commits a reviewed bulk change, all or nothing, in one transaction. Inside it the reviewed
  * records are read again (locked where the database can): a record that is gone, stopped matching
@@ -741,9 +687,8 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
   const filter = target.mode === "filter" ? resolveTargetFilter(config.model, target.filters) : null;
   const columns = reviewColumns(config.model, changes);
 
-  let events: ${RecordedAuditEvent}[] = [];
   try {
-    const result = await options.transaction(async (store): Promise<BulkCommitResult> => {
+    return await options.transaction(async (store): Promise<BulkCommitResult> => {
       const read = await readTarget(config, target, store.reader, columns, options.limit);
       if ("status" in read) return read;
 
@@ -796,11 +741,7 @@ export async function commitBulkUpdate(options: BulkCommitOptions): Promise<Bulk
         ...(triggers.length > 0 ? { triggers } : {}),
         counts: { updated: updated.length, match: matching.length },
       };
-    }, (recorded) => {
-      events = recorded;
     });
-    if (result.status !== "updated" || events.length === 0) return result;
-    return { ...result, revertible: hasRevertibleRecord(result, events) };
   } catch (err) {
     if (err instanceof RowWriteFailure) {
       const described = options.describeError(err.cause);

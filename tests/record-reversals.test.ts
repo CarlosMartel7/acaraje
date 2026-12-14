@@ -13,7 +13,7 @@ import { generateCRUD } from "../src/steps/generate-crud";
 import { prismaParser } from "../src/steps/prisma-parser";
 import { sqlParser } from "../src/steps/sql-parser";
 import { auditLogSql } from "../src/shared/audit-log";
-import { auditTableFromModel, auditTriggerSql } from "./helpers/audit-triggers";
+import { auditTableFromModel, auditTriggerSql } from "../src/audit/triggers";
 import { sampleSchema } from "./helpers/generated-project";
 import { loadGeneratedModule } from "./helpers/generated-module";
 import { fakePrisma } from "./helpers/fake-prisma";

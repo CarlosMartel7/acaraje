@@ -237,58 +237,6 @@ describe("action", () => {
     expect(shown()[0].actionProps).toBeUndefined();
   });
 
-  test("an offered window counts down only while the stack isn't paused, and resumes where it stopped", async () => {
-    const { notify, shown } = load();
-    const callback = jest.fn();
-
-    notify.success({ title: "Record deleted", action: { label: "Undo", onClick: callback, offerMs: 5000, expiresAt: Date.now() + 58_000 } });
-    const [toast] = shown();
-    // The toast stays at least as long as the window it offers.
-    expect(toast.timeout).toBe(5000);
-
-    await jest.advanceTimersByTimeAsync(3000);
-    notify.pauseActions("pointer", true);
-    await jest.advanceTimersByTimeAsync(20_000);
-    // Past the original deadline: still offered while the pointer is on the toasts.
-    expect(toast.actionProps).toBeDefined();
-
-    notify.pauseActions("pointer", false);
-    await jest.advanceTimersByTimeAsync(1999);
-    expect(toast.actionProps).toBeDefined();
-    await jest.advanceTimersByTimeAsync(1);
-    expect(toast.actionProps).toBeUndefined();
-  });
-
-  test("the stack stays paused while focus is inside it, even after the pointer leaves", async () => {
-    const { notify, shown } = load();
-
-    notify.success({ title: "Record deleted", action: { label: "Undo", onClick: () => {}, offerMs: 1000 } });
-    notify.pauseActions("focus", true);
-    notify.pauseActions("pointer", true);
-    notify.pauseActions("pointer", false);
-    await jest.advanceTimersByTimeAsync(5000);
-    expect(shown()[0].actionProps).toBeDefined();
-
-    notify.pauseActions("focus", false);
-    await jest.advanceTimersByTimeAsync(1000);
-    expect(shown()[0].actionProps).toBeUndefined();
-  });
-
-  test("a paused action still ends at its hard expiry, and a click after it does nothing", async () => {
-    const { notify, shown } = load();
-    const callback = jest.fn();
-
-    notify.success({ title: "Record deleted", action: { label: "Undo", onClick: callback, offerMs: 5000, expiresAt: Date.now() + 10_000 } });
-    const click = shown()[0].actionProps!.onClick!;
-    notify.pauseActions("pointer", true);
-    await jest.advanceTimersByTimeAsync(10_000);
-
-    expect(shown()[0].actionProps).toBeUndefined();
-    click();
-    expect(callback).not.toHaveBeenCalled();
-    notify.pauseActions("pointer", false);
-  });
-
   test("once its action expires, a success counts as plain again and can be evicted", async () => {
     const { notify, shown } = load();
 

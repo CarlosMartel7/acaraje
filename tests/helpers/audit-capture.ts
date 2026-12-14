@@ -152,7 +152,6 @@ export const CAPTURE_SCENARIOS: CaptureScenario[] = [
       expect(Object.keys(record.before).sort()).toEqual(["price", "status"]);
       expect(record.before.status).toBeNull();
       expect(record.after.status).toBe("PUBLISHED");
-      expect(record.uncapturedFields).toEqual(["stock"]);
       expect(priceOf(record.before)).toBe(19.9);
       expect(priceOf(record.after)).toBe(21.5);
     },
@@ -166,9 +165,7 @@ export const CAPTURE_SCENARIOS: CaptureScenario[] = [
       const all = await events(db, contract);
       expect(all).toHaveLength(2);
       expect(all[1]).toMatchObject({ operation: "UPDATE", ...EXTERNAL });
-      expect(all[1].payload.payload).toEqual({
-        version: 1, fields: [], records: [{ key: { id: "1" }, before: {}, after: {}, uncapturedFields: expect.arrayContaining(["stock", "passwordHash", "photo"]) }],
-      });
+      expect(all[1].payload.payload).toEqual({ version: 1, fields: [], records: [{ key: { id: "1" }, before: {}, after: {} }] });
       expect(JSON.stringify(all[1].payload)).not.toContain("other-hash");
     },
   ],

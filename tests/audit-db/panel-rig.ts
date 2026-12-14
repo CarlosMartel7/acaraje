@@ -33,7 +33,7 @@ const PRODUCT_SQL: Record<Dialect, string> = {
   sqlite: `CREATE TABLE "Product" (\n  "id" INTEGER PRIMARY KEY AUTOINCREMENT,\n  "name" TEXT NOT NULL,\n  "status" TEXT\n);`,
 };
 
-const prismaSchema = (dialect: Dialect, clientDir: string, reversalFixtures: boolean) => `datasource db {
+const prismaSchema = (dialect: Dialect, clientDir: string) => `datasource db {
   provider = "${dialect}"
   url      = env("DATABASE_URL")
 }
@@ -46,15 +46,8 @@ generator client {
 model Product {
   id     Int     @id @default(autoincrement())
   name   String
-  status String?${reversalFixtures ? "\n  apiToken String?\n  attachments Attachment[]" : ""}
+  status String?
 }
-${reversalFixtures ? `
-model Attachment {
-  id        Int     @id @default(autoincrement())
-  productId Int
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
-}
-` : ""}
 
 ${auditLogPrismaModel(dialect)}
 `;
@@ -64,20 +57,6 @@ export const DETAILED: AuditCapture = { operations: ["INSERT", "UPDATE", "DELETE
 
 /** An identifier quoted for `dialect`. */
 export const q = (dialect: Dialect, name: string) => (dialect === "mysql" ? `\`${name}\`` : `"${name}"`);
-
-function productSql(dialect: Dialect, reversalFixtures: boolean): string {
-  if (!reversalFixtures) return PRODUCT_SQL[dialect];
-  const quote = (name: string) => q(dialect, name);
-  const tokenType = dialect === "mysql" ? "VARCHAR(255)" : "TEXT";
-  const products = PRODUCT_SQL[dialect].replace("\n)", `,\n  ${quote("apiToken")} ${tokenType}\n)`);
-  const engine = dialect === "mysql" ? " ENGINE=InnoDB" : "";
-  return `${products}
-CREATE TABLE ${quote("Attachment")} (
-  ${quote("id")} INT PRIMARY KEY,
-  ${quote("productId")} INT NOT NULL,
-  FOREIGN KEY (${quote("productId")}) REFERENCES ${quote("Product")} (${quote("id")}) ON DELETE CASCADE
-)${engine};`;
-}
 
 /** A provisioned database, the panel's client over it, and the panel's APIs. */
 export interface PanelRig {
@@ -107,16 +86,15 @@ function prismaInstall(): string {
  * A panel for `orm` and `api` over a fresh `dialect` database, capturing Product in Detailed mode.
  * `connections` sizes the panel client's pool: 1 makes every query reuse one connection.
  */
-export async function openPanelRig(dialect: Dialect, orm: Orm, api: ApiLayer, connections: number, options: { reversalFixtures?: boolean } = {}): Promise<PanelRig> {
+export async function openPanelRig(dialect: Dialect, orm: Orm, api: ApiLayer, connections: number): Promise<PanelRig> {
   const label = `${dialect}-${api}-${connections}-${++rigCount}`;
   const clientDir = orm === "prisma" ? path.join(prismaInstall(), `client-${label}`) : "";
-  const reversalFixtures = options.reversalFixtures ?? false;
-  const schemaText = orm === "prisma" ? prismaSchema(dialect, clientDir, reversalFixtures) : productSql(dialect, reversalFixtures);
+  const schemaText = orm === "prisma" ? prismaSchema(dialect, clientDir) : PRODUCT_SQL[dialect];
   const dir = generatedProject({ orm, api, schema: schemaText, provider: dialect });
   const parsed = orm === "prisma" ? prismaParser(schemaFile(dir, orm)) : sqlParser(schemaFile(dir, orm), SQL_DIALECT[dialect]);
   const product = parsed.models.find((model) => model.name === "Product");
-  if (!product) throw new Error("The generated schema is missing Product");
-  const table = auditTableFromModel(product, parsed.models.map((model) => model.name));
+  if (!product || parsed.models.length !== 1) throw new Error(`Expected only Product, parsed ${parsed.models.map((model) => model.name).join(", ")}`);
+  const table = auditTableFromModel(product, ["Product"]);
 
   const database = dialect === "sqlite" ? openSqlite(path.join(tempDir("panels-sqlite"), "panel.db")) : await freshDatabase(dialect, connections);
   if (orm === "prisma") {
@@ -128,7 +106,7 @@ export async function openPanelRig(dialect: Dialect, orm: Orm, api: ApiLayer, co
       env: { ...process.env, DATABASE_URL: database.url },
     });
   } else {
-    await database.exec(schemaText);
+    await database.exec(PRODUCT_SQL[dialect]);
     await database.exec(auditLogSql(dialect));
   }
   const setCapture = async (capture: AuditCapture) => {

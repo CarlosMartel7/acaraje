@@ -73,9 +73,7 @@ export function useRestoreEdit(model: string, id: string) {
         throw Object.assign(err instanceof Error ? err : new Error(String(err)), { reason: typeof reason === "string" ? reason : undefined });
       }
     },
-    onSuccess: (outcome) => {
-      // The record as stored now, for the edit form; refetched with the rest.
-      if (outcome.record) queryClient.setQueryData(trpc.crud.get.queryKey({ model, id }), outcome.record as Crud.RecordRow);
+    onSuccess: () => {
       void queryClient.invalidateQueries({
         ...trpc.crud.pathFilter(),
         predicate: (query: { queryKey: readonly unknown[] }) => (query.queryKey[1] as { input?: { model?: string } } | undefined)?.input?.model === model,
