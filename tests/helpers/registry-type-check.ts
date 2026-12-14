@@ -1,0 +1,73 @@
+import { execFileSync } from "child_process";
+import fs from "fs";
+import path from "path";
+
+import writeCardComponent from "../../templates/components/ui/card";
+import writeSkeletonComponent from "../../templates/components/ui/skeleton";
+
+const ROOT = path.join(__dirname, "..", "..");
+const TSC = path.join(ROOT, "node_modules", ".bin", "tsc");
+const STUBS_DIR = ".acaraje-type-check";
+const modules = (...segments: string[]) => path.join(ROOT, "node_modules", ...segments);
+
+/**
+ * Writes the panel files Registry components import through "@/" into `dir` (a panel root):
+ * components/ui/card.tsx and components/ui/skeleton.tsx as `acaraje init` generates them.
+ * lib/utils.ts is stubbed by its signature when type-checking (it needs clsx and tailwind-merge).
+ */
+export function writePanelBase(dir: string): void {
+  const write = (file: string, content: string) => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), content);
+  };
+  write("components/ui/card.tsx", writeCardComponent().toString());
+  write("components/ui/skeleton.tsx", writeSkeletonComponent().toString());
+}
+
+/**
+ * Type-checks React code in a panel (`dir`) the way `next build` does — strict, with the "@/"
+ * alias and the React automatic JSX runtime — against the real React, Recharts and lucide-react
+ * types this repository installs. `include` lists globs relative to the panel root. Returns ""
+ * when the compiler exits cleanly and its diagnostics otherwise.
+ */
+export function typeCheckReact(dir: string, include: string[]): string {
+  const stubs = path.join(dir, STUBS_DIR);
+  fs.mkdirSync(stubs, { recursive: true });
+  fs.writeFileSync(path.join(stubs, "utils.d.ts"), "export declare function cn(...inputs: unknown[]): string;\n");
+  const tsconfig = path.join(stubs, "tsconfig.json");
+  fs.writeFileSync(
+    tsconfig,
+    JSON.stringify({
+      compilerOptions: {
+        target: "ES2015",
+        module: "esnext",
+        moduleResolution: "bundler",
+        lib: ["ES2022", "DOM", "DOM.Iterable"],
+        jsx: "react-jsx",
+        strict: true,
+        noEmit: true,
+        skipLibCheck: true,
+        isolatedModules: true,
+        types: [],
+        typeRoots: [modules("@types")],
+        paths: {
+          "@/lib/utils": ["./utils.d.ts"],
+          "@/*": ["../*"],
+          react: [modules("@types", "react")],
+          "react/*": [modules("@types", "react", "*")],
+          "react-dom": [modules("@types", "react-dom")],
+          recharts: [modules("recharts")],
+          "lucide-react": [modules("lucide-react")],
+        },
+      },
+      include: include.map((glob) => `../${glob}`),
+    }),
+  );
+  try {
+    execFileSync(TSC, ["-p", tsconfig], { cwd: dir, encoding: "utf-8", stdio: "pipe" });
+    return "";
+  } catch (error) {
+    const failure = error as { stdout?: string; stderr?: string; status?: number };
+    return `${failure.stdout ?? ""}${failure.stderr ?? ""}` || `tsc exited with code ${failure.status}`;
+  }
+}
