@@ -12,7 +12,7 @@ import { directoryHandle, domError, type Tree } from "./helpers/fake-directory";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-whiteboard-save-"));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 writePanelBase(dir);
-generateWhiteboard(dir, "school-admin", loadCatalog());
+const generated = generateWhiteboard(dir, "school-admin", loadCatalog());
 const COMPONENTS = "app/school-admin/whiteboard/_components";
 
 const stubs = {
@@ -29,9 +29,11 @@ const stubs = {
   "next/navigation": { usePathname: () => "/school-admin/whiteboard" },
 };
 const load = (file: string) => loadRegistryModule(dir, `${COMPONENTS}/${file}`, stubs);
-const INSTANCE = { folder: "app/school-admin/whiteboard", route: "/school-admin/whiteboard" };
+const INSTANCE = { folder: "app/school-admin/whiteboard", route: "/school-admin/whiteboard", id: generated.id };
+// The instance folder as the browser sees it, with the identifier file generated with it.
+const INSTANCE_FILE = fs.readFileSync(path.join(dir, COMPONENTS, "instance.ts"), "utf-8");
 
-const instanceTree = (): Tree => ({ "_components": { "editor.tsx": "…" }, "page.tsx": "…", "layout.tsx": "…" });
+const instanceTree = (): Tree => ({ "_components": { "editor.tsx": "…", "instance.ts": INSTANCE_FILE }, "page.tsx": "…", "layout.tsx": "…" });
 
 describe("saveToProject", () => {
   const save = load("save.ts");
@@ -67,7 +69,10 @@ describe("saveToProject", () => {
     for (const chosen of [directoryHandle("school-admin", instanceTree()), directoryHandle("whiteboard", { "page.tsx": "…" })]) {
       const outcome = await save.saveToProject(INSTANCE, "page-1", "new", { picker: async () => chosen });
       expect(outcome).toMatchObject({ ok: false, reason: "wrong-folder" });
-      expect(outcome.message).toBe('Choose this Whiteboard\'s folder, "app/school-admin/whiteboard", so the page lands at app/school-admin/whiteboard/page-1/page.tsx.');
+      expect(outcome.message).toBe(
+        'Choose this Whiteboard\'s folder, "app/school-admin/whiteboard" in this project, so the page lands at app/school-admin/whiteboard/page-1/page.tsx.' +
+          " The folder you chose isn't this Whiteboard (it may be another project's).",
+      );
     }
   });
 

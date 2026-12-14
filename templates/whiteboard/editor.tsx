@@ -33,6 +33,7 @@ import { exportPage } from "./export";
 import { type ExportStatus, ExportPanel } from "./export-panel";
 import { areaStyle, cellFromPoint, gridStyle, pieceHeight } from "./geometry";
 import { Inspector } from "./inspector";
+import { WHITEBOARD_ID } from "./instance";
 import { GRID_COLUMNS, PIECES, type PieceDefinition } from "./pieces";
 import { Picker } from "./picker";
 import {
@@ -83,7 +84,7 @@ export function WhiteboardEditor() {
 
   // The editor is this instance's page.tsx, at /<panel>/<folder>, from app/<panel>/<folder>/.
   const route = usePathname();
-  const instance: WhiteboardInstance = { route, folder: "app" + route };
+  const instance: WhiteboardInstance = { route, folder: "app" + route, id: WHITEBOARD_ID };
   const target = destination(instance, routeName);
   const source = () => exportPage(board, { routeName, whiteboardRoute: route });
 

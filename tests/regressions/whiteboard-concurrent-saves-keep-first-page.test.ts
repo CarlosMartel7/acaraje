@@ -16,7 +16,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-whiteboard-concurrent
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 writePanelBase(dir);
 const instance = generateWhiteboard(dir, "school-admin", loadCatalog());
-const INSTANCE = { folder: instance.folder, route: instance.route };
+const INSTANCE = { folder: instance.folder, route: instance.route, id: instance.id };
 // save.ts imports the exporter, which reads the piece list and so every preview component.
 const stubs = {
   recharts: rechartsHost,
@@ -28,7 +28,7 @@ const stubs = {
 };
 // Each load is a separate module instance, like the editor open in two browser tabs.
 const loadSave = () => loadRegistryModule(dir, `${instance.folder}/_components/save.ts`, stubs);
-const instanceTree = (): Tree => ({ _components: { "editor.tsx": "…" } });
+const instanceTree = (): Tree => ({ _components: { "instance.ts": fs.readFileSync(path.join(dir, instance.folder, "_components/instance.ts"), "utf-8") } });
 
 // The Web Locks API (navigator.locks): one holder per name at a time, across every tab of the origin.
 function webLocks() {

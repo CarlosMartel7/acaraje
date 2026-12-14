@@ -53,7 +53,7 @@ describe("a generated Whiteboard instance", () => {
     expect(instance.route).toBe("/school-admin/whiteboard");
     expect(instance.dependencies).toEqual({ recharts: "^3.11.3", "react-is": "^19.0.0" });
     const written = fs.readdirSync(folder, { recursive: true, encoding: "utf-8" }).filter((file) => fs.statSync(path.join(folder, file)).isFile());
-    expect(written.map((file) => file.split(path.sep).join("/")).sort()).toEqual(whiteboardFiles(loadCatalog()).map((file) => file.path).sort());
+    expect(written.map((file) => file.split(path.sep).join("/")).sort()).toEqual(whiteboardFiles(loadCatalog(), instance.id).map((file) => file.path).sort());
   });
 
   test("carries preview copies identical to what `component add` installs", () => {

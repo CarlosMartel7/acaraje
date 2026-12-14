@@ -7,12 +7,14 @@ import { registrySource } from "../registry/source";
 export const writeWhiteboardSave = registrySource(`
 import { ROUTE_NAME_PATTERN } from "./export";
 
-/** This Whiteboard instance: where it lives in the project and the URL it opens at. */
+/** This Whiteboard instance: where it lives in the project, the URL it opens at, and its identifier. */
 export interface WhiteboardInstance {
   /** Project-relative folder, e.g. "app/school-admin/whiteboard". */
   folder: string;
   /** e.g. "/school-admin/whiteboard". */
   route: string;
+  /** WHITEBOARD_ID from this instance's _components/instance.ts. */
+  id: string;
 }
 
 // The parts of the File System Access API the export uses, declared here because TypeScript's DOM
@@ -23,6 +25,7 @@ export interface WritableFile {
 }
 export interface FileHandle {
   createWritable(): Promise<WritableFile>;
+  getFile(): Promise<{ text(): Promise<string> }>;
 }
 export interface DirectoryHandle {
   name: string;
@@ -78,6 +81,19 @@ async function isEmpty(directory: DirectoryHandle): Promise<boolean> {
   return true;
 }
 
+const INSTANCE_ID_PATTERN = /^export const WHITEBOARD_ID = "([0-9a-f-]{36})";$/m;
+
+/** The identifier in a folder's _components/instance.ts, or undefined when it isn't an instance. */
+async function instanceIdOf(directory: DirectoryHandle): Promise<string | undefined> {
+  try {
+    const components = await directory.getDirectoryHandle("_components");
+    const file = await (await components.getFileHandle("instance.ts")).getFile();
+    return INSTANCE_ID_PATTERN.exec(await file.text())?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
 async function exists(directory: DirectoryHandle, name: string): Promise<boolean> {
   try {
     await directory.getDirectoryHandle(name);
@@ -92,8 +108,9 @@ async function exists(directory: DirectoryHandle, name: string): Promise<boolean
 
 /**
  * Writes \`source\` to <instance>/<routeName>/page.tsx. \`directory\` is the instance folder chosen
- * earlier; without one the picker asks for it. The chosen folder must be this instance (same
- * name, with its _components/ folder), and an existing page folder is left untouched.
+ * earlier; without one the picker asks for it. The chosen folder must be this instance: same name,
+ * and the same identifier in its _components/instance.ts (another project's folder of the same
+ * name has its own). An existing page folder is left untouched.
  */
 export async function saveToProject(
   instance: WhiteboardInstance,
@@ -123,12 +140,14 @@ export async function saveToProject(
   }
 
   const instanceName = instance.folder.split("/").pop() ?? "";
-  const isInstance = directory.name === instanceName && (await exists(directory, "_components").catch(() => false));
+  const isInstance = directory.name === instanceName && (await instanceIdOf(directory)) === instance.id;
   if (!isInstance) {
     return {
       ok: false,
       reason: "wrong-folder",
-      message: 'Choose this Whiteboard\\'s folder, "' + instance.folder + '", so the page lands at ' + target.path + ".",
+      message:
+        'Choose this Whiteboard\\'s folder, "' + instance.folder + '" in this project, so the page lands at ' + target.path +
+        ". The folder you chose isn't this Whiteboard (it may be another project's).",
     };
   }
 

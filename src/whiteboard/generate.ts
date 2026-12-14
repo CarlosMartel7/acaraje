@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
 import { CatalogEntry, resolveEntries } from "../registry/contract";
@@ -12,13 +13,15 @@ import writeWhiteboardExport from "../../templates/whiteboard/export";
 import writeWhiteboardExportPanel from "../../templates/whiteboard/export-panel";
 import writeWhiteboardSave from "../../templates/whiteboard/save";
 import { writeWhiteboardPieces } from "../../templates/whiteboard/pieces";
+import { writeWhiteboardInstance } from "../../templates/whiteboard/instance";
 
 // A Whiteboard instance is one self-contained folder under the panel's routes:
 //
 //   app/<panel>/<folder>/
 //     layout.tsx          development-only guard for the editor and every exported page
 //     page.tsx            the editor
-//     _components/        the editor, its piece list, and preview copies of the catalog files
+//     _components/        the editor, its piece list, the instance's identifier (instance.ts),
+//                         and preview copies of the catalog files
 //     <page-name>/page.tsx  exported pages, added later by the developer
 //
 // Next.js never routes "_"-prefixed folders, and nothing outside the folder imports from it, so
@@ -32,14 +35,17 @@ export interface WhiteboardInstance {
   folder: string;
   /** The URL path the editor opens at: /<panel>/<folder>. */
   route: string;
+  /** The identifier generated with the instance (_components/instance.ts); exports check it. */
+  id: string;
   /** npm dependencies the preview components need. */
   dependencies: Record<string, string>;
 }
 
-/** Every file of a Whiteboard instance, relative to its folder. */
-export function whiteboardFiles(catalog: CatalogEntry[]): { path: string; content: string }[] {
+/** Every file of a Whiteboard instance with identifier `id`, relative to its folder. */
+export function whiteboardFiles(catalog: CatalogEntry[], id: string): { path: string; content: string }[] {
   const resolution = placeableResolution(catalog);
   return [
+    { path: `${PREVIEW_DIR}/instance.ts`, content: writeWhiteboardInstance(id)() },
     { path: "layout.tsx", content: writeWhiteboardLayout() },
     { path: "page.tsx", content: writeWhiteboardPage() },
     { path: `${PREVIEW_DIR}/editor.tsx`, content: writeWhiteboardEditor() },
@@ -99,11 +105,12 @@ export function generateWhiteboard(
   const relative = path.posix.join("app", panelSegment, folder);
   const target = path.join(baseDir, relative);
   if (fs.existsSync(target)) throw new Error(`${relative} already exists`);
-  const files = whiteboardFiles(catalog);
+  const id = randomUUID();
+  const files = whiteboardFiles(catalog, id);
   for (const file of files) {
     const out = path.join(target, file.path);
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, file.content, { flag: "wx" });
   }
-  return { folder: relative, route: `/${panelSegment}/${folder}`, dependencies: whiteboardDependencies(catalog) };
+  return { folder: relative, route: `/${panelSegment}/${folder}`, id, dependencies: whiteboardDependencies(catalog) };
 }
