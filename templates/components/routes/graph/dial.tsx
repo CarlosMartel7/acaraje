@@ -73,6 +73,13 @@ function drawGuides(renderer: Sigma, canvas: HTMLCanvasElement, layout: ReturnTy
   }
 }
 
+function focusSector(renderer: Sigma, layout: ReturnType<typeof dialLayout>, sector?: string) {
+  const target = layout.sectors.find(s => s.value === sector);
+  renderer.getCamera().setState(target ? {
+    x: .5 + .29 * Math.cos(target.angle), y: .5 + .29 * Math.sin(target.angle), ratio: .62,
+  } : { x: .5, y: .5, ratio: 1 });
+}
+
 export function GraphDial(props: Props) {
   const { nodes, edges, sectors, sector, selected, onSector, onTree } = props;
   const layout = useMemo(() => dialLayout(nodes, sectors), [nodes, sectors]);
@@ -84,8 +91,14 @@ export function GraphDial(props: Props) {
   const instance = useRef<Sigma | null>(null);
   const visible = useRef(true);
   const [keyboard, setKeyboard] = useState<string | null>(null);
-  useEffect(() => { visible.current = labels; }, [labels]);
-  useEffect(() => { latest.current = props; instance.current?.refresh(); }, [props]);
+  useEffect(() => {
+    visible.current = labels;
+    latest.current = props;
+    instance.current?.refresh();
+  }, [props, labels]);
+  useEffect(() => {
+    if (instance.current) focusSector(instance.current, layout, sector);
+  }, [sector, layout]);
 
   useEffect(() => {
     const element = host.current;
@@ -107,7 +120,8 @@ export function GraphDial(props: Props) {
         labelRenderedSizeThreshold: 4, labelColor: { color: getComputedStyle(element).color },
         nodeReducer: (id, data) => {
           const active = latest.current.selected === id;
-          const dim = sector !== undefined && data.sector !== sector && !active;
+          const focused = latest.current.sector;
+          const dim = focused !== undefined && data.sector !== focused && !active;
           return { ...data, size: active ? 9 : 5, color: dim ? "#94a3b855" : data.color,
             label: visible.current || active || hovered === id ? data.label : null, forceLabel: active || hovered === id, highlighted: active };
         },
@@ -120,10 +134,7 @@ export function GraphDial(props: Props) {
       renderer.on("afterRender", () => {
         if (overlay.current) drawGuides(renderer, overlay.current, layout, latest.current);
       });
-      const target = layout.sectors.find(s => s.value === sector);
-      if (target) renderer.getCamera().setState({
-        x: .5 + .29 * Math.cos(target.angle), y: .5 + .29 * Math.sin(target.angle), ratio: .62,
-      });
+      focusSector(renderer, layout, latest.current.sector);
       renderer.refresh();
     }).catch(fail);
     return () => {
@@ -132,7 +143,7 @@ export function GraphDial(props: Props) {
       instance.current?.kill();
       instance.current = null;
     };
-  }, [layout, edges, nodes, sector, failed]);
+  }, [layout, edges, nodes, failed]);
 
   if (failed) return <div role="alert" className="rounded-lg border p-4">
     Dial graphics are unavailable. <button className="underline" onClick={onTree}>Open in Tree</button>
@@ -140,7 +151,7 @@ export function GraphDial(props: Props) {
   return <section aria-label="Dial" className="min-w-0 space-y-3">
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <button type="button" className="rounded-md border px-3 py-1" onClick={() => {
-        onSector(); instance.current?.getCamera().animatedReset();
+        onSector(); instance.current?.getCamera().setState({ x: .5, y: .5, ratio: 1 });
       }}>Overview</button>
       {layout.sectors.map(s => <button type="button" key={s.value} aria-pressed={sector === s.value}
         className="flex items-center gap-2 rounded-md border px-2 py-1 aria-pressed:bg-accent" onClick={() => onSector(s.value)}>
