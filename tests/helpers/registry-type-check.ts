@@ -38,9 +38,14 @@ export function writePanelBase(dir: string): void {
  * types this repository installs. `include` lists globs relative to the panel root. Returns ""
  * when the compiler exits cleanly and its diagnostics otherwise.
  */
-export function typeCheckReact(dir: string, include: string[]): string {
+export function typeCheckReact(dir: string, include: string[], options: { declarations?: Record<string, string> } = {}): string {
   const stubs = path.join(dir, STUBS_DIR);
   fs.mkdirSync(stubs, { recursive: true });
+  // Extra modules declared by signature, e.g. "@/lib/db" without its database driver's types.
+  const declared = Object.entries(options.declarations ?? {}).map(([id, declaration], index) => {
+    fs.writeFileSync(path.join(stubs, `declared-${index}.d.ts`), declaration);
+    return [id, [`./declared-${index}.d.ts`]] as const;
+  });
   fs.writeFileSync(path.join(stubs, "utils.d.ts"), "export declare function cn(...inputs: unknown[]): string;\n");
   // The Whiteboard's layout guards its routes with notFound(); its editor reads its own URL.
   fs.writeFileSync(
@@ -65,6 +70,7 @@ export function typeCheckReact(dir: string, include: string[]): string {
         types: ["node"],
         typeRoots: [modules("@types")],
         paths: {
+          ...Object.fromEntries(declared),
           "@/lib/utils": ["./utils.d.ts"],
           "next/navigation": ["./next-navigation.d.ts"],
           "@/*": ["../*"],
@@ -73,6 +79,7 @@ export function typeCheckReact(dir: string, include: string[]): string {
           "react-dom": [modules("@types", "react-dom")],
           recharts: [modules("recharts")],
           "lucide-react": [modules("lucide-react")],
+          kysely: [modules("kysely")],
         },
       },
       include: include.map((glob) => `../${glob}`),
