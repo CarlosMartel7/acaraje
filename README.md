@@ -661,6 +661,10 @@ For a Prisma model `Subject` with `needs Subject[] @relation("Prerequisites")` a
   `via:Prerequisite.subjectId.neededId` as the edge relation and
   `via:Membership.subjectId.formationId` as the group relation. Both columns in each path must
   be declared foreign keys pointing to the corresponding tables.
+- To enable Dial, add `"dial": { "enabled": true, "categoryField": "category", "levelField": "semester", "sectors": [{ "value": "Math", "color": "#93B5FF" }] }`
+  to a graph. Both fields must be available display fields. Optional sectors are ordered
+  as listed and accept unique values and optional six-digit hex colors. Omit `dial` or
+  set it to `{ "enabled": false }` for Tree only.
 - Omit `layout` for an automatic left-to-right layout. Set `layout.columnField` to arrange
   nodes by a field such as semester. Omit `group` to use a single scope.
 - The signed-in panel's graph API projects only the configured display fields and record IDs.

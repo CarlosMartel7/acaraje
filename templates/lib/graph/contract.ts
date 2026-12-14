@@ -15,6 +15,9 @@ export type Relation =
   | { kind: "sql"; target: string; pairs: Pair[] }
   | { kind: "join"; target: string; table: string; sourcePairs: Pair[]; targetPairs: Pair[] };
 
+export type DialSector = { value: string; color?: string };
+export type DialConfig = { enabled: true; categoryField: string; levelField: string; sectors: DialSector[] };
+
 export interface GraphDefinition {
   id: string;
   label: string;
@@ -24,6 +27,7 @@ export interface GraphDefinition {
   textFields: string[];
   prismaLookup?: { table: PrismaTable; title: string; group?: PrismaMembership };
   node: { titleField: string; detailFields: string[] };
+  dial?: DialConfig | { enabled: false };
   layout?: { columnField: string };
   group?: { relation: Relation; labelField: string; idKind: IdKind; textLabel: boolean };
   limits: { initialNodes: number; nodes: number; edges: number; depth: number; search: number; groups: number };

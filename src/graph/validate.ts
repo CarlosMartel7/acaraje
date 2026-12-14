@@ -151,6 +151,11 @@ export function resolveGraphs(
     display(model, input.node.titleField, "title field");
     for (const field of input.node.detailFields) display(model, field, "detail field");
     if (input.layout) display(model, input.layout.columnField, "column field");
+    const dial = input.dial?.enabled ? input.dial : undefined;
+    if (dial) {
+      display(model, dial.categoryField, "Dial category field");
+      display(model, dial.levelField, "Dial level field");
+    }
     const relationFor = (reference: string) => {
       const relation = orm === "prisma" ? prismaRelation(model, reference, models) : sqlRelation(model.name, reference, schema);
       if (!relation || !models.has(relation.target) || (relation.kind === "join" && !models.has(relation.table))) {
@@ -183,7 +188,7 @@ export function resolveGraphs(
         if (groupId) group = { relation, labelField: input.group.labelField, idKind: groupId, textLabel };
       }
     }
-    const displayFields = new Set([input.node.titleField, ...input.node.detailFields, input.layout?.columnField]);
+    const displayFields = new Set([input.node.titleField, ...input.node.detailFields, input.layout?.columnField, dial?.categoryField, dial?.levelField]);
     const textFields = model.fields.filter((field) => displayFields.has(field.name) && isText(field.type)).map((field) => field.name);
     let prismaLookup: PrismaLookup | undefined;
     if (orm === "prisma" && start === issues.length) {
