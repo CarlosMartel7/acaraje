@@ -14,6 +14,7 @@ const reversalModel = imp("reversalModel@@/lib/crud/reversals");
 const reversalKey = imp("reversalKey@@/lib/crud/reversals");
 const ReversalError = imp("ReversalError@@/lib/crud/reversals");
 const ReversalOutcome = imp("t:ReversalOutcome@@/lib/crud/reversals");
+const reversalResponse = imp("reversalResponse@@/lib/crud/reversals");
 const ReversalRefusal = imp("t:ReversalRefusal@@/lib/crud/reversals");
 
 type Dialect = "postgresql" | "mysql" | "sqlite";
@@ -190,7 +191,7 @@ export async function restoreEdit(query: ${AuditQuery}, input: ${RestoreConfirmI
       originalEventId: input.event,
       actor,
     };
-    return { ok: true, result: await ${reverse} };
+    return { ok: true, result: ${reversalResponse}(await ${reverse}) };
   } catch (err) {
     if (err instanceof ${ReversalError}) return { ok: false, status: err.status, error: err.message, reason: err.reason };
     throw err;

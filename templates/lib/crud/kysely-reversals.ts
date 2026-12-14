@@ -21,7 +21,7 @@ const UndoTicket = imp("t:UndoTicket@@/lib/crud/undo");
 
 // Written to lib/crud/kysely-reversals.ts for orm "pure-sql": Record Restoration's inverse writes
 // (lib/crud/reversals.ts) over Kysely, in one audited transaction.
-const writeKyselyReversals = () => code`
+const writeKyselyReversals = (provider: "postgresql" | "mysql" | "sqlite") => code`
 /**
  * The foreign keys through which other tables refer to a record of \`table\`, from the schema's
  * declared relations: each referring table and its column pairs (referring column, referenced column).
@@ -33,10 +33,13 @@ export function referringKyselyKeys(table: string): { table: string; pairs: { fr
 }
 
 /** Reads a record of \`table\` and what refers to it, through \`trx\`. */
-export function kyselyUndoState(trx: ${Kysely}<any>, table: string): ${UndoState} {
+export function kyselyUndoState(trx: ${Kysely}<any>, table: string, dialect: ${DuplicationDialect}): ${UndoState} {
   return {
-    read: async (keyColumn, id) =>
-      ((await trx.selectFrom(table).selectAll().where(keyColumn, "=", id).executeTakeFirst()) as Record<string, unknown> | undefined) ?? null,
+    read: async (keyColumn, id) => {
+      const query = trx.selectFrom(table).selectAll().where(keyColumn, "=", id);
+      // SQLite serializes writes and refuses to write from a stale read snapshot.
+      return (await (dialect === "sqlite" ? query : query.forUpdate()).executeTakeFirst()) ?? null;
+    },
     referringRelations: async (_keyColumn, _id, record) => {
       const referring: string[] = [];
       for (const key of referringKyselyKeys(table)) {
@@ -55,7 +58,7 @@ export function undoableKyselyWrite<T>(db: ${Kysely}<any>, request: ${UndoableWr
   return ${undoableWrite}(
     request,
     (work) => ${withAuditEvents}(db, request.audit, work),
-    (trx) => kyselyUndoState(trx, request.model),
+    (trx) => kyselyUndoState(trx, request.model, ${JSON.stringify(provider)}),
   );
 }
 
@@ -68,7 +71,7 @@ export function redeemKyselyUndo(db: ${Kysely}<any>, id: string, actor: string |
 export function reverseKyselyChange(db: ${Kysely}<any>, request: ${ReversalRequest}, dialect: ${DuplicationDialect}): Promise<${ReversalOutcome}> {
   const table = request.model;
   const storeFor = (trx: ${Kysely}<any>): ${ReversalStore} => {
-    const state = kyselyUndoState(trx, table);
+    const state = kyselyUndoState(trx, table, dialect);
     const read = state.read;
     // MySQL has no RETURNING: the record is read back by its key, inside the same transaction.
     const readBack = async (keyColumn: string, id: unknown) => {

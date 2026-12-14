@@ -379,6 +379,7 @@ const SQL = ${JSON.stringify(statements, null, 2)};
 
 /** How long a panel write's transaction may take, triggers included (Prisma's default is 5 seconds). */
 const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 60_000 };
+type AuditTransactionOptions = { maxWait: number; timeout: number${dialect === "sqlite" ? "" : '; isolationLevel?: "ReadCommitted"'} };
 
 /**
  * \`context\` for a database that records audit events (it has an AuditLogs table), from
@@ -469,7 +470,7 @@ export async function auditedTransaction<T>(
   prisma: ${PrismaClient},
   context: AuditContext | null,
   work: (tx: ${Prisma}.TransactionClient) => Promise<T>,
-  options: { maxWait: number; timeout: number } = TRANSACTION_OPTIONS,
+  options: AuditTransactionOptions = TRANSACTION_OPTIONS,
 ): Promise<T> {
   return (await auditedTransactionEvents(prisma, context, work, options)).result;
 }
@@ -479,7 +480,7 @@ export async function auditedTransactionEvents<T>(
   prisma: ${PrismaClient},
   context: AuditContext | null,
   work: (tx: ${Prisma}.TransactionClient) => Promise<T>,
-  options: { maxWait: number; timeout: number } = TRANSACTION_OPTIONS,
+  options: AuditTransactionOptions = TRANSACTION_OPTIONS,
 ): Promise<{ result: T; events: RecordedAuditEvent[] }> {
   return ${dialect === "sqlite" ? "serially" : ""}(async () => {
     const prepared = context ? await prepareAuditContext(prisma, context) : null;
@@ -502,8 +503,9 @@ export function withAuditEvents<T>(
   prisma: ${PrismaClient},
   context: AuditContext,
   work: (tx: ${Prisma}.TransactionClient) => Promise<T>,
+  options?: AuditTransactionOptions,
 ): Promise<{ result: T; events: RecordedAuditEvent[] }> {
-  return auditedTransactionEvents(prisma, context, work);
+  return auditedTransactionEvents(prisma, context, work, options);
 }
 `;
 };

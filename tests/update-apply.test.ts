@@ -7,6 +7,8 @@ import { STAGING_DIR, cleanupStaging, newStagingDir, stageGeneratedState, verify
 import { cleanupProjects, exists, generatedProject, read, sampleSchema, snapshot, writeSchema } from "./helpers/generated-project";
 import { runCommand } from "./helpers/run-command";
 import { writeParsedTriggersFile } from "../src/triggers/parsed-triggers";
+import { auditPanel } from "./helpers/audit-panel";
+import { createSqliteKysely } from "./helpers/sqlite-kysely";
 
 // Same delegating child_process mock as tests/migration.test.ts: the command reloads its modules,
 // so the mock forwards to module-level functions. Every project command answers 0: the read-only
@@ -256,6 +258,42 @@ test("raw SQL projects update the same way", async () => {
   expect(exists(dir, "app", "api", "crud", "Review")).toBe(false);
   expect(read(dir, "lib", "parsed-schema.ts")).not.toContain('"name": "Review"');
   expect(generateRuns()).toEqual([]);
+});
+
+test("updating a tRPC panel keeps Undo reachable through its customized pre-upgrade root", async () => {
+  const dir = generatedProject({ orm: "pure-sql", api: "trpc" });
+  // The base mounted Undo under CRUD. A customized root has no separate undo router.
+  const root = 'import { router } from "./init";\nimport { crudRouter } from "./routers/crud";\nexport const appRouter = router({ crud: crudRouter });\n';
+  fs.writeFileSync(path.join(dir, "server", "trpc", "root.ts"), root);
+  fs.rmSync(path.join(dir, "server", "trpc", "routers", "undo.ts"));
+  fs.writeFileSync(path.join(dir, "server", "trpc", "routers", "crud", "index.ts"), `
+import { z } from "zod";
+import { protectedProcedure, router } from "@/server/trpc/init";
+import { panelAuditContext } from "@/lib/audit/actor";
+import { redeemPanelUndo } from "@/lib/crud/undo-redeem";
+export const crudRouter = router({
+  redeemUndo: protectedProcedure.input(z.object({ id: z.string() })).mutation(async ({ input }) =>
+    redeemPanelUndo(input.id, (await panelAuditContext("Undo")).actor)),
+});
+`);
+  writeSchema(dir, "pure-sql", sampleSchema("pure-sql").replace(/CREATE TABLE "Review" \([\s\S]*?\);\n?/, ""));
+  fs.writeFileSync(path.join(dir, "dry-run.txt"), "");
+
+  expect((await runCommand("update-schema", dir, { confirms: [true] })).exitCodes).toEqual([]);
+  expect(read(dir, "server/trpc/root.ts")).toBe(root);
+  const { db, close } = createSqliteKysely(read(dir, "database/schema.sql"));
+  try {
+    const panel = auditPanel({
+      dir, api: "trpc", model: "Category", client: { "@/lib/db": { db } },
+      readRow: (id) => db.selectFrom("Category").selectAll().where("id", "=", id).executeTakeFirstOrThrow(),
+    });
+    const created = await panel.createWithUndo({ name: "Lighting" });
+    expect(created.undo).toMatchObject({ id: expect.any(String) });
+    expect(await panel.redeemUndo(created.undo!.id, true)).toMatchObject({ status: 200, body: { operation: "DELETE" } });
+    expect(await panel.redeemUndo(created.undo!.id)).toMatchObject({ status: 404, body: { reason: "unavailable" } });
+  } finally {
+    close();
+  }
 });
 
 // The generated Audit Logs code reads the trigger catalog through lib/triggers/read.ts, so an update

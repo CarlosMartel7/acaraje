@@ -191,7 +191,7 @@ export function generateCRUD(
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
     fs.writeFileSync(path.join(libCrudDir, "prisma-duplication.ts"), writePrismaDuplication().toString())
     fs.writeFileSync(path.join(libCrudDir, "prisma-bulk-update.ts"), writePrismaBulkUpdate().toString())
-    fs.writeFileSync(path.join(libCrudDir, "prisma-reversals.ts"), writePrismaReversals().toString())
+    fs.writeFileSync(path.join(libCrudDir, "prisma-reversals.ts"), writePrismaReversals(catalogDialect(schema.datasource?.provider) ?? "postgresql").toString())
     fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
@@ -203,7 +203,7 @@ export function generateCRUD(
     fs.writeFileSync(path.join(libCrudDir, "kysely-writes.ts"), writeKyselyWrites(dbProvider).toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-bulk-update.ts"), writeKyselyBulkUpdate().toString())
-    fs.writeFileSync(path.join(libCrudDir, "kysely-reversals.ts"), writeKyselyReversals().toString())
+    fs.writeFileSync(path.join(libCrudDir, "kysely-reversals.ts"), writeKyselyReversals(dbProvider).toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }
