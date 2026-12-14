@@ -185,7 +185,7 @@ describe("the bundled chart catalog", () => {
   const pieces = CATALOG_ENTRIES.filter((entry) => entry.piece).map((entry) => ({ id: entry.id, piece: entry.piece! }));
   // Props that only restyle a chart. A variant must change how data is encoded or composed, so a
   // different finish is a prop of the same entry, never a new variant or entry.
-  const FINISH = new Set(["color", "gradient", "curved", "showGrid", "showLegend", "height", "className"]);
+  const FINISH = new Set(["color", "gradient", "curved", "showGrid", "showLegend", "hideAvatars", "height", "className"]);
 
   test("offers every agreed cartesian variant", () => {
     const variants = Object.fromEntries(pieces.map(({ id, piece }) => [id, piece.variants.map((variant) => variant.label)]));

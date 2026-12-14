@@ -15,6 +15,9 @@ import writeCalendarHeatmap from "../../templates/registry/charts/calendar-heatm
 import writeRadarChart from "../../templates/registry/charts/radar-chart";
 import writeMetricCard from "../../templates/registry/cards/metric-card";
 import writeTrendCard from "../../templates/registry/cards/trend-card";
+import writeItemList from "../../templates/registry/shared/item-list";
+import writeActivityFeed from "../../templates/registry/cards/activity-feed";
+import writeProfileCard from "../../templates/registry/cards/profile-card";
 import { CatalogEntry, EntryProvenance, JsonObject, PieceField } from "./contract";
 
 // The bundled Registry entries. Starter titles are English and school-themed; sample data is
@@ -669,5 +672,124 @@ export function Example() {
     samples: { total: 586, change: 8.5, ...SERIES_SAMPLE },
     size: { columns: 4, rows: 3 },
     minSize: { columns: 3, rows: 3 },
+  },
+};
+
+export const listFoundation: CatalogEntry = {
+  id: "list-foundation",
+  title: "List foundation",
+  description: "List rows with an avatar or icon, title, secondary line and meta text, plus an initials avatar, for feeds and composed blocks.",
+  files: [{ path: "shared/item-list.tsx", write: writeItemList }],
+  registryDependencies: [],
+  dependencies: {},
+  compatibility: { projectFiles: ["lib/utils.ts"] },
+  ownership: "project",
+  example: `import { InitialsAvatar, ItemList, ListItem } from "@/components/acaraje/shared/item-list";
+
+export function Example() {
+  return (
+    <ItemList label="Recent entries">
+      <ListItem leading={<InitialsAvatar name="Entry 1" />} title="Entry 1" description="Stage 1" meta="2 min ago" />
+    </ItemList>
+  );
+}
+`,
+  provenance: original(),
+};
+
+const ACTIVITY_SAMPLE: JsonObject[] = [
+  ["Stage 1", "2 min ago"],
+  ["Stage 2", "15 min ago"],
+  ["Stage 1", "1 h ago"],
+  ["Stage 3", "3 h ago"],
+  ["Stage 2", "Yesterday"],
+  ["Stage 1", "Yesterday"],
+  ["Stage 3", "2 days ago"],
+  ["Stage 2", "3 days ago"],
+].map(([description, time], index) => ({ title: `Entry ${index + 1}`, description, time }));
+
+export const activityFeed: CatalogEntry = {
+  id: "activity-feed",
+  title: "Activity feed",
+  description: "A compact list of recent events with initials, a description and the time, scrolling inside its card.",
+  files: [{ path: "cards/activity-feed.tsx", write: writeActivityFeed }],
+  registryDependencies: ["dashboard-foundation", "list-foundation"],
+  dependencies: {},
+  compatibility: { projectFiles: [] },
+  ownership: "project",
+  example: `import { ActivityFeedCard } from "@/components/acaraje/cards/activity-feed";
+
+export function Example() {
+  return (
+    <ActivityFeedCard
+      title="Recent Activity"
+      items={[
+        { title: "Entry 1", description: "Stage 1", time: "2 min ago" },
+        { title: "Entry 2", description: "Stage 2", time: "15 min ago" },
+      ]}
+    />
+  );
+}
+`,
+  provenance: original(`${SHADCN_STUDIO}48`, `${SHADCN_STUDIO}49`),
+  piece: {
+    family: "cards",
+    component: "ActivityFeedCard",
+    file: "cards/activity-feed.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Recent Activity", description: "Latest enrollment changes" },
+    // Hiding avatars only changes density, so it is the hideAvatars prop, not a variant.
+    variants: [{ id: "compact-list", label: "Compact list", props: {} }],
+    samples: { items: ACTIVITY_SAMPLE },
+    size: { columns: 3, rows: 3 },
+    minSize: { columns: 2, rows: 2 },
+  },
+};
+
+export const profileCard: CatalogEntry = {
+  id: "profile-card",
+  title: "Profile card",
+  description: "A person or record at a glance: initials, name and subtitle, up to three stats, and labelled details.",
+  files: [{ path: "cards/profile-card.tsx", write: writeProfileCard }],
+  registryDependencies: ["dashboard-foundation", "list-foundation"],
+  dependencies: {},
+  compatibility: { projectFiles: [] },
+  ownership: "project",
+  example: `import { ProfileCard } from "@/components/acaraje/cards/profile-card";
+
+export function Example() {
+  return (
+    <ProfileCard
+      title="Student Profile"
+      name="Entry 1"
+      subtitle="Stage 1"
+      stats={[{ label: "Series 1", value: 92 }]}
+      details={[{ label: "Entry 2", value: "Stage 2" }]}
+    />
+  );
+}
+`,
+  provenance: original(`${SHADCN_STUDIO}19`),
+  piece: {
+    family: "cards",
+    component: "ProfileCard",
+    file: "cards/profile-card.tsx",
+    fields: [TITLE, DESCRIPTION, { prop: "name", label: "Name" }, { prop: "subtitle", label: "Subtitle" }],
+    defaults: { title: "Student Profile", description: "Enrollment summary", name: "Entry 1", subtitle: "Stage 1 · Series 1" },
+    variants: [{ id: "stats-and-details", label: "Stats and details", props: {} }],
+    samples: {
+      stats: [
+        { label: "Series 1", value: 92 },
+        { label: "Series 2", value: 4 },
+        { label: "Series 3", value: 18 },
+      ],
+      details: [
+        { label: "Entry 2", value: "Stage 2" },
+        { label: "Entry 3", value: "Stage 3" },
+        { label: "Entry 4", value: "Series 4" },
+      ],
+    },
+    size: { columns: 3, rows: 3 },
+    minSize: { columns: 2, rows: 3 },
   },
 };

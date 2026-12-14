@@ -242,3 +242,46 @@ describe("the eight-column layout", () => {
     expect(findAll(tree, byType("li"))).toHaveLength(30);
   });
 });
+
+test("Activity Feed and Student Profile: added, resized, exported, scrolled when long and stacked in order on Mobile", () => {
+  const view = editor();
+  view.add(0, 0, "Activity feed");
+  view.add(3, 0, "Profile card");
+  const area = (title: string) => view.view.find(label(`Edit ${title}`), title).props.style;
+  expect(area("Recent Activity")).toEqual({ gridColumn: "1 / span 3", gridRow: "1 / span 3" });
+  expect(area("Student Profile")).toEqual({ gridColumn: "4 / span 3", gridRow: "1 / span 3" });
+
+  // Resize the feed one row taller and the profile one column wider, from the keyboard.
+  view.view.find(label("Edit Recent Activity"), "feed").props.onKeyDown({ key: "ArrowDown", shiftKey: true, preventDefault() {} });
+  view.view.find(label("Edit Student Profile"), "profile").props.onKeyDown({ key: "ArrowRight", shiftKey: true, preventDefault() {} });
+  expect(area("Recent Activity")).toEqual({ gridColumn: "1 / span 3", gridRow: "1 / span 4" });
+  expect(area("Student Profile")).toEqual({ gridColumn: "4 / span 4", gridRow: "1 / span 3" });
+
+  // The feed's body scrolls inside its fixed desktop area.
+  const feed = view.view.find(label("Edit Recent Activity"), "feed");
+  expect(feed.props.className).toContain("overflow-hidden");
+  expect(findAll(feed, byType("CardContent"))[0].props.className).toContain("overflow-y-auto");
+
+  // The export carries both, at their sizes.
+  const { exportPage } = load("export.ts");
+  const source: string = exportPage(
+    {
+      placements: [
+        { key: "a", pieceId: "activity-feed", variantId: "compact-list", column: 0, row: 0, columns: 3, rows: 4, fields: { title: "Recent Activity" }, note: "" },
+        { key: "b", pieceId: "profile-card", variantId: "stats-and-details", column: 3, row: 0, columns: 4, rows: 3, fields: { title: "Student Profile", name: "Entry 1" }, note: "" },
+      ],
+    },
+    { routeName: "page-1", whiteboardRoute: "/school-admin/whiteboard" },
+  );
+  expect(source).toContain('import { ActivityFeedCard } from "../_components/cards/activity-feed";');
+  expect(source).toContain('import { ProfileCard } from "../_components/cards/profile-card";');
+  expect(source).toContain("h-[432px] min-h-0 overflow-hidden lg:col-start-1 lg:col-span-3 lg:row-start-1 lg:row-span-4");
+
+  // Mobile: the feed (top-left) comes first, at its desktop height.
+  view.view.find((e) => e.type === "button" && textOf(e) === "mobile", "Mobile").props.onClick();
+  const stacked = findAll(view.view.find(label("Mobile preview"), "mobile"), (e) => e.props.style?.height !== undefined);
+  expect(stacked.map((e) => [textOf(e).slice(0, 15), e.props.style.height])).toEqual([
+    ["Recent Activity", 432],
+    ["Student Profile", 320],
+  ]);
+});

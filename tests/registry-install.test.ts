@@ -133,7 +133,7 @@ test("refuses unknown IDs, a folder without package.json and a project without t
   const dir = cleanPanel();
   expect(installEntries(dir, loadCatalog(), ["pie-chart", "gauge-chart"])).toEqual({
     ok: false,
-    reason: expect.stringMatching(/^Unknown component: gauge-chart\. Available: dashboard-foundation, cartesian-foundation, metric-card/),
+    reason: expect.stringMatching(/^Unknown component: gauge-chart\. Available: dashboard-foundation, .*\bpie-chart\b/),
   });
 
   fs.rmSync(path.join(dir, "components", "ui", "skeleton.tsx"));

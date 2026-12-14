@@ -2,6 +2,7 @@ import packageJson from "../../package.json";
 import { PANEL_PACKAGES } from "../../templates/config/package.json";
 import { CatalogEntry, validateCatalog } from "./contract";
 import {
+  activityFeed,
   areaChart,
   barChart,
   calendarHeatmap,
@@ -10,8 +11,10 @@ import {
   dashboardFoundation,
   funnelChart,
   lineChart,
+  listFoundation,
   metricCard,
   pieChart,
+  profileCard,
   radarChart,
   scatterChart,
   treemapChart,
@@ -25,8 +28,11 @@ export const CATALOG_VERSION: string = packageJson.version;
 export const CATALOG_ENTRIES: CatalogEntry[] = [
   dashboardFoundation,
   cartesianFoundation,
+  listFoundation,
   metricCard,
   trendCard,
+  activityFeed,
+  profileCard,
   lineChart,
   areaChart,
   comparisonChart,

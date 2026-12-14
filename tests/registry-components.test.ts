@@ -348,6 +348,42 @@ describe("the Enrollment Overview starter pieces", () => {
     expect(textOf(findAll(tree, byType("li"))[0])).toBe("Entry 1: Series 1 78, Series 2 70");
   });
 
+  test("Recent Activity lists each event with initials, description and time, and scrolls when long", () => {
+    const { ActivityFeedCard } = load("cards/activity-feed.tsx");
+    const tree = render(ActivityFeedCard, variantProps("activity-feed", "compact-list"));
+    const rows = findAll(tree, byType("li"));
+    expect(rows).toHaveLength(8);
+    expect(textOf(rows[0])).toBe("E1Entry 1Stage 12 min ago");
+    expect(findAll(rows[0], byType("time")).map((e) => textOf(e))).toEqual(["2 min ago"]);
+    expect(findAll(tree, byType("ul"))[0].props["aria-label"]).toBe("Recent Activity");
+
+    const items = Array.from({ length: 40 }, (_, index) => ({ title: `Entry ${index + 1}`, time: "Today" }));
+    const long = render(ActivityFeedCard, { title: "Recent Activity", items, hideAvatars: true });
+    expect(findAll(long, byType("li"))).toHaveLength(40);
+    expect(findAll(long, (e) => String(e.props["aria-hidden"]) === "true" && String(e.props.className).includes("rounded-full"))).toHaveLength(0);
+    expect(findAll(long, byType("CardContent"))[0].props.className).toContain("overflow-y-auto");
+
+    const empty = render(ActivityFeedCard, { title: "Recent Activity", items: [] });
+    expect(textOf(findAll(empty, (e) => e.props.role === "status")[0])).toBe("No activity yet.");
+  });
+
+  test("Student Profile shows the initials, name, subtitle, three stats and labelled details", () => {
+    const { ProfileCard } = load("cards/profile-card.tsx");
+    const tree = render(ProfileCard, variantProps("profile-card", "stats-and-details"));
+    expect(textOf(findAll(tree, byType("CardTitle"))[0])).toBe("Student Profile");
+    const lists = findAll(tree, byType("dl"));
+    expect(findAll(lists[0], byType("div")).map((e) => [textOf(findAll(e, byType("dt"))[0]), textOf(findAll(e, byType("dd"))[0])])).toEqual([
+      ["Series 1", "92"],
+      ["Series 2", "4"],
+      ["Series 3", "18"],
+    ]);
+    expect(findAll(lists[1], byType("dt")).map((e) => textOf(e))).toEqual(["Entry 2", "Entry 3", "Entry 4"]);
+    expect(textOf(tree)).toContain("E1Entry 1Stage 1 · Series 1");
+
+    const { initials } = load("shared/item-list.tsx");
+    expect(["Entry 12", "Ada Lovelace", "  ", "Ana Maria Souza"].map(initials)).toEqual(["E1", "AL", "?", "AS"]);
+  });
+
   test("a sixth series gets the neutral Other color instead of reusing the first", () => {
     const { chartColor } = load("lib/chart-theme.ts");
     expect([0, 4, 5, 9].map(chartColor)).toEqual([
