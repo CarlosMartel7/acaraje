@@ -12,6 +12,7 @@ const GraphDetails = imp("GraphDetails@@/components/routes/graph/details");
 const GraphPage = imp("t:GraphPage@@/lib/graph/contract");
 const GraphOption = imp("t:GraphOption@@/lib/graph/contract");
 const mergeGraph = imp("mergeGraph@@/lib/graph/explore");
+const keepDialSelection = imp("keepDialSelection@@/lib/graph/explore");
 const highlightGraph = imp("highlightGraph@@/lib/graph/explore");
 const Button = imp("Button@@/components/ui/button");
 
@@ -81,9 +82,9 @@ export function GraphWorkspace({ dial, switchMode, initial, graph, group, startA
   const loaded = ${useMemo}(() => {
     if (!dial) return tree;
     if (!selection || !neighborhood) return sample;
-    // Reserve space for a search result or expansion even at the cap.
-    if (!selection.expand && sample.nodes.some(n => n.id === selection.id)) return sample;
-    return ${mergeGraph}(neighborhood, sample, selection.id, graph.limits);
+    return selection.expand
+      ? ${mergeGraph}(neighborhood, sample, selection.id, graph.limits)
+      : ${keepDialSelection}(sample, neighborhood, selection.id, graph.limits);
   }, [dial, tree, sample, selection, neighborhood, graph.limits]);
 
   const selected = selection?.id ?? null;
@@ -95,6 +96,10 @@ export function GraphWorkspace({ dial, switchMode, initial, graph, group, startA
     if (selected === null && document.activeElement instanceof HTMLElement) returnFocus.current = document.activeElement;
     serial.current += 1;
     setSelection({ id, expand: center, center: center ? serial.current : 0, focus: serial.current });
+  };
+  const showSector = (next?: string) => {
+    setSector(next);
+    setSelection((current) => current?.expand ? { ...current, expand: false } : current);
   };
   const close = () => {
     setSelection(null);
@@ -125,7 +130,7 @@ export function GraphWorkspace({ dial, switchMode, initial, graph, group, startA
       {loaded.nodes.length > 0
         ? dial && graph.sectors
           ? <${GraphDial} nodes={loaded.nodes} edges={loaded.edges} sectors={graph.sectors}
-              selected={selected} paths={paths} sector={sector} onSector={setSector}
+              selected={selected} paths={paths} sector={sector} onSector={showSector}
               onTree={() => switchMode(selected ?? undefined)} onSelect={(id) => inspect(id, false)} />
           : <${GraphCanvas} nodes={loaded.nodes} edges={loaded.edges} groupedColumns={!!graph.columnField}
             selected={selected} center={selection?.center ?? 0} paths={paths}

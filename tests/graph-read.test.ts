@@ -78,7 +78,7 @@ const graph = {
   limits: { initialNodes: 2, nodes: 4, edges: 4, search: 2 },
 };
 
-function generate(api: "rest" | "trpc", orm: "prisma" | "pure-sql", limits: Partial<typeof graph.limits> = graph.limits) {
+function generate(api: "rest" | "trpc", orm: "prisma" | "pure-sql", limits: Partial<typeof graph.limits> = graph.limits, categoryField = "semester") {
   const prisma = orm === "prisma";
   const dir = generatedProject({ orm, api, schema: prisma ? graphPrisma : graphSql });
   const definition = prisma ? {
@@ -89,7 +89,7 @@ function generate(api: "rest" | "trpc", orm: "prisma" | "pure-sql", limits: Part
     DATABASE: { config: prisma ? { orm } : { orm, provider: "sqlite" } },
     GRAPH: { config: { graphs: [
       { ...definition, limits },
-      { ...definition, id: "dial", limits, dial: { enabled: true, categoryField: "semester", levelField: "id" } },
+      { ...definition, id: "dial", limits, dial: { enabled: true, categoryField, levelField: "id" } },
       ...(prisma ? [{ ...definition, id: "related-subjects", group: { relation: "needs", labelField: "title" }, limits }] : []),
     ] } },
   });
@@ -125,7 +125,7 @@ async function checkGraph(request: ReturnType<typeof graphRequest>) {
   const graph = "subjects";
   const overview = await request({ action: "overview", graph: "dial", group: "1" });
   expect(overview.page.nodes.map((n: { id: string }) => n.id)).toEqual(["1", "2", "3"]);
-  expect(overview.page.nodes[0]).toEqual({ id: "1", title: "Foundations", fields: [], category: "1", level: "1" });
+  expect(overview.page.nodes[0]).toEqual({ id: "1", title: "Foundations", fields: [], sectorKey: "1", category: "1", level: "1" });
   expect(JSON.stringify(overview)).not.toMatch(/internal|semester|Networks/);
   expect(overview.page.partial).toBe(false);
   const selected = await request({ action: "expand", graph: "dial", group: "1", id: "1" });
@@ -233,7 +233,34 @@ describe("generated bounded graph queries", () => {
         return page.nodes.map((n: { id: string }) => n.id);
       };
       expect(await ids()).toEqual(["1", "5", "4"]);
-      expect(await ids("4")).toEqual(["1", "5", "6"]);
+      expect(await ids("5")).toEqual(["1", "5", "6"]);
+    } finally {
+      await db.destroy();
+    }
+  });
+
+  test.each(["rest", "trpc"] as const)("%s focuses distinct long categories even when their displayed labels match", async (api) => {
+    const dir = generate(api, "pure-sql", { initialNodes: 1, nodes: 4 }, "title");
+    const { db } = createSqliteKysely(graphSql);
+    const prefix = "Long category ".repeat(50);
+    try {
+      await db.insertInto("Subject").values([
+        { id: 1, title: "Other" },
+        { id: 2, title: prefix + "A" },
+        { id: 3, title: "Other" },
+        { id: 4, title: prefix + "A" },
+        { id: 5, title: prefix + "B" },
+      ]).execute();
+      const request = graphRequest(dir, api, { "@/lib/db": { db } });
+      const overview = { action: "overview", graph: "dial" };
+      const first = (await request(overview)).page.nodes;
+      expect(first.map((node: { id: string }) => node.id)).toEqual(["1", "2", "5", "3"]);
+      expect(first[1].category).toEqual(first[2].category);
+      expect(first[1].sectorKey).not.toEqual(first[2].sectorKey);
+      const focused = (await request({ ...overview, sector: first[1].sectorKey })).page.nodes;
+      expect(focused.map((node: { id: string }) => node.id)).toEqual(["1", "2", "5", "4"]);
+      const expanded = (await request({ action: "expand", graph: "dial", id: "4" })).page.nodes;
+      expect(expanded[0].sectorKey).toBe(first[1].sectorKey);
     } finally {
       await db.destroy();
     }

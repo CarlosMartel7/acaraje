@@ -98,11 +98,11 @@ function searchRows(graph: ${GraphDefinition}, scope: ${Scope}, limit: number, s
 }
 
 export const graphAdapter: ${Adapter} = {
-  overview(graph, scope, limit, sector) {
+  overview(graph, scope, selection) {
     const { table, title, dial, group } = graph.prismaLookup!;
     if (!dial) throw new Error("Missing Dial columns");
     const member = group && scope.group !== undefined ? searchMembership(group, table.id, scope.group) : ${sql}\`1 = 1\`;
-    const query = ${overviewQuery}(table.name, table.id, title, dial.category, dial.level, member, limit, sector);
+    const query = ${overviewQuery}(table.name, table.id, title, dial.category, dial.level, member, selection);
     return ${runViewQuery}<${Row}>(query.compile(${viewQueryBuilder}));
   },
 

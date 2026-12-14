@@ -48,10 +48,10 @@ function columns(alias: string, fields: string[], text: string[]) {
 }
 
 export const graphAdapter: ${Adapter} = {
-  async overview(graph, scope, limit, sector) {
+  async overview(graph, scope, selection) {
     if (!graph.dial?.enabled) throw new Error("Dial is disabled");
     const query = ${overviewQuery}([graph.model], "id", graph.node.titleField, graph.dial.categoryField,
-      graph.dial.levelField, membership(graph, scope, "node"), limit, sector);
+      graph.dial.levelField, membership(graph, scope, "node"), selection);
     return (await query.execute(${db})).rows;
   },
 

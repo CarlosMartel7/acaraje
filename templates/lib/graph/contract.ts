@@ -1,9 +1,12 @@
 import { code, imp } from "ts-poet";
 
+export const DIAL_CONTRACT_MARKER = "// acaraje:graph-dial-v1";
+
 const z = imp("z@zod");
 
 export default function writeGraphContract() {
   return code`
+${DIAL_CONTRACT_MARKER}
 export type IdKind = "int" | "bigint" | "string";
 export type Pair = { from: string; to: string };
 export type PrismaTable = { name: string[]; id: string; uuid: boolean; text: Record<string, string> };
@@ -38,7 +41,7 @@ export type GraphOption = {
   id: string; label: string; model: string; grouped: boolean; sectors?: DialSector[]; columnField?: string;
   limits: { nodes: number; edges: number; depth: number };
 };
-export type GraphNode = { id: string; title: string; column?: string; category?: string | null; level?: string | null; fields: { name: string; value: string | null }[] };
+export type GraphNode = { id: string; title: string; column?: string; sectorKey?: string; category?: string | null; level?: string | null; fields: { name: string; value: string | null }[] };
 export type GraphEdge = { source: string; target: string; relation: number; incomingLabel: string; outgoingLabel: string };
 export type GraphChoice = { id: string; label: string };
 export type GraphLink = { id: string; title: string; relation: number; direction: "incoming" | "outgoing"; label: string; outsideGroup: boolean };
@@ -49,7 +52,7 @@ const recordId = ${z}.string().min(1).max(512);
 const base = { graph: ${z}.string().min(1).max(64), group: recordId.optional() };
 export const graphRequest = ${z}.discriminatedUnion("action", [
   ${z}.strictObject({ action: ${z}.literal("list") }),
-  ${z}.strictObject({ ...base, action: ${z}.literal("overview"), sector: ${z}.string().max(1024).optional() }),
+  ${z}.strictObject({ ...base, action: ${z}.literal("overview"), sector: recordId.optional() }),
   ${z}.strictObject({ ...base, action: ${z}.literal("initial") }),
   ${z}.strictObject({ ...base, action: ${z}.literal("search"), query: ${z}.string().trim().min(1).max(128) }),
   ${z}.strictObject({ ...base, action: ${z}.literal("expand"), id: recordId }),

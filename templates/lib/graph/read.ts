@@ -33,6 +33,14 @@ function choices(rows: ${Row}[], label: string): ${GraphChoice}[] {
   });
 }
 
+function dialPosition(row: ${Row}) {
+  return {
+    sectorKey: ${idText}(row.sector_key) ?? undefined,
+    category: ${displayText}(row.category) || null,
+    level: ${displayText}(row.level)?.trim() || null,
+  };
+}
+
 function nodes(graph: ${GraphDefinition}, rows: ${Row}[]): ${GraphNode}[] {
   return rows.flatMap((row) => {
     const id = ${idText}(row.id);
@@ -40,10 +48,6 @@ function nodes(graph: ${GraphDefinition}, rows: ${Row}[]): ${GraphNode}[] {
     return [{
       id,
       title: ${displayText}(row[graph.node.titleField]) || id,
-      ...(graph.dial?.enabled ? {
-        category: ${displayText}(row[graph.dial.categoryField])?.trim() || null,
-        level: ${displayText}(row[graph.dial.levelField])?.trim() || null,
-      } : {}),
       column: graph.layout ? (${displayText}(row[graph.layout.columnField]) ?? "Unassigned") : undefined,
       fields: graph.node.detailFields.map((name) => ({ name, value: ${displayText}(row[name]) })),
     }];
@@ -113,6 +117,14 @@ async function expand(graph: ${GraphDefinition}, id: ${GraphId}, scope: ${Scope}
     }
   }
   const list = [...loaded.values()];
+  if (graph.dial?.enabled) {
+    const positions = await db.overview(graph, scope, { ids: list.map((node) => node.id) });
+    for (const row of positions) {
+      const key = ${idText}(row.id);
+      const node = key === null ? undefined : loaded.get(key);
+      if (node) Object.assign(node, dialPosition(row));
+    }
+  }
   const connected = await graphEdges(graph, list);
   return { nodes: list, edges: connected.edges, links, groups: [], partial: partial || connected.partial };
 }
@@ -146,14 +158,13 @@ export async function readGraph(request: ${GraphRequest}): Promise<${GraphResult
   const overview = request.action === "overview";
   if (overview && !graph.dial?.enabled) throw new ${GraphRequestError}(400, "Dial is disabled for this graph.");
   const take = overview ? graph.limits.nodes : graph.limits.initialNodes;
-  const rows = overview ? await db.overview(graph, scope, take + 1, request.sector)
+  const rows = overview ? await db.overview(graph, scope, { limit: take + 1, sector: request.sector })
     : await db.list(graph, ${nodeFields}(graph), scope, take + 1);
   const loaded = overview ? rows.slice(0, take).flatMap((row) => {
     const id = ${idText}(row.id);
     return id === null ? [] : [{
       id, title: ${displayText}(row.title) || id, fields: [],
-      category: ${displayText}(row.category)?.trim() || null,
-      level: ${displayText}(row.level)?.trim() || null,
+      ...dialPosition(row),
     }];
   }) : nodes(graph, rows.slice(0, take));
   const connected = await graphEdges(graph, loaded);

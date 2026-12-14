@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { generateGraphConfig, GRAPH_CONFIG_FILE } from "../src/graph/generate";
-import { cleanupProjects, generatedProject, read, writeJson, writeSchema } from "./helpers/generated-project";
+import { generateGraphApi, generateGraphConfig, GRAPH_CONFIG_FILE } from "../src/graph/generate";
+import { generateComponents } from "../src/steps/generate-components";
+import { writePackageJson } from "../templates/config/package.json";
+import { cleanupProjects, generatedProject, read, snapshot, writeJson, writeSchema } from "./helpers/generated-project";
 import { runCommand } from "./helpers/run-command";
 
 const schema = `CREATE TABLE Subject (
@@ -44,4 +46,35 @@ test.each(["rest", "trpc"] as const)("update-schema publishes valid graph change
   expect(read(dir, "lib", "parsed-schema.ts")).toContain('"name": "name"');
 
   expect(await apply([])).toEqual([]);
+});
+
+test.each(["rest", "trpc"] as const)("an existing %s panel needs the Dial code and dependencies before enabling it", async (api) => {
+  const dir = generatedProject({ orm: "pure-sql", api, schema });
+  generateGraphConfig([], dir);
+  const design = JSON.parse(read(dir, "acaraje-design.json"));
+  const dial = { enabled: true, categoryField: "title", levelField: "id" };
+  writeJson(dir, "acaraje-design.json", { ...design, GRAPH: { config: { graphs: [{ ...graph, dial }] } } });
+
+  const before = snapshot(dir);
+  const rejected = await runCommand("update-schema", dir);
+  expect(rejected.exitCodes).toEqual([1]);
+  expect(rejected.output.join("\n")).toContain("does not have the Graph files and dependencies needed for Dial");
+  expect(rejected.questions).toEqual([]);
+  expect(snapshot(dir)).toEqual(before);
+
+  generateGraphApi("pure-sql", "sqlite", api, dir);
+  generateComponents("Acaraje", api, dir);
+  const beforeDependencies = snapshot(dir);
+  const missingDependencies = await runCommand("update-schema", dir);
+  expect(missingDependencies.exitCodes).toEqual([1]);
+  expect(missingDependencies.questions).toEqual([]);
+  expect(snapshot(dir)).toEqual(beforeDependencies);
+
+  const contract = path.join(dir, "lib", "graph", "contract.ts");
+  fs.writeFileSync(contract, fs.readFileSync(contract, "utf8").replace(/\r?\n/g, "\r\n"));
+  fs.writeFileSync(path.join(dir, "package.json"), writePackageJson("sqlite", api).toString());
+  fs.writeFileSync(path.join(dir, "dry-run.txt"), "");
+  const update = await runCommand("update-schema", dir, { confirms: [true, true] });
+  expect(update.exitCodes).toEqual([]);
+  expect(JSON.parse(read(dir, GRAPH_CONFIG_FILE))[0].dial).toMatchObject(dial);
 });
