@@ -7,8 +7,9 @@ import { registrySource } from "../registry/source";
 // with Shift and the arrow keys), snapping to the grid. A drop over another piece is rejected and
 // the piece stays where it was. Mobile previews the same layout stacked in reading order.
 export const writeWhiteboardEditor = registrySource(`
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
+import { usePathname } from "next/navigation";
 
 import {
   type Board,
@@ -28,10 +29,22 @@ import {
   resizedTo,
   updatePlacement,
 } from "./board";
+import { exportPage } from "./export";
+import { type ExportStatus, ExportPanel } from "./export-panel";
 import { areaStyle, cellFromPoint, gridStyle, pieceHeight } from "./geometry";
 import { Inspector } from "./inspector";
 import { GRID_COLUMNS, PIECES, type PieceDefinition } from "./pieces";
 import { Picker } from "./picker";
+import {
+  type DirectoryHandle,
+  type WhiteboardInstance,
+  destination,
+  directoryPicker,
+  downloadTsx,
+  nextFreeRouteName,
+  routeNameProblem,
+  saveToProject,
+} from "./save";
 
 type Selection = { kind: "cell"; cell: Cell } | { kind: "piece"; key: string } | null;
 type View = "desktop" | "mobile";
@@ -59,6 +72,38 @@ export function WhiteboardEditor() {
   const [message, setMessage] = useState<string | null>(null);
   const [view, setView] = useState<View>("desktop");
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [routeName, setRouteName] = useState("page-1");
+  const [exportStatus, setExportStatus] = useState<ExportStatus | null>(null);
+  const [exporting, setExporting] = useState(false);
+  // The instance folder chosen in the directory picker, reused for later exports.
+  const [directory, setDirectory] = useState<DirectoryHandle | undefined>(undefined);
+  // Known only in the browser: read after mounting so the server render matches the first client one.
+  const [canWrite, setCanWrite] = useState(false);
+  useEffect(() => setCanWrite(directoryPicker() !== undefined), []);
+
+  // The editor is this instance's page.tsx, at /<panel>/<folder>, from app/<panel>/<folder>/.
+  const route = usePathname();
+  const instance: WhiteboardInstance = { route, folder: "app" + route };
+  const target = destination(instance, routeName);
+  const source = () => exportPage(board, { routeName, whiteboardRoute: route });
+
+  const exportToProject = async () => {
+    setExporting(true);
+    const outcome = await saveToProject(instance, routeName, source(), { picker: directoryPicker(), directory });
+    setExporting(false);
+    if (outcome.ok) {
+      setDirectory(outcome.directory);
+      setExportStatus({ tone: "success", text: "Saved " + outcome.path + ". Open " + outcome.url + " to see it." });
+      setRouteName(await nextFreeRouteName(outcome.directory));
+    } else {
+      setExportStatus({ tone: outcome.reason === "cancelled" ? "info" : "error", text: outcome.message });
+    }
+  };
+
+  const download = () => {
+    downloadTsx(source());
+    setExportStatus({ tone: "info", text: "Downloaded page.tsx. Save it as " + target.path + " to open it at " + target.url + "." });
+  };
 
   const selected = selection?.kind === "piece" ? board.placements.find((placement) => placement.key === selection.key) : undefined;
   const selectedPiece = selected ? pieceById(selected.pieceId) : undefined;
@@ -178,28 +223,45 @@ export function WhiteboardEditor() {
             onSelectPiece={(key) => setSelection({ kind: "piece", key })}
             onPieceKey={onPieceKey}
           />
-          <aside className="w-full shrink-0 rounded-xl border border-border p-4 xl:sticky xl:top-6 xl:w-80">
-            {selection?.kind === "cell" ? (
-              <Picker cell={selection.cell} onPick={pick} onCancel={() => setSelection(null)} />
-            ) : selected && selectedPiece ? (
-              <Inspector
-                placement={selected}
-                piece={selectedPiece}
-                onChange={(patch) => setBoard((current) => updatePlacement(current, selected.key, patch))}
-                onRemove={() => {
-                  setBoard((current) => removePlacement(current, selected.key));
-                  setSelection(null);
-                }}
-                onClose={() => setSelection(null)}
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {board.placements.length === 0
-                  ? "Click an empty cell to add the first piece."
-                  : "Select a piece to edit it, or click an empty cell to add another."}
-              </p>
-            )}
-          </aside>
+          <div className="flex w-full shrink-0 flex-col gap-4 xl:sticky xl:top-6 xl:w-80">
+            <aside className="rounded-xl border border-border p-4">
+              {selection?.kind === "cell" ? (
+                <Picker cell={selection.cell} onPick={pick} onCancel={() => setSelection(null)} />
+              ) : selected && selectedPiece ? (
+                <Inspector
+                  placement={selected}
+                  piece={selectedPiece}
+                  onChange={(patch) => setBoard((current) => updatePlacement(current, selected.key, patch))}
+                  onRemove={() => {
+                    setBoard((current) => removePlacement(current, selected.key));
+                    setSelection(null);
+                  }}
+                  onClose={() => setSelection(null)}
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {board.placements.length === 0
+                    ? "Click an empty cell to add the first piece."
+                    : "Select a piece to edit it, or click an empty cell to add another."}
+                </p>
+              )}
+            </aside>
+            <ExportPanel
+              routeName={routeName}
+              path={target.path}
+              problem={routeNameProblem(routeName)}
+              hasPieces={board.placements.length > 0}
+              canWrite={canWrite}
+              busy={exporting}
+              status={exportStatus}
+              onRouteNameChange={(name) => {
+                setRouteName(name);
+                setExportStatus(null);
+              }}
+              onExport={exportToProject}
+              onDownload={download}
+            />
+          </div>
         </div>
       )}
     </div>

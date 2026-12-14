@@ -772,6 +772,16 @@ It never appears in the sidebar, it requires the panel's normal sign-in, and a p
 answers 404 for the editor and every page under it. Delete the folder when you no longer need it:
 nothing outside it depends on it.
 
+Click an empty cell to add a piece, drag it by its grip or resize it from its corner (or use the
+arrow keys, with Shift to resize), and switch to **Mobile** to see the same layout stacked. To keep
+a layout, name the page (`page-1` is suggested) and use **Export to Project**: in Chromium-based
+browsers you pick the instance's folder once, and the page is written to
+`app/<panel>/whiteboard/<name>/page.tsx` and opens at `/<panel>/whiteboard/<name>`. In other
+browsers, **Download TSX** saves the same `page.tsx` for you to place there. An existing page
+folder is never replaced. The exported page imports the preview copies with its sample data; it
+names the `component add` command to install the components it uses, and each agent note is a
+comment beside its piece.
+
 ### Component Registry
 
 The CLI bundles a catalog of dashboard components (charts, cards and blocks) as editable React

@@ -25,6 +25,7 @@ const stubs = {
   "@/components/ui/input": hostModule("Input"),
   "@/components/ui/select": hostModule("Select", "SelectContent", "SelectItem", "SelectTrigger", "SelectValue"),
   "@/components/ui/tabs": hostModule("Tabs", "TabsContent", "TabsList", "TabsTrigger"),
+  "next/navigation": { usePathname: () => "/school-admin/whiteboard" },
 };
 
 const load = (file: string) => loadRegistryModule(dir, `${COMPONENTS}/${file}`, stubs);

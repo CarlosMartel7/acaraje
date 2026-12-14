@@ -42,8 +42,11 @@ export function typeCheckReact(dir: string, include: string[]): string {
   const stubs = path.join(dir, STUBS_DIR);
   fs.mkdirSync(stubs, { recursive: true });
   fs.writeFileSync(path.join(stubs, "utils.d.ts"), "export declare function cn(...inputs: unknown[]): string;\n");
-  // The Whiteboard's layout guards its routes with notFound().
-  fs.writeFileSync(path.join(stubs, "next-navigation.d.ts"), "export declare function notFound(): never;\n");
+  // The Whiteboard's layout guards its routes with notFound(); its editor reads its own URL.
+  fs.writeFileSync(
+    path.join(stubs, "next-navigation.d.ts"),
+    "export declare function notFound(): never;\nexport declare function usePathname(): string;\n",
+  );
   const tsconfig = path.join(stubs, "tsconfig.json");
   fs.writeFileSync(
     tsconfig,
