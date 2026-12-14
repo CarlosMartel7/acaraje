@@ -12,6 +12,8 @@ one of these tasks:
 |---|---|
 | [`skills/versioning.md`](skills/versioning.md) | Preparing a `develop` → `master` PR, or bumping, releasing or tagging a version |
 | [`skills/public-registration.md`](skills/public-registration.md) | Adding public sign-up (self-registration) to a panel generated with Better Auth |
+| [`skills/generate-whiteboard.md`](skills/generate-whiteboard.md) | Proposing dashboards from a panel's schema and drafting them as Whiteboard preview pages |
+| [`skills/whiteboard-to-dashboard.md`](skills/whiteboard-to-dashboard.md) | Turning pages exported from a Whiteboard into real dashboards with the panel's data |
 
 ## Branches
 

@@ -784,6 +784,13 @@ folder is never replaced. The exported page imports the preview copies with its 
 names the `component add` command to install the components it uses, and each agent note is a
 comment beside its piece.
 
+Two agent skills work with the Whiteboard. [`skills/generate-whiteboard.md`](skills/generate-whiteboard.md)
+reads the schema and proposes dashboards. Once you approve them, it drafts them as preview pages in
+an instance. [`skills/whiteboard-to-dashboard.md`](skills/whiteboard-to-dashboard.md) turns
+exported pages into real dashboards: it installs the components, writes the queries, pages,
+loading states and (if you ask) sidebar entries, and leaves the Whiteboard folder for you to
+delete.
+
 ### Component Registry
 
 The CLI bundles a catalog of dashboard components (charts, cards and blocks) as editable React
