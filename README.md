@@ -753,6 +753,19 @@ the same ORM, database provider and API layer. To keep your existing panel:
    the dependencies with your package manager.
 3. Enable Dial in `acaraje-design.json`, run `npx acaraje update-schema`, and restart the panel.
 
+### Component Registry
+
+The CLI bundles a catalog of dashboard components (charts, cards and blocks) as editable React
+source. `npx acaraje component list` shows the components this CLI version ships, and
+`npx acaraje component add <id...>` copies the ones you name, with the shared files they need,
+into `components/acaraje/`. Missing npm dependencies (such as `recharts`) are added to
+`package.json`; run `npm install` afterwards.
+
+The installed files are yours. Running `component add` again reuses identical files and never
+replaces one you edited: it reports the file as a conflict and leaves it as it is. A dependency your
+project already declares is never changed; if its version may not suit the component, the command
+reports it. The command exits with an error when anything was not installed as asked.
+
 ### Data Export
 
 Each model's CRUD table has an **Export** button. It downloads every record matching the table's
