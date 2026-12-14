@@ -11,6 +11,7 @@ import writeLibCrudFilters from '../../templates/lib/crud/resolve-filters'
 import writePrismaFilters from '../../templates/lib/crud/prisma-filters'
 import writeKyselyFilters from '../../templates/lib/crud/kysely-filters'
 import writeFilterSchema from '../../templates/lib/crud/filter-schema'
+import writePageSize from '../../templates/lib/crud/page-size'
 import writeBuildFormSchema from '../../templates/lib/crud/build-form-schema'
 import writeFieldMappings from '../../templates/lib/crud/field-mappings'
 import writeFieldValues from '../../templates/lib/crud/field-values'
@@ -122,6 +123,8 @@ export function generateCRUD(
   fs.writeFileSync(path.join(libCrudDir, "resolve-filters.ts"), writeLibCrudFilters().toString())
   // Derived from lib/parsed-schema.ts, which generate-seeder writes alongside on init and update.
   fs.writeFileSync(path.join(libCrudDir, "filter-schema.ts"), writeFilterSchema().toString())
+  // How many rows a list page holds: the tables' options and the list endpoints' bound.
+  fs.writeFileSync(path.join(libCrudDir, "page-size.ts"), writePageSize().toString())
   fs.writeFileSync(path.join(libCrudDir, "build-form-schema.ts"), writeBuildFormSchema().toString())
   // The dedicated controls (file pickers, color pickers) mapped fields get, read by the record
   // forms and by the server's write validation.
@@ -191,7 +194,7 @@ export function generateCRUD(
     fs.writeFileSync(path.join(libCrudDir, "prisma-filters.ts"), writePrismaFilters().toString())
     fs.writeFileSync(path.join(libCrudDir, "prisma-duplication.ts"), writePrismaDuplication().toString())
     fs.writeFileSync(path.join(libCrudDir, "prisma-bulk-update.ts"), writePrismaBulkUpdate().toString())
-    fs.writeFileSync(path.join(libCrudDir, "prisma-reversals.ts"), writePrismaReversals().toString())
+    fs.writeFileSync(path.join(libCrudDir, "prisma-reversals.ts"), writePrismaReversals(catalogDialect(schema.datasource?.provider) ?? "postgresql").toString())
     fs.writeFileSync(path.join(libExportDir, "prisma-rows.ts"), writePrismaExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("prisma").toString())
   } else {
@@ -203,7 +206,7 @@ export function generateCRUD(
     fs.writeFileSync(path.join(libCrudDir, "kysely-writes.ts"), writeKyselyWrites(dbProvider).toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-duplication.ts"), writeKyselyDuplication().toString())
     fs.writeFileSync(path.join(libCrudDir, "kysely-bulk-update.ts"), writeKyselyBulkUpdate().toString())
-    fs.writeFileSync(path.join(libCrudDir, "kysely-reversals.ts"), writeKyselyReversals().toString())
+    fs.writeFileSync(path.join(libCrudDir, "kysely-reversals.ts"), writeKyselyReversals(dbProvider).toString())
     fs.writeFileSync(path.join(libExportDir, "kysely-rows.ts"), writeKyselyExportRows().toString())
     fs.writeFileSync(path.join(libDir, "model-store.ts"), writeModelStore("pure-sql", dbProvider).toString())
   }

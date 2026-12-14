@@ -51,6 +51,26 @@ export function useSetViewExposure() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["views"] }),
   });
 }
+
+/** The installed definition an edit starts from, with the views that read it (local panels only); idle until asked. */
+export function useViewDefinition(id: string | null) {
+  return ${useQuery}({
+    queryKey: ${queryKeys}.views.definition(id ?? ""),
+    queryFn: () => ${apiGet}<Views.Definition>(\`/api/views/definition?id=\${encodeURIComponent(id ?? "")}\`),
+    enabled: id !== null,
+    retry: false,
+  });
+}
+
+export type ViewProposalRequest = { input: Views.ProposalInput; save: boolean; expectedId?: string };
+
+/** Reviews a view change (save: false) or saves it for the CLI (save: true). Local panels only; nothing runs the SQL. */
+export function useProposeView() {
+  return ${useMutation}({
+    mutationFn: (request: ViewProposalRequest) =>
+      ${apiMutate}<Views.ProposalReview>("/api/views/proposal", { method: "POST", body: request }),
+  });
+}
 `.toString({ prefix: '"use client";' });
 
 export default writeUseViewsHook;

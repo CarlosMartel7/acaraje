@@ -46,7 +46,7 @@ generator client {
 model Product {
   id     Int     @id @default(autoincrement())
   name   String
-  status String?${reversalFixtures ? "\n  apiToken String?\n  attachments Attachment[]" : ""}
+  status String?${reversalFixtures ? "\n  apiToken String?\n  createdAt DateTime?\n  largeCount BigInt?\n  attachments Attachment[]" : ""}
 }
 ${reversalFixtures ? `
 model Attachment {
@@ -69,7 +69,7 @@ function productSql(dialect: Dialect, reversalFixtures: boolean): string {
   if (!reversalFixtures) return PRODUCT_SQL[dialect];
   const quote = (name: string) => q(dialect, name);
   const tokenType = dialect === "mysql" ? "VARCHAR(255)" : "TEXT";
-  const products = PRODUCT_SQL[dialect].replace("\n)", `,\n  ${quote("apiToken")} ${tokenType}\n)`);
+  const products = PRODUCT_SQL[dialect].replace("\n)", `,\n  ${quote("apiToken")} ${tokenType},\n  ${quote("createdAt")} ${tokenType},\n  ${quote("largeCount")} BIGINT\n)`);
   const engine = dialect === "mysql" ? " ENGINE=InnoDB" : "";
   return `${products}
 CREATE TABLE ${quote("Attachment")} (

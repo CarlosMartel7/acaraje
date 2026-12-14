@@ -162,7 +162,8 @@ export function useCrudDeleteWithUndo(model: string) {
 }
 
 /**
- * Redeems an Undo ticket (undo.redeem). A refusal throws an Error whose reason says why
+ * Redeems an Undo ticket through the CRUD router that existing panels already mount.
+ * A refusal throws an Error whose reason says why
  * (unavailable, changed, key-in-use, related-records, ...). Success refreshes the model's lists
  * and records, and the reversed record's history.
  */
@@ -174,7 +175,7 @@ export function useCrudUndo(model: string) {
   return ${useMutation}({
     mutationFn: async (ticketId: string) => {
       try {
-        return (await trpcClient.undo.redeem.mutate({ id: ticketId })) as unknown as ${ReversalOutcome};
+        return (await trpcClient.crud.redeemUndo.mutate({ id: ticketId })) as unknown as ${ReversalOutcome};
       } catch (err) {
         const reason = (err as { data?: { reason?: unknown } } | null)?.data?.reason;
         throw Object.assign(err instanceof Error ? err : new Error(String(err)), { reason: typeof reason === "string" ? reason : undefined });

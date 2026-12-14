@@ -12,6 +12,8 @@ const seedRouter = imp("seedRouter@@/server/trpc/routers/seed")
 const driveRouter = imp("driveRouter@@/server/trpc/routers/drive")
 const triggersRouter = imp("triggersRouter@@/server/trpc/routers/triggers")
 const auditRouter = imp("auditRouter@@/server/trpc/routers/audit")
+const presetsRouter = imp("presetsRouter@@/server/trpc/routers/presets")
+const viewChangesRouter = imp("viewChangesRouter@@/server/trpc/routers/view-changes")
 const undoRouter = imp("undoRouter@@/server/trpc/routers/undo")
 
 export const writeTrpcRoot = () => code`
@@ -29,6 +31,8 @@ export const appRouter = ${router}({
   drive: ${driveRouter},
   triggers: ${triggersRouter},
   audit: ${auditRouter},
+  presets: ${presetsRouter},
+  viewChanges: ${viewChangesRouter},
   undo: ${undoRouter},
 });
 

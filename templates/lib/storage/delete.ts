@@ -10,6 +10,7 @@ import { get${id}Storage } from "./storage";
 import { delete${id}FolderRecursive } from "./folders";
 import { deletableFolderPrefix } from "./paths";
 import { PartialDeletionError, StorageRequestError } from "./errors";
+import { assertDeletable } from "./protected";
 
 export interface StorageDeletion {
   /** Exact object paths. */
@@ -19,9 +20,10 @@ export interface StorageDeletion {
 }
 
 /**
- * Deletes the selected files and folders. A blank file path, or a blank or root folder, rejects the
- * whole request before anything is deleted. Every item is then attempted: if all of them fail
- * the same way, that error is thrown; if only some fail, PartialDeletionError lists what remains.
+ * Deletes the selected files and folders. A blank file path, a blank or root folder, or a protected
+ * file (or a folder holding one) rejects the whole request before anything is deleted. Every item
+ * is then attempted: if all of them fail the same way, that error is thrown; if only some fail,
+ * PartialDeletionError lists what remains.
  */
 export async function deleteStorageSelection({ files, folders }: StorageDeletion): Promise<void> {
   if (files.length === 0 && folders.length === 0) {
@@ -35,6 +37,8 @@ export async function deleteStorageSelection({ files, folders }: StorageDeletion
     if (!prefix) throw new StorageRequestError("The storage root can't be deleted: choose a folder");
     return prefix;
   });
+  // The panel's own files (lib/storage/protected.ts) are never removed, alone or with their folder.
+  assertDeletable({ files, folders });
 
   const storage = get${id}Storage();
   const remaining: string[] = [];

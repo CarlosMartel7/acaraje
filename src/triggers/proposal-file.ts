@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { z } from "zod";
 
+import { MigrationKind, PreparedMigration, findPreparedMigration as findMigration, writeMigrationFile } from "../shared/sql-migration";
 import { UpdateConfig } from "../update/config";
 import { TRIGGER_DIALECTS } from "./catalog";
 
@@ -63,42 +64,13 @@ export function describeProposal(proposal: Triggers.Proposal): string {
 
 // --- Migration files --------------------------------------------------------------------------
 
-export type PreparedMigration = {
-  /** Project-relative path of the SQL file, with forward slashes. */
-  file: string;
-  /** The Prisma migration's name (its folder) when the project keeps Prisma migrations. */
-  prismaMigration: string | null;
-};
+export type { PreparedMigration };
 
-const migrationName = (id: string, now: Date) =>
-  `${now.toISOString().replace(/[-:T]/g, "").slice(0, 14)}_acaraje_triggers_${id}`;
-
-/**
- * Where trigger migrations go: a Prisma migration in prisma/migrations when the project keeps them,
- * so every database that runs the project's migrations gets it; otherwise a SQL file in a
- * trigger-migrations folder next to the schema, for the project's own workflow.
- */
-function migrationsDir(config: UpdateConfig): { dir: string; prisma: boolean } {
-  const schemaDir = path.dirname(config.schemaFile);
-  const prismaMigrations = path.join(schemaDir, "migrations");
-  if (config.orm === "prisma" && fs.existsSync(prismaMigrations)) return { dir: prismaMigrations, prisma: true };
-  return { dir: path.join(schemaDir, "trigger-migrations"), prisma: false };
-}
-
-const relative = (baseDir: string, file: string) => path.relative(baseDir, file).split(path.sep).join("/");
+const TRIGGER_MIGRATIONS: MigrationKind = { tag: "triggers", folder: "trigger-migrations" };
 
 /** The migration `acaraje triggers prepare` already wrote for this proposal, if any. */
 export function findPreparedMigration(config: UpdateConfig, id: string, baseDir: string = process.cwd()): PreparedMigration | undefined {
-  const { dir, prisma } = migrationsDir(config);
-  if (!fs.existsSync(dir)) return undefined;
-  const suffix = `_acaraje_triggers_${id}`;
-  for (const entry of fs.readdirSync(dir).sort()) {
-    if (prisma && entry.endsWith(suffix) && fs.existsSync(path.join(dir, entry, "migration.sql"))) {
-      return { file: relative(baseDir, path.join(dir, entry, "migration.sql")), prismaMigration: entry };
-    }
-    if (!prisma && entry.endsWith(`${suffix}.sql`)) return { file: relative(baseDir, path.join(dir, entry)), prismaMigration: null };
-  }
-  return undefined;
+  return findMigration(config, TRIGGER_MIGRATIONS, id, baseDir);
 }
 
 /** The SQL file for a proposal: its statements, each ending with a semicolon, under a header saying what it is. */
@@ -117,14 +89,7 @@ export function migrationSql(proposal: Triggers.Proposal): string {
 export function writeMigration(
   config: UpdateConfig,
   proposal: Triggers.Proposal,
-  { baseDir = process.cwd(), now = new Date() }: { baseDir?: string; now?: Date } = {},
+  options: { baseDir?: string; now?: Date } = {},
 ): PreparedMigration & { created: boolean } {
-  const existing = findPreparedMigration(config, proposal.id, baseDir);
-  if (existing) return { ...existing, created: false };
-  const { dir, prisma } = migrationsDir(config);
-  const name = migrationName(proposal.id, now);
-  const file = prisma ? path.join(dir, name, "migration.sql") : path.join(dir, `${name}.sql`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, migrationSql(proposal));
-  return { file: relative(baseDir, file), prismaMigration: prisma ? name : null, created: true };
+  return writeMigrationFile(config, TRIGGER_MIGRATIONS, proposal.id, migrationSql(proposal), options);
 }

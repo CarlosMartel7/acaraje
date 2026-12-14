@@ -76,6 +76,9 @@ async function checkReference({ reference, mapping }: ReferenceCheck, lookups: F
   const problem = ${storagePathProblem}(reference);
   if (problem) return { message: \`"\${reference}" \${problem}\` };
 
+  if (reference === "acaraje" || reference === "acaraje/presets" || reference.startsWith("acaraje/presets/")) {
+    return { message: \`"\${reference}" is not available through Drive\` };
+  }
   let info: Storage.StoredFileInfo | null;
   try {
     info = await readFileInfo(reference, lookups);

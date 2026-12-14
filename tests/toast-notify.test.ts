@@ -7,6 +7,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { Toast as BaseToast } from "@base-ui/react/toast";
 
 import writeNotify from "../templates/lib/notify";
 import { loadGeneratedModule } from "./helpers/generated-module";
@@ -22,23 +23,26 @@ type Toast = {
   onClose?: () => void;
 };
 
-function fakeManager() {
+function fakeManager(changed: (toasts: Toast[]) => void) {
   const toasts = new Map<string, Toast>();
   return {
     toasts,
     add(options: Toast) {
       toasts.set(options.id, { ...options });
+      changed([...toasts.values()]);
       return options.id;
     },
     update(id: string, updates: Partial<Toast>) {
       const toast = toasts.get(id);
       if (toast) Object.assign(toast, updates);
+      changed([...toasts.values()]);
     },
     close(id: string) {
       const toast = toasts.get(id);
       if (!toast) return;
       toasts.delete(id);
       toast.onClose?.();
+      changed([...toasts.values()]);
     },
   };
 }
@@ -50,7 +54,7 @@ afterAll(() => fs.rmSync(appDir, { recursive: true, force: true }));
 
 // A fresh module (and so a fresh manager and registry) per test.
 function load() {
-  const manager = fakeManager();
+  const manager = fakeManager((toasts) => mod.notify.syncActionVisibility(toasts));
   const mod = loadGeneratedModule(appDir, "lib/notify.ts", {
     "@base-ui/react/toast": { Toast: { createToastManager: () => manager } },
   });
@@ -243,8 +247,8 @@ describe("action", () => {
 
     notify.success({ title: "Record deleted", action: { label: "Undo", onClick: callback, offerMs: 5000, expiresAt: Date.now() + 58_000 } });
     const [toast] = shown();
-    // The toast stays at least as long as the window it offers.
-    expect(toast.timeout).toBe(5000);
+    // Base UI's normal timeout is disabled while notify owns the offer window.
+    expect(toast.timeout).toBe(0);
 
     await jest.advanceTimersByTimeAsync(3000);
     notify.pauseActions("pointer", true);
@@ -300,4 +304,67 @@ describe("action", () => {
 
     expect(shown().map((t) => t.title)).toEqual(["e1", "e2", "e3"]);
   });
+
+  test("an action expiring while the stack is full yields its slot without another toast", async () => {
+    const { notify, shown } = load();
+    notify.error("Earlier error");
+    notify.error("Another error");
+    notify.error("Third error");
+    notify.success({ title: "Deleted", action: { label: "Undo", onClick: () => {}, expiresAt: Date.now() + 1000 } });
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(shown().map((toast) => toast.title)).toEqual(["Earlier error", "Another error", "Third error"]);
+  });
+});
+
+test("a Loading toast settling to a plain success yields its slot", async () => {
+  const { notify, shown } = load();
+  notify.error("Earlier error");
+  notify.error("Another error");
+  notify.error("Third error");
+  const work = notify.track(settleAfter(500, null), { loading: "Loading", success: "Saved", error: "Failed" });
+  await jest.advanceTimersByTimeAsync(300);
+  expect(shown()).toHaveLength(4);
+  await jest.advanceTimersByTimeAsync(200);
+  await work;
+  expect(shown().map((toast) => toast.title)).toEqual(["Earlier error", "Another error", "Third error"]);
+});
+
+test("the real Base UI store preserves the visible Undo time when a toast is pushed out of the stack", async () => {
+  // ToastStore owns the same visibility and timeout behavior that Toast.Provider uses.
+  const { ToastStore } = require(path.join(path.dirname(require.resolve("@base-ui/react/toast")), "store.js"));
+  const store = new ToastStore({ toasts: [], limit: 3, timeout: 4000, isWindowFocused: true, viewport: null });
+  const { notify, toastManager } = loadGeneratedModule(appDir, "lib/notify.ts", { "@base-ui/react/toast": { Toast: BaseToast } });
+  const unsubscribeManager = toastManager[" subscribe"]((event: { action: string; options: any }) => {
+    if (event.action === "add") store.addToast(event.options);
+    if (event.action === "update") store.updateToast(event.options.id, event.options.updates);
+    if (event.action === "close") store.closeToast(event.options.id);
+  });
+  const unsubscribeStore = store.subscribe(() => notify.syncActionVisibility(store.state.toasts));
+  let undoId: string;
+  const active = () => store.state.toasts.find((item: Toast) => item.id === undoId);
+  const document = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { activeElement: null } });
+  try {
+    const undo = { label: "Undo", onClick: jest.fn(), offerMs: 5000, expiresAt: Date.now() + 60_000 };
+    undoId = notify.success({ title: "Deleted", action: undo });
+    await jest.advanceTimersByTimeAsync(1000);
+    notify.error("First");
+    notify.error("Second");
+    const newest = notify.error("Third");
+    expect(active()).toMatchObject({ limited: true });
+    await jest.advanceTimersByTimeAsync(6000);
+    expect(active()).toMatchObject({ limited: true, actionProps: { children: "Undo" } });
+    notify.close(newest);
+    expect(active()).toMatchObject({ limited: false });
+    await jest.advanceTimersByTimeAsync(3999);
+    expect(active().actionProps).toBeDefined();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(active().actionProps).toBeUndefined();
+  } finally {
+    unsubscribeStore();
+    unsubscribeManager();
+    store.clearTimers();
+    if (document) Object.defineProperty(globalThis, "document", document);
+    else Reflect.deleteProperty(globalThis, "document");
+  }
 });

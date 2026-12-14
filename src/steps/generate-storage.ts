@@ -8,6 +8,7 @@ import writeStorageDelete from '../../templates/lib/storage/delete'
 import writeStorageUpload from '../../templates/lib/storage/upload'
 import writeStorageDelivery from '../../templates/lib/storage/delivery'
 import writeStorageFileUrl from '../../templates/lib/storage/file-url'
+import writeStorageProtected, { INSTALLATION_FILE, newInstallationFile } from '../../templates/lib/storage/protected'
 import writeDriveFile from '../../templates/api/drive/file/route'
 import writeMinioConfig from '../../templates/lib/storage/minio/config'
 import writeMinioStorage from '../../templates/lib/storage/minio/storage'
@@ -74,6 +75,12 @@ export function generateStorage(settings: StorageSettings, api: ApiLayer = "rest
   fs.writeFileSync(path.join(libDir, "upload.ts"), writeStorageUpload(storage).toString())
   fs.writeFileSync(path.join(libDir, "delivery.ts"), writeStorageDelivery(storage).toString())
   fs.writeFileSync(path.join(libDir, "file-url.ts"), writeStorageFileUrl().toString())
+  // The panel's own stored files (the preset document), which Drive never writes or deletes. They are
+  // named after this installation's id, created once and kept, so installations sharing a store
+  // keep separate files.
+  fs.writeFileSync(path.join(libDir, "protected.ts"), writeStorageProtected().toString())
+  const installationFile = path.join(baseDir, INSTALLATION_FILE)
+  if (!fs.existsSync(installationFile)) fs.writeFileSync(installationFile, newInstallationFile())
   for (const [fileName, code] of Object.entries(driverFiles(settings))) {
     fs.writeFileSync(path.join(libDir, fileName), code.toString())
   }

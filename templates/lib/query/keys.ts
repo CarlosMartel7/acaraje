@@ -12,6 +12,7 @@ export const queryKeys = {
   views: {
     list: ["views", "list"] as const,
     rows: (id: string, params: Record<string, unknown>) => ["views", "rows", id, params] as const,
+    definition: (id: string) => ["views", "definition", id] as const,
   },
   stats: ["stats"] as const,
   triggers: {
@@ -33,6 +34,10 @@ export const queryKeys = {
   seed: {
     counts: ["seed", "counts"] as const,
     config: ["seed", "config"] as const,
+  },
+  presets: {
+    all: ["presets"] as const,
+    list: (source: string) => ["presets", "list", source] as const,
   },
   audit: {
     list: (params: Record<string, unknown>) => ["audit", "list", params] as const,

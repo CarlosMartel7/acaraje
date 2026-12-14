@@ -261,7 +261,7 @@ describe("a failed read", () => {
     expect(await readAfter(`DROP VIEW "CustomerDirectory"`)).toEqual({
       ok: false,
       status: 500,
-      error: "The view CustomerDirectory is no longer in the database. Run `npx acaraje update-schema` to synchronize the panel's views.",
+      error: "The view CustomerDirectory is no longer in the database. Run `npx acaraje views sync` (or `npx acaraje update-schema`) to synchronize the panel's views.",
       failure: { kind: "drift", message: expect.any(String), synchronize: true },
     });
   });
@@ -270,7 +270,7 @@ describe("a failed read", () => {
     const result = await readAfter(`DROP VIEW "CustomerDirectory"; CREATE VIEW "CustomerDirectory" AS SELECT "tier", "email" AS "mail" FROM "Customer";`);
     expect(result.failure).toEqual({
       kind: "drift",
-      message: "The columns of CustomerDirectory changed since the panel last synchronized (now: tier, mail). Run `npx acaraje update-schema` to synchronize the panel's views.",
+      message: "The columns of CustomerDirectory changed since the panel last synchronized (now: tier, mail). Run `npx acaraje views sync` (or `npx acaraje update-schema`) to synchronize the panel's views.",
       synchronize: true,
     });
   });
@@ -325,7 +325,7 @@ describe("a view replaced by a table of the same name", () => {
 DROP VIEW "CustomerDirectory";
 CREATE TABLE "CustomerDirectory" AS SELECT "tier", "email", "joined" FROM "Customer";
 `;
-  const REFUSAL = "The view CustomerDirectory is no longer a view in the database. Run `npx acaraje update-schema` to synchronize the panel's views.";
+  const REFUSAL = "The view CustomerDirectory is no longer a view in the database. Run `npx acaraje views sync` (or `npx acaraje update-schema`) to synchronize the panel's views.";
   let snapshot: SchemaMetadata.ViewSnapshot;
   beforeAll(async () => {
     snapshot = await snapshotOf(DDL);

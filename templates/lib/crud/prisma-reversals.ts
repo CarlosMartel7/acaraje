@@ -1,6 +1,7 @@
 import { code, imp } from "ts-poet";
 
 const reverseChange = imp("reverseChange@@/lib/crud/reversals");
+const auditColumnOf = imp("auditColumnOf@@/lib/crud/reversals");
 const ReversalRequest = imp("t:ReversalRequest@@/lib/crud/reversals");
 const ReversalOutcome = imp("t:ReversalOutcome@@/lib/crud/reversals");
 const ReversalStore = imp("t:ReversalStore@@/lib/crud/reversals");
@@ -16,7 +17,12 @@ const UndoTicket = imp("t:UndoTicket@@/lib/crud/undo");
 
 // Written to lib/crud/prisma-reversals.ts for orm "prisma": Record Restoration's inverse writes
 // (lib/crud/reversals.ts) over Prisma, in one audited interactive transaction.
-const writePrismaReversals = () => code`
+const writePrismaReversals = (dialect: "postgresql" | "mysql" | "sqlite") => code`
+${dialect === "sqlite" ? "" : code`
+// Read the current mapped values after acquiring the lock, including under MySQL's default isolation.
+const REVERSAL_TRANSACTION = { maxWait: 10_000, timeout: 60_000, isolationLevel: "ReadCommitted" as const };
+`}
+
 function delegateOf(model: string): string {
   return model.charAt(0).toLowerCase() + model.slice(1);
 }
@@ -40,7 +46,18 @@ export function referringPrismaRelations(model: string): { name: string; list: b
 export function prismaUndoState(tx: any, model: string): ${UndoState} {
   const delegate = delegateOf(model);
   return {
-    read: (keyColumn, id) => tx[delegate].findUnique({ where: { [keyColumn]: id } }),
+    read: ${dialect === "sqlite" ? code`(keyColumn, id) => tx[delegate].findUnique({ where: { [keyColumn]: id } })` : code`async (keyColumn, id) => {
+      const definition = ${parsedSchema}.models.find((candidate) => candidate.name === model)!;
+      const key = definition.fields.find((field) => field.name === keyColumn)!;
+      const delimiter = ${JSON.stringify(dialect === "postgresql" ? '"' : "`")};
+      const quote = (name: string) => delimiter + name.split(delimiter).join(delimiter + delimiter) + delimiter;
+      const table = [definition.table?.schema, definition.mapName ?? model].filter((part): part is string => !!part).map(quote).join(".");
+      const column = quote(${auditColumnOf}(key));
+      const bind = ${dialect === "postgresql" ? code`key.attributes.includes("@db.Uuid") ? "$1::uuid" : key.attributes.includes("@db.Citext") ? "$1::citext" : "$1"` : code`"?"`};
+      // Hold the physical row before reading it through Prisma for its mapped fields and types.
+      const locked = await tx.$queryRawUnsafe("SELECT 1 AS locked FROM " + table + " WHERE " + column + " = " + bind + " FOR UPDATE", id);
+      return locked.length ? tx[delegate].findUnique({ where: { [keyColumn]: id } }) : null;
+    }`},
     referringRelations: async (keyColumn, id) => {
       const relations = referringPrismaRelations(model);
       if (relations.length === 0) return [];
@@ -60,7 +77,7 @@ export function prismaUndoState(tx: any, model: string): ${UndoState} {
 export function undoablePrismaWrite<T>(prisma: any, request: ${UndoableWrite}<any, T>): Promise<{ result: T; undo: ${UndoTicket} | null }> {
   return ${undoableWrite}(
     request,
-    (work) => ${withAuditEvents}(prisma, request.audit, work),
+    (work) => ${withAuditEvents}(prisma, request.audit, work${dialect === "sqlite" ? "" : ", request.undoable ? REVERSAL_TRANSACTION : undefined"}),
     (tx) => prismaUndoState(tx, request.model),
   );
 }
@@ -88,7 +105,7 @@ export function reversePrismaChange(prisma: any, request: ${ReversalRequest}): P
   });
 
   return ${reverseChange}(request, {
-    transaction: (audit, work) => ${auditedTransaction}(prisma, audit, (tx: any) => work(storeFor(tx))),
+    transaction: (audit, work) => ${auditedTransaction}(prisma, audit, (tx: any) => work(storeFor(tx))${dialect === "sqlite" ? "" : ", REVERSAL_TRANSACTION"}),
     describeError: ${describePrismaError},
   });
 }

@@ -15,6 +15,35 @@ export interface ExportListState {
   search: string;
   sortField: string;
   sortOrder: Crud.SortOrder;
+  /** The columns the table shows, in its order: what "visible" exports. Absent: the source's default visible columns. */
+  columns?: string[];
+}
+
+/** Where an export is requested, and how its file is named when the server doesn't say. */
+export interface ExportTarget {
+  endpoint: string;
+  name: string;
+}
+
+/** A model's export: /api/export/[model]. */
+export function modelExportTarget(model: string): ExportTarget {
+  return { endpoint: "/api/export/" + encodeURIComponent(model), name: model };
+}
+
+/** A view page's export: /api/views/export?view=<id>. */
+export function viewExportTarget(view: { id: string; name: string }): ExportTarget {
+  return { endpoint: "/api/views/export?view=" + encodeURIComponent(view.id), name: view.name };
+}
+
+/**
+ * What previewExport and downloadExport export: a target, or a model's name. update-schema rewrites
+ * this file but never a panel's components, so Export dialogs generated before export targets
+ * existed still call these with the model's name, and keep working.
+ */
+export type ExportOf = ExportTarget | string;
+
+function targetOf(of: ExportOf): ExportTarget {
+  return typeof of === "string" ? modelExportTarget(of) : of;
 }
 
 export interface ExportChoice {
@@ -44,11 +73,13 @@ function bodyOf(list: ExportListState, choice: ExportChoice, preview: boolean) {
     search: list.search,
     sortField: list.sortField || undefined,
     sortOrder: list.sortOrder,
+    // "All fields" keeps its own columns; "visible" follows the table.
+    columnKeys: choice.columns === "visible" && list.columns && list.columns.length > 0 ? list.columns : undefined,
   };
 }
 
-async function post(model: string, body: unknown): Promise<Response> {
-  const res = await fetch("/api/export/" + encodeURIComponent(model), {
+async function post(target: ExportTarget, body: unknown): Promise<Response> {
+  const res = await fetch(target.endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -60,8 +91,8 @@ async function post(model: string, body: unknown): Promise<Response> {
 }
 
 /** How many rows the export would hold, and the server's limit. Generates nothing. */
-export async function previewExport(model: string, list: ExportListState, choice: ExportChoice): Promise<{ matching: number; limit: number }> {
-  const res = await post(model, bodyOf(list, choice, true));
+export async function previewExport(of: ExportOf, list: ExportListState, choice: ExportChoice): Promise<{ matching: number; limit: number }> {
+  const res = await post(targetOf(of), bodyOf(list, choice, true));
   return res.json();
 }
 
@@ -74,10 +105,11 @@ function filenameOf(res: Response, fallback: string): string {
  * Generates the export and, once the whole file has arrived, starts the browser download.
  * Resolves with the number of rows the file holds.
  */
-export async function downloadExport(model: string, list: ExportListState, choice: ExportChoice): Promise<{ rows: number; filename: string }> {
-  const res = await post(model, bodyOf(list, choice, false));
+export async function downloadExport(of: ExportOf, list: ExportListState, choice: ExportChoice): Promise<{ rows: number; filename: string }> {
+  const target = targetOf(of);
+  const res = await post(target, bodyOf(list, choice, false));
   const blob = await res.blob();
-  const filename = filenameOf(res, model + "." + choice.format);
+  const filename = filenameOf(res, target.name + "." + choice.format);
 
   const url = URL.createObjectURL(blob);
   try {

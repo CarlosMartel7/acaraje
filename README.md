@@ -593,14 +593,15 @@ duplicate, delete, seed or import for a view, and nothing on the page writes to 
   other sortable column in the view's order, and the page says so. Pages are read with an offset:
   rows that change while you page through may repeat or be skipped, and rows equal in every sortable
   column may swap places.
-- **When the database changes:** the pages read `lib/parsed-views.ts`, which only `acaraje init` and
-  `acaraje update-schema` refresh. If reading a view fails while the panel runs with `next dev`, the
-  page checks the database catalog to say why: the view was dropped or its columns changed (run
-  `npx acaraje update-schema`), or the database can't be reached. A deployed panel doesn't run those
+- **When the database changes:** the pages read `lib/parsed-views.ts`, which `acaraje init`,
+  `acaraje update-schema`, `acaraje views sync` and `acaraje views apply` refresh. If reading a view
+  fails while the panel runs with `next dev`, the page checks the database catalog to say why: the
+  view was dropped or its columns changed (run `npx acaraje views sync`), or the database can't be
+  reached. A deployed panel doesn't run those
   checks: it says the view couldn't be read and logs the error on the server. Every read, deployed or
   not, also confirms that the name still belongs to a view: if a table (or anything else) was created
-  under it, the page refuses to read it and asks you to run `npx acaraje update-schema`, because a
-  table may hold rows the view never showed.
+  under it, the page refuses to read it and asks you to synchronize (`npx acaraje views sync`),
+  because a table may hold rows the view never showed.
 
 **Removing a page:** in a panel started with `next dev`, **Remove page** on a view's page takes it
 out of the panel: the sidebar, Database Views, its address and its API reads (and exports) no longer
@@ -613,7 +614,74 @@ list of ids, every view's page is hidden until it is fixed.
 
 A view's definition and the tables it reads are collected with the catalog, but the pages don't
 show them, and only the definitions the panel's role may see (on PostgreSQL, views it owns) are
-saved in the panel's source.
+saved in the panel's source. Only the SQL manager below sends a definition to the browser, and only
+from a panel started with `next dev`.
+
+**Changing a view:** a panel started with `next dev` prepares changes to the views themselves:
+**New view** on Database Views, and **Edit definition** and **Drop view** on a view's page. The
+panel never runs your SQL. Write one `CREATE VIEW name [(columns)] AS SELECT ...` statement (an edit
+starts from the installed definition and keeps the view's name), then **Review** checks it against
+the last catalog read and shows the installed and proposed SQL, the output columns added and
+removed, the views that read it, the target database and every statement that will run. Ordinary
+views only: materialized and temporary views, `IF NOT EXISTS` and MySQL's view options are refused.
+
+- **Nothing cascades.** A drop is refused while another view reads the view, and an edit is refused
+  when it removes or renames a column such a view may read, or when its columns can't be read from
+  the SQL (`SELECT *`, an expression without an alias). Readers come from the catalog's
+  dependencies, or (on SQLite, or when the catalog can't say) from the names in their definitions;
+  on MySQL and SQLite a view whose definition can't be read blocks the change, since no one can tell.
+- **How an edit runs:** an edit keeps what the view carries besides its definition, or is refused.
+  - **PostgreSQL** replaces the view in place (`CREATE OR REPLACE VIEW`) whenever its existing
+    columns stay first, in order, which keeps its privileges, triggers, rules, comments and owner;
+    its options (such as `security_barrier`) are stated again. Any other change drops and creates
+    the view again, which is refused when other views read it or when it would lose any of those.
+  - **MySQL** always replaces in place and states the view's `ALGORITHM`, `DEFINER`,
+    `SQL SECURITY` and `CHECK OPTION` again, since `CREATE OR REPLACE VIEW` resets them otherwise
+    (a check option your SQL writes wins).
+  - **SQLite** drops and creates the view in one transaction, then creates its triggers again from
+    their own statements; an edit that removes columns those triggers may read is refused.
+  - An edit is refused while these details couldn't be read (run `npx acaraje views sync`). A drop
+    says what goes with the view.
+- **Save for the CLI** writes the reviewed change to `.acaraje/view-proposals/<id>.json`, a folder
+  that keeps itself out of version control, and shows the command that prepares its migration
+  (`npx acaraje views prepare <id>`). The proposal names the database without credentials.
+
+Then, in the project:
+
+1. `npx acaraje views prepare <id>` reads the catalog again and refuses a change that no longer
+   applies: a proposal edited after it was saved, one for another panel or for a database other than
+   the one `DATABASE_URL` points to, a view that changed or disappeared since the review, a view or
+   table now holding a name it creates, views that read it now that didn't then (a drop is
+   refused outright while any view reads it), or privileges, options or triggers that changed since. It writes the reviewed statements as a migration: a
+   Prisma migration when `prisma/migrations` exists (so every database that runs your migrations
+   gets it), otherwise a SQL file in a `view-migrations` folder next to your schema. Add
+   `--prepare-only` to stop there.
+2. It then asks, separately and defaulting to no, whether to apply the change to the database it
+   names. `npx acaraje views apply <id>` asks the same for a prepared change later. The check runs
+   again right before the statements do, and the statements are exactly the prepared migration's: a
+   changed migration file is refused. Prisma projects run it with `prisma db execute` and record the
+   migration as applied with `prisma migrate resolve`.
+3. Afterwards the CLI reads the catalog again, updates the views the panel shows
+   (`lib/parsed-views.ts`) and reports whether the change is installed, including whether an edit
+   kept the view's privileges, options and triggers. Removed pages stay removed. If that read fails
+   or can't list the views, the panel keeps the last verified views and the CLI reports that the
+   change ran but still needs verifying: run `npx acaraje views sync` once the database can be read.
+
+**Synchronizing views changed elsewhere:** after a view changes outside the panel (your own
+migration, SQL run by hand), run `npx acaraje views sync`. It reads the catalog again, records the
+installed views in `lib/parsed-views.ts` and lists the views added, changed and removed (a renamed
+view is both removed and added). The pages, the sidebar and the API read that file, so nothing is
+regenerated, and `acaraje.views.json` is never touched. It writes nothing to the database, and if the
+views can't be read the panel keeps the last verified ones. `npx acaraje update-schema` refreshes the
+views too, together with the rest of the schema metadata.
+
+**Deploying:** a deployed panel only reads views. Its Database Views pages, API reads and exports
+use the `lib/parsed-views.ts` and `acaraje.views.json` it was built with, so commit both, together
+with the migrations `views prepare` wrote, and deploy them where those migrations run (Prisma
+migrations reach every database that runs `prisma migrate deploy`; for `view-migrations`, add them
+to how you migrate your other databases). Changing a view, removing a page and the catalog checks
+after a failed read happen only in a panel started with `next dev`: when a deployed view changes,
+run `npx acaraje views sync` locally against that database's schema, commit and redeploy.
 
 ### Graph / Tree Editor
 
@@ -676,8 +744,17 @@ For a Prisma model `Subject` with `needs Subject[] @relation("Prerequisites")` a
 ### Data Export
 
 Each model's CRUD table has an **Export** button. It downloads every record matching the table's
-current filters, search and sort, across all pages, not just the one on screen. The download
-starts only once the whole file is ready.
+current filters, search and sort, across all pages, not just the one on screen, whatever the page
+size. After a preset is applied, the export follows the table as it is now, including changes made
+since. The download starts only once the whole file is ready.
+
+Database View pages have an **Export** button too, with the same formats, options and limits. It
+exports the view's verified columns (**Visible** follows the page's **Columns** control, **All
+fields** is every column in the view's order) and every row matching the page's search, filters and
+sort, ordered as the page orders them. The rows are read in one statement, so the file is one
+consistent result even though a view has no key. A column the catalog gave no type (such as
+SQLite's `COUNT(*)`) is exported as text. A view whose page was removed can't be exported, and an
+export is refused if the name is no longer a view in the database.
 
 | Format | What you get |
 | --- | --- |
@@ -689,8 +766,10 @@ Dates are ISO 8601 in CSV and JSON.
 
 The export dialog offers:
 
-- **Columns:** **Visible** exports the columns the table shows (the model's first 8 fields);
-  **All fields** exports every field of the model itself. Relation fields aren't included.
+- **Columns:** **Visible** exports the columns the table shows, in the table's order (by default
+  the model's first 8 fields; change them with the table's **Columns** control or a preset).
+  **All fields** exports every field of the model itself, in schema order. Relation fields aren't
+  included.
   `passwordHash` is never exported, and an export can't filter, sort or search on it.
 - **Only the last characters of UUIDs?** (on by default): UUID columns keep only their last 8
   characters. UUID columns are those the schema types as UUIDs (Prisma `@db.Uuid` or
@@ -725,6 +804,58 @@ regenerate components. So in an older panel:
 - install the Excel writer's dependency, or the build fails: `npm install fflate@^0.8.3`;
 - the **Export** button and dialog aren't added. Only panels created with `acaraje init` have them,
   though the route works for any panel.
+
+### Saved Table Presets
+
+Presets are named table settings shared by everyone who can sign in to the panel. Each one belongs
+to one model's table or one Database View.
+
+Each table also gets **Columns** (show, hide and reorder columns; one always stays shown) and
+**Rows per page** (20, the default, 50 or 100). Both come from the schema, not from the rows, so an
+empty table can be configured too. The table's settings live in its address, so a configured table
+can be reloaded, bookmarked or shared.
+
+A preset saves the search, filters, sorting, columns and page size. Using them:
+
+- **Applying** a preset happens only when you choose it. It goes back to page 1 and clears the
+  selected rows. Changing the page size also goes back to page 1.
+- **Modified** shows when the table no longer matches the applied preset. Changing the table never
+  saves the preset: use **Update preset**, **Save as new**, or **Reapply** to go back to what it
+  saved. **Clear** returns to the table's usual settings, with no preset.
+- **Names** are unique per table (case and surrounding spaces ignored). Saving under a taken name
+  is refused, and the existing preset is kept; you can update that preset instead or pick another
+  name.
+- **Deleting** the applied preset keeps the settings on screen and only removes the link to it.
+- **A preset that no longer fits** (a column removed, a filter or sort its field no longer
+  supports) is applied only after you review what changes. Applying the corrected settings doesn't
+  change the saved preset until you update it. A filter is never dropped silently, because that
+  would show and export more rows than the preset meant.
+- **A renamed model or view** doesn't take its presets along: they stay saved under the old name.
+
+**Where presets are kept:** in one JSON file per panel installation, in the panel's own storage, at
+`acaraje/presets/<installation id>.json`. The installation id is in `acaraje.installation.json` in
+your project root, which `acaraje init` creates once and never rewrites. Commit it: a deployed panel
+uses the id it was built with, so it shares presets with your local panel when both use the same
+store, while another project using the same bucket keeps its own file. A fresh installation has no
+file until the first preset is saved.
+
+- **Private storage only.** On a public Vercel Blob store anyone with a file's URL could read
+  presets, so presets are unavailable there. MinIO and GCS stores are always private.
+- **Drive can't access presets.** The entire `acaraje/presets/` namespace is hidden from Drive and
+  cannot be read, uploaded to, created in, or deleted. This applies to every installation sharing
+  the store, so one panel cannot reach another panel's preset file. The containing `acaraje/`
+  folder is hidden and cannot be deleted because it holds the reserved namespace.
+- **Shared storage needs current panels.** A panel generated before Saved Table Presets does not
+  know about the reserved namespace. Do not share a store with an older panel if that panel has
+  Drive access to the same private bucket.
+- **A file the panel can't read is kept.** If the file isn't valid JSON, breaks the format, or has
+  another format version, the panel leaves it as it is and says why, and no preset can be saved,
+  renamed or deleted until you correct or remove it in storage. Tables and Export keep working.
+- **Changes don't merge.** Each change reads the file again, applies itself and writes the whole
+  file back. Two changes saved at the same moment can still overwrite each other: the last write
+  wins.
+
+The panel calls `/api/presets` (REST) or the `presets` tRPC router, both behind the sign-in.
 
 ### Drive and file storage
 
@@ -1420,6 +1551,11 @@ Record History offers **Revert** when the event records enough information to ve
 whole edit can be reversed. Older edits without capture coverage stay readable in History. To
 record coverage for future edits, open **Configure capture** for the table and apply a new
 migration with its existing Detailed update settings.
+
+Eligible single-record creates, edits, and deletes offer **Undo** in the success notification.
+The five-second window counts down while the notification is visible and pauses on hover or focus.
+The issuing server process keeps the one-use ticket for up to 60 seconds. In a panel served by
+multiple processes, the Undo request must reach the process that issued it.
 
 Capture triggers record their settings, and a checksum of their SQL, in a comment in their own
 definition (on PostgreSQL, in their function). That is how the page shows what is installed,

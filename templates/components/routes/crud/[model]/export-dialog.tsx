@@ -24,6 +24,9 @@ const downloadExport = imp("downloadExport@@/lib/export/download")
 const ExportRequestError = imp("ExportRequestError@@/lib/export/download")
 const ExportListState = imp("t:ExportListState@@/lib/export/download")
 const ExportChoice = imp("t:ExportChoice@@/lib/export/download")
+const ExportTarget = imp("t:ExportTarget@@/lib/export/download")
+const modelExportTarget = imp("modelExportTarget@@/lib/export/download")
+const ExportSource = imp("t:ExportSource@@/lib/export/columns")
 
 export const writeExportDialog = () => code`
 const FORMATS: { value: ${ExportFormat}; label: string }[] = [
@@ -41,16 +44,22 @@ interface ExportFailure {
 }
 
 /**
- * Exports the list's current result (filters, search and sort as shown) as CSV, JSON or XLSX.
+ * Exports the list's current result (filters, search, sort and shown columns, in the table's
+ * order) as CSV, JSON or XLSX, or every authorized field with "All fields". The page size never
+ * matters: the export holds every matching row, up to the server's limit.
  * Checks the result first: an over-limit result is refused before anything is generated, and an
  * empty one asks for confirmation. The download starts only once the whole file is ready.
  */
-export default function ExportDialog({
-  model,
+export function SourceExportDialog({
+  target,
+  source,
   list,
   onClose,
 }: {
-  model: string;
+  /** Where the export is requested (a model's or a view's route), and the name it is shown with. */
+  target: ${ExportTarget};
+  /** What it can export; null while it loads. */
+  source: ${ExportSource} | null;
   list: ${ExportListState};
   onClose: () => void;
 }) {
@@ -63,14 +72,12 @@ export default function ExportDialog({
   const [phase, setPhase] = ${useState}<Phase>("options");
   const [failure, setFailure] = ${useState}<ExportFailure | null>(null);
 
-  const { data: schemaData } = ${useSchemas}();
-  const source = ${useMemo}(
-    () => (schemaData ? ${findExportSource}(${buildExportSchema}(schemaData), model) : null),
-    [schemaData, model],
-  );
-  const visibleCount = source?.columns.filter((c) => c.visible).length ?? 0;
+  // "Visible" is what the table shows, in its order (its Columns control), else the model's defaults.
+  const shown = list.columns && list.columns.length > 0 ? new Set(list.columns) : null;
+  const isShown = (column: { key: string; visible: boolean }) => (shown ? shown.has(column.key) : column.visible);
+  const visibleCount = source?.columns.filter(isShown).length ?? 0;
   const allCount = source?.columns.length ?? 0;
-  const hasUuidColumns = !!source?.columns.some((c) => c.type === "uuid" && (columns === "all" || c.visible));
+  const hasUuidColumns = !!source?.columns.some((c) => c.type === "uuid" && (columns === "all" || isShown(c)));
 
   const busy = phase === "checking" || phase === "generating";
 
@@ -83,7 +90,7 @@ export default function ExportDialog({
   const generate = async (choice: ${ExportChoice}) => {
     setPhase("generating");
     try {
-      const { rows } = await ${downloadExport}(model, list, choice);
+      const { rows } = await ${downloadExport}(target, list, choice);
       ${notify}.success(\`Exported \${rows.toLocaleString()} \${rows === 1 ? "record" : "records"}\`);
       onClose();
     } catch (err) {
@@ -95,7 +102,7 @@ export default function ExportDialog({
     setFailure(null);
     setPhase("checking");
     try {
-      const { matching, limit } = await ${previewExport}(model, list, choice);
+      const { matching, limit } = await ${previewExport}(target, list, choice);
       if (matching > limit) {
         setFailure({
           message: \`\${matching.toLocaleString()} records match, but an export can contain at most \${limit.toLocaleString()}. Refine the filters and try again.\`,
@@ -132,8 +139,8 @@ export default function ExportDialog({
             <${Download} className="w-4 h-4 text-primary" />
           </div>
           <div>
-            <p id="export-dialog-title" className="font-semibold text-sm">Export {model}</p>
-            <p className="text-xs text-muted-foreground">Every record matching the current filters, search and sort.</p>
+            <p id="export-dialog-title" className="font-semibold text-sm">Export {target.name}</p>
+            <p className="text-xs text-muted-foreground">Every record matching the current filters, search and sort, across all pages.</p>
           </div>
         </div>
 
@@ -217,6 +224,17 @@ export default function ExportDialog({
 
   if (!mounted) return null;
   return ${createPortal}(overlay, document.body);
+}
+
+/** A model's export: its authorized columns from the schema, through /api/export/[model]. */
+export default function ExportDialog({ model, list, onClose }: { model: string; list: ${ExportListState}; onClose: () => void }) {
+  const { data: schemaData } = ${useSchemas}();
+  const source = ${useMemo}(
+    () => (schemaData ? ${findExportSource}(${buildExportSchema}(schemaData), model) : null),
+    [schemaData, model],
+  );
+  const target = ${useMemo}(() => ${modelExportTarget}(model), [model]);
+  return <SourceExportDialog target={target} source={source} list={list} onClose={onClose} />;
 }
 `.toString({ prefix: '"use client";' });
 

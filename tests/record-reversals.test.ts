@@ -113,7 +113,7 @@ describe("pure SQL on SQLite", () => {
     expect(await row("Product", 1)).toMatchObject({ stock: 4, status: "PUBLISHED" });
     const [event] = await panelEvents();
     expect(event).toMatchObject({ tableName: "Product", operation: "UPDATE", action: "Restore", actor: ACTOR, affectedCount: 1, originalEventId: 7 });
-    expect(JSON.parse(event.payload).records).toEqual([{ key: { id: "1" }, before: { stock: 9, status: "ARCHIVED" }, after: { stock: 4, status: "PUBLISHED" } }]);
+    expect(JSON.parse(event.payload).records).toEqual([{ key: { id: "1" }, before: { stock: 9, status: "ARCHIVED" }, after: { stock: 4, status: "PUBLISHED" }, uncapturedFields: [] }]);
     // The context marker is gone, as after any panel write.
     expect((await allEvents()).some((e: any) => e.operation === "CONTEXT")).toBe(false);
   });

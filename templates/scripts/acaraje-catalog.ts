@@ -11,14 +11,40 @@ export const CATALOG_SCRIPT_RESULT_MARKER = "@@acaraje-catalog-result@@";
  * CLI never loads a database driver or reads a credential.
  *
  *   inspect — runs the dialect's fixed catalog SELECTs and prints each one's raw rows (or its
- *             error). Read-only: it runs no other statement, so inspecting never runs a routine or
- *             writes anything.
+ *             error). On MySQL it also runs SHOW CREATE VIEW for each view listed, the only place
+ *             MySQL keeps a view's ALGORITHM. Read-only: it runs no other statement, so inspecting
+ *             never runs a routine or writes anything.
  *
  * Errors are reported with the database URL and any URL credentials removed. It prints one result
  * line prefixed with CATALOG_SCRIPT_RESULT_MARKER and exits 0 unless it crashed.
  */
 export const writeCatalogScript = (dialect: SchemaMetadata.Dialect, orm: "prisma" | "pure-sql") => {
   const queries = Object.fromEntries(Object.entries(CATALOG_QUERIES[dialect]).map(([name, query]) => [name, query.sql]));
+  const algorithms =
+    dialect === "mysql"
+      ? `
+// MySQL keeps a view's ALGORITHM only in SHOW CREATE VIEW (read-only), run once per view listed.
+async function viewAlgorithms(client: Client, views: QueryResult | undefined): Promise<QueryResult> {
+  if (!views || !("rows" in views)) return { error: "the views couldn't be listed" };
+  const quote = (name: unknown) => "\`" + String(name).replace(/\`/g, "\`\`") + "\`";
+  const rows: unknown[] = [];
+  for (const view of views.rows as Record<string, unknown>[]) {
+    let algorithm: string | null = null;
+    try {
+      const [shown] = (await client.query("SHOW CREATE VIEW " + quote(view.schema_name) + "." + quote(view.view_name))) as Record<string, unknown>[];
+      // The statement's column is "Create View" (Prisma names a SHOW result's columns f0, f1, ...).
+      const statement = Object.values(shown ?? {}).find((value) => typeof value === "string" && /^CREATE\\s/i.test(value));
+      const match = /^CREATE\\s+ALGORITHM\\s*=\\s*(\\w+)/i.exec(String(statement ?? ""));
+      algorithm = match ? match[1] : null;
+    } catch {
+      // Not readable by this user: the algorithm stays unknown.
+    }
+    rows.push({ schema_name: view.schema_name, view_name: view.view_name, algorithm });
+  }
+  return { rows };
+}
+`
+      : "";
   const client =
     orm === "prisma"
       ? `
@@ -56,7 +82,7 @@ const QUERIES: Record<string, string[]> = ${JSON.stringify(queries, null, 2)};
 
 type QueryResult = { rows: unknown[] } | { error: string };
 type Result = { ok: true; dialect: string; results: Record<string, QueryResult> } | { ok: false; error: string };
-${client}
+${client}${algorithms}
 // Keeps the connection string, and any user:password in a URL, out of what the CLI prints.
 function redact(message: string): string {
   const url = process.env.DATABASE_URL;
@@ -82,7 +108,7 @@ async function inspect(): Promise<Result> {
         }
       }
       results[name] ??= { error: last };
-    }
+    }${dialect === "mysql" ? "\n    results.viewAlgorithms = await viewAlgorithms(client, results.views);" : ""}
     return { ok: true, dialect: DIALECT, results };
   } finally {
     await client.close();
