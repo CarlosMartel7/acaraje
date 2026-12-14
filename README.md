@@ -87,6 +87,8 @@ your schemas in place run:
 npx acaraje init
 ```
 
+The package installs the `acaraje` command; `create-acaraje` remains as an alias of the same CLI.
+
 The first question is whether to use your `acaraje-design.json` (see
 [the design file](#the-design-file-acaraje-designjson)):
 
