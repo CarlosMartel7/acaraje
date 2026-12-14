@@ -31,7 +31,7 @@ import {
 } from "./board";
 import { exportPage } from "./export";
 import { type ExportStatus, ExportPanel } from "./export-panel";
-import { areaStyle, cellFromPoint, gridStyle, pieceHeight } from "./geometry";
+import { areaStyle, cellFromPoint, gridStyle, insideGrid, pieceHeight, withinGrid } from "./geometry";
 import { Inspector } from "./inspector";
 import { WHITEBOARD_ID } from "./instance";
 import { GRID_COLUMNS, PIECES, type PieceDefinition } from "./pieces";
@@ -146,8 +146,8 @@ export function WhiteboardEditor() {
       const rect =
         drag.mode === "move"
           ? movedTo(placement, {
-              column: Math.min(GRID_COLUMNS - placement.columns, Math.max(0, placement.column + cell.column - drag.grab.column)),
-              row: Math.max(0, placement.row + cell.row - drag.grab.row),
+              column: placement.column + cell.column - drag.grab.column,
+              row: placement.row + cell.row - drag.grab.row,
             })
           : resizedTo(placement, cell);
       setDrag({ ...drag, rect });
@@ -288,7 +288,7 @@ interface CanvasProps {
 
 function Canvas({ board, selectedKey, selectedCell, gesture, onSelectCell, onSelectPiece, onPieceKey }: CanvasProps) {
   const drag = gesture.drag;
-  const rows = Math.max(gridRows(board), drag ? drag.rect.row + drag.rect.rows + 1 : 0);
+  const rows = Math.max(gridRows(board), drag ? withinGrid(drag.rect).row + drag.rect.rows + 1 : 0);
   const freeCells: Cell[] = [];
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < GRID_COLUMNS; column++) {
@@ -333,13 +333,13 @@ function Canvas({ board, selectedKey, selectedCell, gesture, onSelectCell, onSel
       ))}
       {drag ? (
         <div
-          style={areaStyle(drag.rect)}
+          style={areaStyle(withinGrid(drag.rect))}
           className={
             "pointer-events-none z-20 rounded-xl border-2 border-dashed " +
             (dropFits ? "border-primary bg-primary/10" : "border-destructive bg-destructive/10")
           }
           role="status"
-          aria-label={dropFits ? "Drop here" : "Overlaps another piece"}
+          aria-label={dropFits ? "Drop here" : insideGrid(drag.rect) ? "Overlaps another piece" : "Outside the grid"}
         />
       ) : null}
     </div>

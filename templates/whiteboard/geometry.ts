@@ -35,7 +35,11 @@ export function pieceHeight(rows: number): number {
   return rows * ROW_HEIGHT + (rows - 1) * GRID_GAP;
 }
 
-/** The grid cell under a point, given the grid's bounding box (its padding included). */
+/**
+ * The grid cell under a point, given the grid's bounding box (its padding included). A point
+ * outside the grid gives a cell outside it (a negative column or row, or a column past the last),
+ * so a drop there can be refused rather than pulled back inside.
+ */
 export function cellFromPoint(
   box: { left: number; top: number; width: number },
   x: number,
@@ -45,7 +49,23 @@ export function cellFromPoint(
   const columnWidth = (box.width - 2 * padding - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
   const column = Math.floor((x - box.left - padding + GRID_GAP / 2) / (columnWidth + GRID_GAP));
   const row = Math.floor((y - box.top - padding + GRID_GAP / 2) / (ROW_HEIGHT + GRID_GAP));
-  return { column: Math.min(GRID_COLUMNS - 1, Math.max(0, column)), row: Math.max(0, row) };
+  return { column, row };
+}
+
+/** Whether a rectangle lies inside the grid: its columns, and nothing above the first row. */
+export function insideGrid(rect: Rect): boolean {
+  return rect.column >= 0 && rect.row >= 0 && rect.column + rect.columns <= GRID_COLUMNS;
+}
+
+/** \`rect\` moved and trimmed to lie inside the grid, to draw a drop target that is partly outside it. */
+export function withinGrid(rect: Rect): Rect {
+  const columns = Math.min(rect.columns, GRID_COLUMNS);
+  return {
+    column: Math.min(GRID_COLUMNS - columns, Math.max(0, rect.column)),
+    row: Math.max(0, rect.row),
+    columns,
+    rows: rect.rows,
+  };
 }
 
 /** Where a rectangle sits in the CSS grid (lines are 1-based). */

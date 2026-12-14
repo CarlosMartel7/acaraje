@@ -100,7 +100,8 @@ export function placeAt(board: Board, piece: PieceDefinition, key: string, rect:
   if (rect.columns < piece.minSize.columns || rect.rows < piece.minSize.rows) {
     return { ok: false, reason: piece.title + " can't be smaller than " + piece.minSize.columns + " columns by " + piece.minSize.rows + " rows." };
   }
-  if (rect.column < 0 || rect.row < 0 || rect.column + rect.columns > GRID_COLUMNS) {
+  if (rect.row < 0) return { ok: false, reason: "Pieces can't go above the grid's first row." };
+  if (rect.column < 0 || rect.column + rect.columns > GRID_COLUMNS) {
     return { ok: false, reason: "Pieces must stay inside the grid's " + GRID_COLUMNS + " columns." };
   }
   if (!fits(board, rect, key)) return { ok: false, reason: "That space is taken by another piece, so it went back to where it was." };

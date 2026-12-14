@@ -143,11 +143,11 @@ describe("the eight-column layout", () => {
   const handle = (view: ReturnType<typeof editor>, name: string) => view.view.find(label(name), name);
   const alert = (view: ReturnType<typeof editor>) => textOf(view.view.findAll((e) => e.props.role === "alert")[0]);
 
-  test("cellFromPoint snaps a point to the cell under it, clamped to the grid", () => {
+  test("cellFromPoint snaps a point to the cell under it, outside the grid too", () => {
     const { cellFromPoint } = load("geometry.ts");
     expect(cellFromPoint(GRID_BOX, centerOf(3, 2).clientX, centerOf(3, 2).clientY)).toEqual({ column: 3, row: 2 });
-    expect(cellFromPoint(GRID_BOX, -50, -50)).toEqual({ column: 0, row: 0 });
-    expect(cellFromPoint(GRID_BOX, 5000, 300)).toEqual({ column: 7, row: 2 });
+    expect(cellFromPoint(GRID_BOX, -50, -50)).toEqual({ column: -1, row: -1 });
+    expect(cellFromPoint(GRID_BOX, 5000, 300)).toEqual({ column: 43, row: 2 });
   });
 
   test("dragging a piece shows where it would land and moves it on release", () => {
