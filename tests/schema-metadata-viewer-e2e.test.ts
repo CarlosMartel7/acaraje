@@ -375,6 +375,28 @@ describe("SQLite + Kysely + REST", () => {
     expect(tableOf(dir, "Post").checks).toEqual([expect.objectContaining({ status: "declared-only" })]);
     expect(tableOf(dir, "Post").status).toBe("differs");
   });
+
+  test("reports literal differences in an installed CHECK, default, generated column and index", async () => {
+    const declared = `
+CREATE TABLE Ticket (
+  id INTEGER PRIMARY KEY,
+  status TEXT DEFAULT 'Open',
+  city TEXT,
+  location TEXT GENERATED ALWAYS AS (city || ' New York') VIRTUAL,
+  CONSTRAINT valid_status CHECK (status IN ('Open', 'Closed'))
+);
+CREATE INDEX Ticket_open ON Ticket ((city || ' New York')) WHERE status = 'Open';
+`;
+    const issueDir = panel({ orm: "pure-sql", schema: declared, api: "rest" });
+    const installed = declared.replace(/'Open'/g, "'open'").replace(/' New York'/g, "' NewYork'");
+    const run = await update(issueDir, { stdout: await sqliteCatalogOutput(installed) });
+    expect(run.exitCodes).toEqual([]);
+    const ticket = tableOf(issueDir, "Ticket");
+    expect(ticket.checks[0]).toMatchObject({ status: "differs", differences: ["expression"] });
+    expect(ticket.columns.find((column) => column.declared?.name === "status")).toMatchObject({ status: "differs", differences: ["default"] });
+    expect(ticket.columns.find((column) => column.declared?.name === "location")).toMatchObject({ status: "differs", differences: ["generated"] });
+    expect(ticket.indexes[0]).toMatchObject({ status: "differs", differences: ["columns", "predicate"] });
+  });
 });
 
 // --- Read-only, protected browsing that never reads the catalog ---------------------------------

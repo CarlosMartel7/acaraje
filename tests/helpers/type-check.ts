@@ -171,6 +171,10 @@ export declare function isKnownStorageError(err: unknown): err is Error;
         // lib/seeder and lib/model-store.
         "../app/api/seed/**/*.ts",
         "../server/trpc/routers/seed.ts",
+        "../lib/seeder/dependency-order.ts",
+        // Both APIs share the connection probe and nullable record-count contract.
+        "../app/api/stats/route.ts",
+        "../server/trpc/routers/stats.ts",
         // Trigger inspection, when the panel has it: the catalog state the panel reads and the
         // script the CLI runs through the panel's database client.
         "../lib/parsed-triggers.ts",

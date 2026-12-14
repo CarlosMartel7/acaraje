@@ -30,6 +30,8 @@ The generated app comes with:
 - A **dashboard** summarizing your schema (model/field/relation counts, field-type distribution).
 - **CRUD** — a searchable, filterable, sortable table per model, plus create/edit forms with
   per-field-type inputs (relations render as a searchable picker, enums as a select, etc.).
+  Select **Stay on this page after creating an entry** to reset the create form after each
+  successful save. A failed save keeps your input.
 - **Data export** — download a table's current result as CSV, JSON or Excel (see
   [Data Export](#data-export)).
 - A **schema metadata viewer**: **Models** (fields, keys, unique and check constraints, indexes),
@@ -42,6 +44,8 @@ The generated app comes with:
 - **Database Views** — read-only pages over the views installed in your database, with the same
   search, filters and sorting as model tables (see [Database Views](#database-views)).
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
+  **Seed All Models** follows required schema dependencies and lists the order before a run. If those
+  dependencies form a cycle, automatic seeding is disabled and individual model controls remain available.
 - A **drive** page to browse, upload, open, download and delete files in MinIO, Google Cloud
   Storage or Vercel Blob (see [Drive and file storage](#drive-and-file-storage)).
 - Single-account **auth** (env-configured username/password, signed session cookie) — no user
@@ -306,6 +310,10 @@ confirmed. A row with an invalid color, or a file that is missing or outside the
 rejected with the reason, and accepted rows are stored with normalized values (colors as lowercase
 `#rrggbb`). A `multiple` field takes a JSON list of paths, such as `["a.png","b.png"]` in a CSV
 cell, also when a SQLite table keeps it in `TEXT`. A file named on many rows is looked up once.
+
+If you customize record creation, review the same rules in Data Import preview and confirmation.
+Generated panels include the `acaraje-import-compatibility` skill linked in `AGENTS.md`. It traces
+both paths, reports differences with file references, and proposes changes for you to review.
 
 `acaraje init` and `acaraje update-schema` check every mapping against the schema before they change
 anything. A mapping that doesn't fit (a field that was removed, renamed or given another type) stops

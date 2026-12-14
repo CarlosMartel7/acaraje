@@ -15,7 +15,7 @@ const Card = imp("Card@@/components/ui/card")
 export const writeDashboardModelsSection = () => code`
 export function DashboardModelsSection({ stats }: { stats: Dashboard.DashboardStats }) {
   const maxFieldCount = stats.modelsOverview.length > 0 ? Math.max(...stats.modelsOverview.map((m) => m.fieldCount)) : 1;
-  const maxRecordCount = stats.modelsOverview.length > 0 ? Math.max(...stats.modelsOverview.map((m) => m.recordCount), 1) : 1;
+  const maxRecordCount = Math.max(1, ...stats.modelsOverview.flatMap((m) => m.recordCount ?? []));
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -64,7 +64,7 @@ export function DashboardModelsSection({ stats }: { stats: Dashboard.DashboardSt
           </${TabsContent}>
           <${TabsContent} value="records" className="mt-0 space-y-2">
             {[...stats.modelsOverview]
-              .sort((a, b) => b.recordCount - a.recordCount)
+              .sort((a, b) => (b.recordCount ?? -1) - (a.recordCount ?? -1))
               .map((model) => {
                 const value = model.recordCount;
                 const max = maxRecordCount;
@@ -77,14 +77,16 @@ export function DashboardModelsSection({ stats }: { stats: Dashboard.DashboardSt
                       >
                         {model.name}
                       </${Link}>
-                      <span className="text-xs font-mono text-muted-foreground">{value.toLocaleString()}</span>
+                      <span className="text-xs font-mono text-muted-foreground">{value?.toLocaleString() ?? "Count unavailable"}</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-secondary overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-primary to-chart-5 transition-all duration-700"
-                        style={{ width: \`\${(value / max) * 100}%\` }}
-                      />
-                    </div>
+                    {value !== null && (
+                      <div className="h-1.5 rounded-full bg-secondary overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-primary to-chart-5 transition-all duration-700"
+                          style={{ width: \`\${(value / max) * 100}%\` }}
+                        />
+                      </div>
+                    )}
                   </div>
                 );
               })}

@@ -14,6 +14,7 @@ import { generateRestOfApi } from "../steps/generate-rest-of-api";
 import { generatePresets } from "../steps/generate-presets";
 import { BetterAuthGeneration, generateAuth } from "../steps/generate-auth";
 import { generateComponents } from "../steps/generate-components";
+import { generateAgentGuidance } from "../steps/generate-agent-guidance";
 import { generateFrontEnd } from "../steps/generate-front-end";
 import { generateQuery } from "../steps/generate-query";
 import { generateConfigFiles } from "../steps/generate-config-files";
@@ -441,6 +442,7 @@ function generatePanel({ name, schema, orm, api, storage, provider, fieldMapping
   generateComponents(name, api, process.cwd(), betterAuth && betterAuthLoginField(betterAuth.resolved.config.signIn.identifiers))
   generateFrontEnd(name)
   generateQuery(api)
+  generateAgentGuidance()
   generateSchemaMetadata(schema, orm)
   generateTriggers(name, provider, orm)
   generateViews(name, api, orm)

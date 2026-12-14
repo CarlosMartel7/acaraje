@@ -119,12 +119,14 @@ function SubLink({ href, label, icon: Icon, isActive }: { href: string; label: s
 }
 
 function ConnectionCard({ provider }: { provider: string }) {
-  const { isSuccess, isError } = ${useStats}();
-  const status = isSuccess
-    ? { label: "Database connected", dot: "bg-success" }
-    : isError
-      ? { label: "Database unreachable", dot: "bg-destructive" }
-      : { label: "Connecting…", dot: "bg-muted-foreground animate-pulse" };
+  const { data, isError } = ${useStats}();
+  const status = isError
+    ? { label: "Database status unavailable", dot: "bg-muted-foreground" }
+    : data?.databaseReachable === true
+      ? { label: "Database connected", dot: "bg-success" }
+      : data?.databaseReachable === false
+        ? { label: "Database unreachable", dot: "bg-destructive" }
+        : { label: "Connecting…", dot: "bg-muted-foreground animate-pulse" };
 
   return (
     <div className="mt-auto rounded-xl border border-border bg-card p-3.5 text-xs">

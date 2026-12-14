@@ -53,7 +53,10 @@ export function CrudOverviewContent() {
                 <div className="min-w-0">
                   <h2 className="truncate text-sm font-semibold">{model.name}</h2>
                   <p className="text-[11px] text-muted-foreground">
-                    {model.recordCount.toLocaleString()} {model.recordCount === 1 ? "entry" : "entries"} · {model.fieldCount} fields
+                    {model.recordCount === null
+                      ? "Count unavailable"
+                      : \`\${model.recordCount.toLocaleString()} \${model.recordCount === 1 ? "entry" : "entries"}\`}
+                    {" · "}{model.fieldCount} fields
                   </p>
                 </div>
               </div>

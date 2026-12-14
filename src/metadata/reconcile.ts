@@ -5,6 +5,8 @@
 // sources describe in the same vocabulary are compared: a Prisma type or Prisma-side default
 // (`String`, `uuid()`) is never compared with a database type or default.
 
+import { stripSqlComments, tokenize, type Token } from "./sql-text";
+
 type Table = SchemaMetadata.Table;
 type Compared<T> = SchemaMetadata.Compared<T>;
 
@@ -23,28 +25,80 @@ export type ReconcileOptions = {
 
 // --- Normalization --------------------------------------------------------------------------------
 
-// Strips what carries no meaning across sources: case and quotes of identifiers, whitespace,
-// redundant parentheses and type casts the database adds when it stores an expression.
-export function normalizeExpression(expression: string | null): string | null {
-  if (expression === null) return null;
-  let value = expression
-    .replace(/::\s*"?[a-z_][a-z0-9_ ]*"?(\s*\(\s*\d+(\s*,\s*\d+)?\s*\))?(\[\])?/gi, "")
-    .replace(/["`[\]]/g, "")
-    .replace(/\s+/g, "")
-    .toLowerCase();
-  // (0) -> 0, ((a)) -> (a)
-  value = value.replace(/\((-?[0-9.]+|'[^']*')\)/g, "$1");
-  while (value.startsWith("(") && value.endsWith(")") && balanced(value.slice(1, -1))) value = value.slice(1, -1);
+function unwrap(tokens: Token[]): Token[] {
+  while (tokens.length === 1 && tokens[0].kind === "group" && tokens[0].text.endsWith(")")) {
+    tokens = tokenize(tokens[0].inner);
+  }
+  return tokens;
+}
+
+const COMPARISONS = new Set(["=", "<>", "!=", ">", ">=", "<", "<="]);
+
+function catalogDefault(tokens: Token[], type: string | null): Token[] {
+  // PostgreSQL stores a string default with its column's type attached. Leave casts
+  // with modifiers, to another type, or on a larger expression intact.
+  const [literal, cast, ...target] = tokens;
+  const value = literal && unwrap([literal]);
+  if (value?.length !== 1 || value[0].kind !== "string" || cast?.text !== "::"
+    || !target.length || target.some((token) => token.kind !== "word")) return tokens;
+  const castType = target.map((token) => token.text.toLowerCase()).join(" ");
+  const columnType = normalizeType(type, "postgresql")?.split("(")[0];
+  if (!["text", "character varying", "varchar"].includes(castType)
+    || normalizeType(castType, "postgresql") !== columnType) return tokens;
   return value;
 }
 
-function balanced(value: string): boolean {
-  let depth = 0;
-  for (const ch of value) {
-    if (ch === "(") depth++;
-    else if (ch === ")" && --depth < 0) return false;
+type ExpressionPart = [string, string | ExpressionPart[]];
+type ColumnTypes = ReadonlyMap<string, string | null>;
+
+function expressionParts(tokens: Token[], dialect: ReconcileOptions["dialect"], columns?: ColumnTypes): ExpressionPart[] {
+  const [column, operator] = tokens;
+  // A postfix cast on a comparison literal is redundant when it just gives
+  // the literal the known type of the column it is compared with.
+  if (dialect === "postgresql" && (column?.kind === "word" || column?.kind === "ident")
+    && COMPARISONS.has(operator?.text)) {
+    const columnName = column.kind === "ident" ? column.value : column.text.toLowerCase();
+    const type = normalizeType(columns?.get(columnName) ?? null, dialect)?.split("(")[0];
+    const [literal, cast, target, extra] = unwrap(tokens.slice(2));
+    if (literal && !extra && cast?.text === "::" && target?.kind === "word" && type === target.text.toLowerCase()) {
+      const value = unwrap([literal]);
+      if (value.length === 1 && ((type === "numeric" && value[0].kind === "number") || (type === "text" && value[0].kind === "string"))) {
+        tokens = [column, operator, literal];
+      }
+    }
   }
-  return depth === 0;
+  return tokens.map((token, index) => {
+    if (token.kind === "group" && token.text.endsWith(")")) {
+      const parts = expressionParts(tokenize(token.inner), dialect, columns);
+      const previous = tokens[index - 1];
+      // Function arguments and IN lists need their parentheses. An isolated
+      // literal in operand position does not.
+      if (parts.length === 1 && (parts[0][0] === "number" || parts[0][0] === "string")
+        && previous?.kind !== "word" && previous?.kind !== "ident") return parts[0];
+      return ["group", parts];
+    }
+    // MySQL prints ordinary column references with backticks in catalog
+    // expressions. Preserve quoted names which could instead be SQL values.
+    if (dialect === "mysql" && token.kind === "ident" && /^\x60[a-z_][a-z0-9_]*\x60$/i.test(token.text)
+      && columns?.has(token.value.toLowerCase())
+      && !/^(?:null|true|false|default|current_.*|localtime.*|utc_.*)$/i.test(token.value)) {
+      return ["word", token.value.toLowerCase()];
+    }
+    return [token.kind, token.kind === "word" ? token.text.toLowerCase() : token.text];
+  });
+}
+
+export function normalizeExpression(
+  expression: string | null,
+  dialect: ReconcileOptions["dialect"] = null,
+  defaultType: string | null = null,
+  columns?: ColumnTypes,
+): string | null {
+  if (expression === null) return null;
+  const tokens = unwrap(tokenize(stripSqlComments(expression, { hashComments: dialect === "mysql" })));
+  const normalized = dialect === "postgresql" ? catalogDefault(tokens, defaultType) : tokens;
+  // Keep token boundaries and quoting in the comparison key.
+  return JSON.stringify(expressionParts(normalized, dialect, columns));
 }
 
 const TYPE_ALIASES: [RegExp, string][] = [
@@ -97,7 +151,10 @@ function compared<T>(declared: T | null, verified: T | null, differences: string
 // them stays unverified: an unreadable section is never evidence that something was removed.
 type Unreadable = Set<SchemaMetadata.CatalogSection>;
 
-function columnDifferences(declared: SchemaMetadata.Column, verified: SchemaMetadata.Column, options: ReconcileOptions, unreadable: Unreadable): string[] {
+function columnDifferences(
+  declared: SchemaMetadata.Column, verified: SchemaMetadata.Column, options: ReconcileOptions,
+  unreadable: Unreadable, expressionKey: (expression: string | null) => string | null,
+): string[] {
   const differences: string[] = [];
   if (declared.nullable !== null && verified.nullable !== null && declared.nullable !== verified.nullable) differences.push("nullable");
   if (options.sqlDeclarations) {
@@ -106,8 +163,9 @@ function columnDifferences(declared: SchemaMetadata.Column, verified: SchemaMeta
     }
     // A serial or identity column's sequence default is how auto-increment is installed.
     const verifiedDefault = verified.autoIncrement && declared.default === null ? null : verified.default;
-    if (normalizeExpression(declared.default) !== normalizeExpression(verifiedDefault)) differences.push("default");
-    if (!unreadable.has("generated") && normalizeExpression(declared.generated) !== normalizeExpression(verified.generated)) differences.push("generated");
+    const dialect = options.dialect;
+    if (normalizeExpression(declared.default, dialect, declared.type) !== normalizeExpression(verifiedDefault, dialect, verified.type)) differences.push("default");
+    if (!unreadable.has("generated") && expressionKey(declared.generated) !== expressionKey(verified.generated)) differences.push("generated");
   }
   if (declared.autoIncrement !== verified.autoIncrement) differences.push("autoIncrement");
   return differences;
@@ -125,20 +183,21 @@ function foreignKeyDifferences(declared: SchemaMetadata.ForeignKey, verified: Sc
   return differences;
 }
 
-const indexElementKey = (element: SchemaMetadata.IndexColumn) =>
-  element.column !== null ? `c:${element.column.toLowerCase()}` : `e:${normalizeExpression(element.expression)}`;
+type ExpressionKey = (expression: string | null) => string | null;
+const indexElementKey = (element: SchemaMetadata.IndexColumn, expressionKey: ExpressionKey) =>
+  element.column !== null ? `c:${element.column.toLowerCase()}` : `e:${expressionKey(element.expression)}`;
 
 const DEFAULT_METHODS = new Set(["btree"]);
 
-function indexDifferences(declared: SchemaMetadata.Index, verified: SchemaMetadata.Index): string[] {
+function indexDifferences(declared: SchemaMetadata.Index, verified: SchemaMetadata.Index, expressionKey: ExpressionKey): string[] {
   const differences: string[] = [];
   if (declared.unique !== verified.unique) differences.push("unique");
-  const columns = (index: SchemaMetadata.Index) => index.columns.map(indexElementKey).join(",");
+  const columns = (index: SchemaMetadata.Index) => JSON.stringify(index.columns.map((element) => indexElementKey(element, expressionKey)));
   if (columns(declared) !== columns(verified)) differences.push("columns");
   else if (declared.columns.some((element, i) => (element.direction ?? "ASC") !== (verified.columns[i].direction ?? "ASC"))) {
     differences.push("direction");
   }
-  if (normalizeExpression(declared.predicate) !== normalizeExpression(verified.predicate)) differences.push("predicate");
+  if (expressionKey(declared.predicate) !== expressionKey(verified.predicate)) differences.push("predicate");
   const method = (value: string | null) => (value === null || DEFAULT_METHODS.has(value.toLowerCase()) ? null : value.toLowerCase());
   if (declared.method !== null && method(declared.method) !== method(verified.method)) differences.push("method");
   return differences;
@@ -185,9 +244,13 @@ function reconcileTable(
   const empty: Table = { schema: null, name: "", columns: [], primaryKey: null, uniques: [], checks: [], indexes: [], foreignKeys: [], unparsed: [] };
   const d = declared ?? empty;
   const v = verified ?? empty;
+  const columnTypes = new Map(v.columns.map((column) =>
+    [options.dialect === "mysql" ? column.name.toLowerCase() : column.name, column.type],
+  ));
+  const expressionKey: ExpressionKey = (expression) => normalizeExpression(expression, options.dialect, null, columnTypes);
 
   const columns = pair(d.columns, v.columns, (column) => column.name, (column) => column.name.toLowerCase()).map(([dc, vc]) =>
-    compared(dc ? { ...dc } : null, vc ? { ...vc, field: dc?.field ?? null } : null, dc && vc ? columnDifferences(dc, vc, options, unreadable) : [], hasCatalog),
+    compared(dc ? { ...dc } : null, vc ? { ...vc, field: dc?.field ?? null } : null, dc && vc ? columnDifferences(dc, vc, options, unreadable, expressionKey) : [], hasCatalog),
   );
 
   const primaryKey =
@@ -206,13 +269,14 @@ function reconcileTable(
   const checks =
     hasCatalog && verified && unreadable.has("checks")
       ? d.checks.map((check) => compared(check, null, [], false))
-      : pair(d.checks, v.checks, (check) => check.name, (check) => normalizeExpression(check.expression) ?? "").map(([dc, vc]) =>
-          compared(dc, vc, dc && vc && normalizeExpression(dc.expression) !== normalizeExpression(vc.expression) ? ["expression"] : [], hasCatalog),
+      : pair(d.checks, v.checks, (check) => check.name, (check) => expressionKey(check.expression) ?? "").map(([dc, vc]) =>
+          compared(dc, vc, dc && vc && expressionKey(dc.expression) !== expressionKey(vc.expression) ? ["expression"] : [], hasCatalog),
         );
 
-  const indexContent = (index: SchemaMetadata.Index) => `${index.unique}|${index.columns.map(indexElementKey).join(",")}|${normalizeExpression(index.predicate)}`;
+  const indexContent = (index: SchemaMetadata.Index) =>
+    JSON.stringify([index.unique, index.columns.map((element) => indexElementKey(element, expressionKey)), expressionKey(index.predicate)]);
   const indexes = pair(d.indexes, v.indexes, (index) => index.name, indexContent).map(([di, vi]) =>
-    compared(di, vi, di && vi ? indexDifferences(di, vi) : [], hasCatalog),
+    compared(di, vi, di && vi ? indexDifferences(di, vi, expressionKey) : [], hasCatalog),
   );
 
   const foreignKeys = pair(d.foreignKeys, v.foreignKeys, () => null, (key) => key.columns.map((c) => c.toLowerCase()).join(",")).map(([dk, vk]) =>

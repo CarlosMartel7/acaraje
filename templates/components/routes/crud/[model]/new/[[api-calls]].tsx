@@ -1,6 +1,7 @@
 import { code, imp } from "ts-poet";
 
 const useMemo = imp("useMemo@react")
+const useState = imp("useState@react")
 const useParams = imp("useParams@next/navigation")
 const useRouter = imp("useRouter@next/navigation")
 const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
@@ -19,6 +20,8 @@ export default function AcarajeCalls_crud_new() {
   const { data: schemaData } = ${useSchemas}();
   const createMutation = ${useCrudCreateWithUndo}(model);
   const offerUndo = ${useOfferUndo}(model);
+  const [stayOnPage, setStayOnPage] = ${useState}(false);
+  const [formVersion, setFormVersion] = ${useState}(0);
 
   const modelDef = ${useMemo}(
     () => schemaData?.models?.find((m) => m.name.toLowerCase() === model.toLowerCase()) ?? null,
@@ -34,7 +37,8 @@ export default function AcarajeCalls_crud_new() {
         success: ({ undo }) => ({ title: \`\${model} record created\`, action: offerUndo(undo) }),
         error: { title: \`Couldn't create the \${model} record\`, description: "See the details above the form." },
       });
-      router.push(${acarajePath}(\`/crud/\${model}\`));
+      if (stayOnPage) setFormVersion((version) => version + 1);
+      else router.push(${acarajePath}(\`/crud/\${model}\`));
     } catch {
       // surfaced via createMutation.error below
     }
@@ -45,6 +49,9 @@ export default function AcarajeCalls_crud_new() {
     router,
     schemaData: schemaData ?? null,
     modelDef,
+    stayOnPage,
+    setStayOnPage,
+    formVersion,
     loading: createMutation.isPending,
     error: createMutation.error ? (createMutation.error as Error).message : null,
     // A save refused for mapped fields (file references, colors): shown at each field.
