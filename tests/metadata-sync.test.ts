@@ -375,13 +375,33 @@ describe("reconciling declarations with the catalog", () => {
     ]);
   });
 
-  test("normalizes expressions and types", () => {
-    expect(normalizeExpression("CHECK_ME((total >= (0)::numeric))")).toBe("check_me((total>=0))");
-    expect(normalizeExpression(`("price" >= 0)`)).toBe("price>=0");
+  test("normalizes harmless expression spelling and SQL types", () => {
+    const pgColumns = new Map([["total", "numeric(5, 2)"], ["status", "text"]]);
+    const sql = (value: string) => normalizeExpression(value, "postgresql", null, pgColumns);
+    expect(sql("CHECK_ME((total >= (0)::numeric))")).toBe(sql("check_me((TOTAL>=0))"));
+    expect(sql(`("Price" >= 0)`)).toBe(sql(`"Price">=0`));
+    expect(sql("STATUS IN ('a')")).toBe(sql("status in ('a')"));
+    expect(sql("status = 'Open'")).toBe(sql("status = ('Open'::text)"));
+    const mysqlColumns = new Map([["price", "integer"], ["qty", "integer"]]);
+    expect(normalizeExpression("price*qty", "mysql", null, mysqlColumns))
+      .toBe(normalizeExpression("`price` * `qty`", "mysql", null, mysqlColumns));
     expect(normalizeType("INT", "postgresql")).toBe("integer");
     expect(normalizeType("int(11)", "mysql")).toBe("integer");
     expect(normalizeType("TIMESTAMP", "postgresql")).toBe("timestamp without time zone");
     expect(normalizeType("DECIMAL(10, 2)", "postgresql")).toBe("numeric(10,2)");
+  });
+
+  test.each([
+    ["status IN ('Open')", "status IN ('open')"],
+    ["'New York'", "'NewYork'"],
+    ['"Price" > 0', '"price" > 0'],
+    ["total >= (1)::numeric(2, 0)", "total >= 1"],
+    ["total >= 1::numeric", "total >= 1"],
+    ["(left_val + right_val) * 2", "left_val + right_val * 2"],
+    ["combine((a, b))", "combine(a, b)"],
+    ["ab", "a b"],
+  ])("keeps distinct PostgreSQL expressions distinct (%s and %s)", (declared, installed) => {
+    expect(normalizeExpression(declared, "postgresql")).not.toBe(normalizeExpression(installed, "postgresql"));
   });
 });
 

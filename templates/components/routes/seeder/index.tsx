@@ -47,7 +47,7 @@ function CountStepper({ modelName, value, onChange }: { modelName: string; value
 }
 
 export function SeederContent() {
-  const { models, schema, seederConfig, setSeederConfig, counts, states, seedingAll, loading, updateState, seedModel, seedAll } =
+  const { models, blocked, schema, seederConfig, setSeederConfig, counts, states, seedingAll, loading, updateState, seedModel, seedAll } =
     ${AcarajeCalls_seeder}();
 
   const totalRecords = Object.values(counts).reduce((a, b) => a + b, 0);
@@ -65,7 +65,7 @@ export function SeederContent() {
     <div className="space-y-5 p-6 animate-in">
       <${SeederHeader}
         actions={
-          <${Button} size="lg" onClick={seedAll} disabled={seedingAll} className="h-10 px-5 text-xs">
+          <${Button} size="lg" onClick={seedAll} disabled={seedingAll || blocked.length > 0 || models.length === 0} className="h-10 px-5 text-xs">
             {seedingAll ? <${Loader2} className="h-4 w-4 animate-spin" /> : <${Sprout} className="h-4 w-4" />}
             Seed All Models
           </${Button}>
@@ -77,12 +77,13 @@ export function SeederContent() {
           <span className="text-xs text-muted-foreground">Total records</span>
           <b className="text-[22px] font-bold">{totalRecords.toLocaleString()}</b>
         </${Card}>
-        {models.length > 1 && (
+        {(models.length > 1 || blocked.length > 0) && (
           <div className="flex min-w-[280px] flex-1 items-center gap-3 rounded-xl border border-warning/30 bg-warning/10 px-[18px] py-3.5 text-xs text-warning">
             <${AlertTriangle} className="h-4 w-4 flex-shrink-0" />
             <p>
-              Models are seeded in dependency order: {models.map((m) => m.name).join(" → ")}. Relational fields connect to existing
-              records, so seed referenced models first.
+              {blocked.length > 0
+                ? \`A cycle in required relations blocks automatic seeding for \${blocked.join(", ")}. Prepare the referenced records manually, then seed individual models.\`
+                : \`Seed order — \${models.map((model) => model.name).join(" → ")}\`}
             </p>
           </div>
         )}

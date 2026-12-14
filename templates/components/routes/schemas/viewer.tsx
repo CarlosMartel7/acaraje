@@ -71,7 +71,7 @@ export function SchemaModelViewer({
   /** The model's table metadata, or the selected database-only table when no model is selected. */
   table: SchemaMetadata.TableMetadata | null;
   snapshot: SchemaMetadata.Snapshot;
-  recordCount: number | undefined;
+  recordCount: number | null | undefined;
   modelsCount: number;
   enumNames: Set<string>;
 }) {
@@ -105,7 +105,7 @@ export function SchemaModelViewer({
   const summary = [
     \`\${model.fields.length} fields\`,
     \`\${relationCount} relations\`,
-    recordCount !== undefined ? \`\${recordCount.toLocaleString()} records\` : null,
+    recordCount === null ? "Count unavailable" : recordCount !== undefined ? \`\${recordCount.toLocaleString()} records\` : null,
     model.indexes.length > 0 ? \`\${model.indexes.length} indexes\` : null,
   ].filter(Boolean);
 

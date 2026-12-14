@@ -3,6 +3,7 @@ import { DbProvider } from "../config/docker-compose.yml";
 
 const prisma = imp("prisma@@/lib/prisma");
 const db = imp("db@@/lib/db");
+const sql = imp("sql@kysely");
 
 /**
  * "@/lib/model-store": the record operations the Stats and Seeder screens need, addressed by
@@ -10,11 +11,23 @@ const db = imp("db@@/lib/db");
  * Seeder (REST routes and tRPC routers alike) import only this module, never "@/lib/prisma" or
  * "@/lib/db" directly, so they work unchanged in both Prisma and pure-SQL projects.
  *
- * Every function throws when the operation fails; callers decide how to report it.
+ * Record operations throw on failure. The connection probe returns only a boolean.
  */
 export const writeModelStore = (orm: "prisma" | "pure-sql", dbProvider?: DbProvider) => {
+  const probe = code`
+export async function canReachDatabase(): Promise<boolean> {
+  try {
+    await ${orm === "prisma" ? code`${prisma}.$queryRaw\`SELECT 1\`` : code`${sql}\`SELECT 1\`.execute(${db})`};
+    return true;
+  } catch {
+    return false;
+  }
+}
+`;
   if (orm === "prisma") {
     return code`
+${probe}
+
 /** Prisma Client exposes each model's delegate under its lowerCamel name (e.g. \`prisma.user\`
  *  for model \`User\`) regardless of the PascalCase model name used everywhere else. */
 function delegateFor(modelName: string) {
@@ -56,6 +69,7 @@ function toDriverValue(value: unknown): unknown {
 
   return code`
 ${toDriverValue}
+${probe}
 
 /** In pure-SQL mode each schema model is a table of the same name (see sql-parser.ts). */
 export async function countRecords(modelName: string): Promise<number> {

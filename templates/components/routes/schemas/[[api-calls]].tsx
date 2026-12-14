@@ -67,7 +67,7 @@ export default function AcarajeCalls_schemas({ search, setActiveTab, tabParam, s
   const selectedModel = selectedTable ? null : data?.models.find((m) => m.name === selectedModelName) ?? data?.models[0] ?? null;
   const selectedModelTable = selectedModel ? tableOf(selectedModel.name) ?? null : null;
 
-  const recordCounts: Record<string, number> = Object.fromEntries(
+  const recordCounts: Record<string, number | null> = Object.fromEntries(
     (stats?.modelsOverview ?? []).map((m) => [m.name, m.recordCount]),
   );
 

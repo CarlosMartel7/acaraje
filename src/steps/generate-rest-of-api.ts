@@ -4,6 +4,7 @@ import { ApiLayer } from '../shared/api-layer'
 import writeSchemasRoute from '../../templates/api/schemas/route'
 import writeRelationsRoute from '../../templates/api/relations/route'
 import writeStatsRoute from '../../templates/api/stats/route'
+import writeStats from '../../templates/lib/stats'
 import writeSchemasRouter from '../../templates/trpc/routers/schemas'
 import writeRelationsRouter from '../../templates/trpc/routers/relations'
 import writeStatsRouter from '../../templates/trpc/routers/stats'
@@ -34,6 +35,7 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
   // Shared by the Relations route of both API layers.
   fs.mkdirSync(path.join(baseDir, "lib"), { recursive: true })
   fs.writeFileSync(path.join(baseDir, "lib", "schema-metadata.ts"), writeSchemaMetadataLib().toString())
+  fs.writeFileSync(path.join(baseDir, "lib", "stats.ts"), writeStats().toString())
   // The only importer of lib/parsed-routines.ts, for the Functions & Procedures endpoints of both layers.
   fs.writeFileSync(path.join(baseDir, "lib", "routines.ts"), writeRoutinesLib().toString())
   // Database Views: lib/views/catalog.ts is the only importer of lib/parsed-views.ts; read.ts reads a

@@ -222,6 +222,7 @@ declare namespace Schema {
   interface SchemaData {
     models: Model[];
     enums: EnumType[];
+    relations: PrismaSchema.PrismaRelation[];
     datasource: { provider: string; url: string } | null;
     generator: { provider: string } | null;
   }
@@ -468,6 +469,7 @@ declare namespace Dashboard {
     totalRelations: number;
     totalIndexes: number;
     modelsWithMap: number;
+    databaseReachable: boolean;
     topFieldTypes: { type: string; count: number }[];
     relationTypeCount: {
       "one-to-one": number;
@@ -479,7 +481,7 @@ declare namespace Dashboard {
       name: string;
       fieldCount: number;
       relationCount: number;
-      recordCount: number;
+      recordCount: number | null;
     }[];
   }
 }

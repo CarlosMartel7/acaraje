@@ -11,6 +11,7 @@ const useSeedModel = imp("useSeedModel@@/query/hooks/use-seed")
 const useSetSeederConfigCache = imp("useSetSeederConfigCache@@/query/hooks/use-seed")
 const notify = imp("notify@@/lib/notify")
 const ToastOutcome = imp("t:ToastOutcome@@/lib/notify")
+const seedDependencyOrder = imp("seedDependencyOrder@@/lib/seeder/dependency-order")
 
 export const writeSeederApiCallsComponent = () => code`
 export interface ModelInfo {
@@ -41,29 +42,6 @@ export interface ModelState {
   expanded: boolean;
 }
 
-const SEED_ORDER = [
-  "User",
-  "Seller",
-  "Category",
-  "Tag",
-  "Product",
-  "ProductVariant",
-  "ProductImage",
-  "ProductTag",
-  "Cart",
-  "CartItem",
-  "Wishlist",
-  "WishlistItem",
-  "Coupon",
-  "Address",
-  "Order",
-  "OrderItem",
-  "Payment",
-  "Shipment",
-  "Review",
-  "CouponUse",
-];
-
 export default function AcarajeCalls_seeder() {
   const { data: schema, isLoading: schemaLoading } = ${useSchemas}();
   const { data: seedData, isLoading: countsLoading } = ${useSeedCounts}();
@@ -74,17 +52,12 @@ export default function AcarajeCalls_seeder() {
   const [states, setStates] = ${useState}<Record<string, ModelState>>({});
   const [seedingAll, setSeedingAll] = ${useState}(false);
 
-  const models: ModelInfo[] = ${useMemo}(() => {
-    const ms: ModelInfo[] = (schema?.models || []).map((m) => ({ name: m.name, fieldCount: m.fields.length }));
-    ms.sort((a, b) => {
-      const ai = SEED_ORDER.indexOf(a.name);
-      const bi = SEED_ORDER.indexOf(b.name);
-      if (ai === -1 && bi === -1) return 0;
-      if (ai === -1) return 1;
-      if (bi === -1) return -1;
-      return ai - bi;
-    });
-    return ms;
+  const { models, blocked } = ${useMemo}(() => {
+    if (!schema) return { models: [], blocked: [] };
+    const { ordered, blocked } = ${seedDependencyOrder}(schema);
+    const fieldCounts = new Map(schema.models.map((model) => [model.name, model.fields.length]));
+    const models: ModelInfo[] = [...ordered, ...blocked].map((name) => ({ name, fieldCount: fieldCounts.get(name)! }));
+    return { models, blocked };
   }, [schema]);
 
   ${useEffect}(() => {
@@ -152,6 +125,7 @@ export default function AcarajeCalls_seeder() {
 
   // Seeds every model in order and reports the whole run in one toast; each card keeps its own result.
   const seedAll = ${useCallback}(async () => {
+    if (blocked.length || models.length === 0) return;
     setSeedingAll(true);
     const run = async () => {
       const outcomes: SeedOutcome[] = [];
@@ -177,10 +151,11 @@ export default function AcarajeCalls_seeder() {
     } finally {
       setSeedingAll(false);
     }
-  }, [models, runSeed]);
+  }, [blocked, models, runSeed]);
 
   return {
     models,
+    blocked,
     schema: schema ?? null,
     seederConfig: seederConfig ?? null,
     setSeederConfig,

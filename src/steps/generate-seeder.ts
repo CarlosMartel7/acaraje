@@ -6,6 +6,7 @@ import writeFakerPresets from '../../templates/lib/seeder/faker-presets'
 import writeFieldGenerators from '../../templates/lib/seeder/field-generators'
 import writeGenerateFieldValue from '../../templates/lib/seeder/generate-field-value'
 import writeSeedModel from '../../templates/lib/seeder/seed-model'
+import writeSeedDependencyOrder from '../../templates/lib/seeder/dependency-order'
 import writeSeedRoute from '../../templates/api/seed/route'
 import writeSeedConfigRoute from '../../templates/api/seed/config/route'
 import writeSeedRouter from '../../templates/trpc/routers/seed'
@@ -33,6 +34,7 @@ export function generateSeeder(
     "faker-presets.ts": writeFakerPresets(),
     "field-generators.ts": writeFieldGenerators(),
     "generate-field-value.ts": writeGenerateFieldValue(),
+    "dependency-order.ts": writeSeedDependencyOrder(),
     // Shared by the REST seed route and the tRPC seed router; reaches the database through
     // "@/lib/model-store", which generate-crud writes for the project's database mode.
     "seed-model.ts": writeSeedModel(),

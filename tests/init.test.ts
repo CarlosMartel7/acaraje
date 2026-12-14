@@ -7,6 +7,7 @@ import { AUTH_SCRIPT_RESULT_MARKER } from "../templates/scripts/acaraje-auth";
 import { readParsedTriggers } from "../src/triggers/parsed-triggers";
 import { PRISMA_STANDARD } from "./helpers/better-auth-fixtures";
 import { installFakePrismaCli } from "./helpers/generated-project";
+import { generateAgentGuidance } from "../src/steps/generate-agent-guidance";
 
 const PRISMA_SCHEMA_FIXTURE = path.join(__dirname, "sampleDBs", "schema.prisma");
 const SQLITE_SCHEMA_FIXTURE = path.join(__dirname, "sampleDBs", "schema.sqlite.sql");
@@ -97,6 +98,28 @@ function readJson(outDir: string, ...segments: string[]) {
   return JSON.parse(fs.readFileSync(path.join(outDir, ...segments), "utf-8"));
 }
 
+test("Data Import guidance preserves existing instructions and skill customizations", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-agent-guidance-"));
+  try {
+    const guide = path.join(dir, "AGENTS.md");
+    const skillPath = ".agents/skills/acaraje-import-compatibility/SKILL.md";
+    const skill = path.join(dir, skillPath);
+    const customGuide = "# Project instructions\n\nUse the project's validation rules.\n";
+    const customSkill = "# Customized import review\n";
+    fs.writeFileSync(guide, customGuide);
+    fs.mkdirSync(path.dirname(skill), { recursive: true });
+    fs.writeFileSync(skill, customSkill);
+    generateAgentGuidance(dir);
+    generateAgentGuidance(dir);
+    const updated = fs.readFileSync(guide, "utf8");
+    expect(updated.startsWith(customGuide)).toBe(true);
+    expect(updated.split(skillPath)).toHaveLength(2);
+    expect(fs.readFileSync(skill, "utf8")).toBe(customSkill);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 describe("prisma + docker", () => {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "acaraje-init-prisma-"));
   let execSync: jest.Mock;
@@ -143,6 +166,18 @@ describe("prisma + docker", () => {
     expect(exists(outDir, "lib", "seeder", "config.ts")).toBe(true);
     expect(exists(outDir, "lib", "auth", "index.ts")).toBe(true);
     expect(exists(outDir, "app", "api", "schemas", "route.ts")).toBe(true);
+  });
+
+  test("init installs discoverable, read-only Data Import review guidance", () => {
+    const skillPath = ".agents/skills/acaraje-import-compatibility/SKILL.md";
+    const guide = fs.readFileSync(path.join(outDir, "AGENTS.md"), "utf8");
+    expect(guide).toContain(skillPath);
+    const skill = fs.readFileSync(path.join(outDir, skillPath), "utf8");
+    expect(skill).toContain("name: acaraje-import-compatibility");
+    expect(skill).toContain("leave project code and database records untouched");
+    expect(skill).toContain("app/api/import/<Model>/preview/route.ts");
+    expect(skill).toContain("app/api/import/<Model>/commit/route.ts");
+    expect(skill).toContain("Prisma delegates or Kysely inserts");
   });
 
   test("generates components and front-end pages under the sanitized project name", () => {
