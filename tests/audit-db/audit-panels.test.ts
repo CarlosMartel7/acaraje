@@ -281,6 +281,206 @@ suite("Audit Logs in generated panels on real databases", () => {
           await rig.close();
         }
       });
+
+      describe("Record Restoration", () => {
+        let rig: PanelRig;
+        const column = (name: string) => q(dialect, name);
+        const history = async (id: number) => ok(await rig.panel.history({ model: "Product", id: String(id) })).events;
+        const create = async (name: string, status = "DRAFT") => ok(await rig.panel.create({ name, status })).id as number;
+        const product = async (id: number) =>
+          (await rig.database.query(`SELECT * FROM ${column("Product")} WHERE ${column("id")} = ?`, [id]))[0];
+        const attachments = (id: number) =>
+          rig.database.query(`SELECT * FROM ${column("Attachment")} WHERE ${column("productId")} = ?`, [id]);
+
+        beforeAll(async () => {
+          rig = await openPanelRig(dialect, orm, api, 1, { reversalFixtures: true });
+        });
+        afterAll(async () => {
+          await rig?.close();
+        });
+
+        test("reconfirms a stale History review and restores only the open record from a bulk event", async () => {
+          const { panel } = rig;
+          const lamp = await create("History lamp");
+          const desk = await create("History desk", "AVAILABLE");
+          const request = {
+            target: { mode: "selected", ids: [String(lamp), String(desk)] },
+            changes: [
+              { field: "name", action: "set", value: "Bulk renamed" },
+              { field: "status", action: "set", value: "SOLD" },
+            ],
+          };
+          const { review } = ok(await panel.bulk("preview", request));
+          const current = Object.fromEntries(review.rows.map((row: { id: string; current: unknown }) => [row.id, row.current]));
+          expect(ok(await panel.bulk("commit", { ...request, reviewed: { ids: review.ids, current } }))).toMatchObject({
+            status: "updated", revertible: true, counts: { updated: 2 },
+          });
+
+          const [original] = await history(lamp);
+          expect(original).toMatchObject({ operation: "UPDATE", revertible: true, affectedCount: 2 });
+          expect((await history(desk))[0].id).toBe(original.id);
+          const first = ok(await panel.reviewRestore(lamp, original.id));
+          expect(first.fields).toEqual(expect.arrayContaining([
+            expect.objectContaining({ field: "name", current: "Bulk renamed", restored: "History lamp" }),
+            expect.objectContaining({ field: "status", current: "SOLD", restored: "DRAFT" }),
+          ]));
+          ok(await panel.update(lamp, { status: "RESERVED" }));
+          expect(await panel.restore(lamp, original.id, first.version)).toMatchObject({ status: 409, body: { reason: "changed" } });
+          expect(await product(lamp)).toMatchObject({ status: "RESERVED" });
+
+          const fresh = ok(await panel.reviewRestore(lamp, original.id));
+          expect(fresh.fields).toContainEqual(expect.objectContaining({ field: "status", current: "RESERVED", restored: "DRAFT" }));
+          expect(ok(await panel.restore(lamp, original.id, fresh.version))).toMatchObject({
+            action: "Restore", operation: "UPDATE", record: { id: lamp, name: "History lamp", status: "DRAFT" },
+          });
+          expect(await product(desk)).toMatchObject({ name: "Bulk renamed", status: "SOLD" });
+          const restored = await history(lamp);
+          expect(restored[0]).toMatchObject({ action: "Restore", actor: TEST_ACTOR, originalEventId: original.id });
+          expect(restored.find((event: { id: number }) => event.id === original.id)).toEqual(original);
+        });
+
+        test("executes all three Undo inverses with Summary capture and links their audit events", async () => {
+          const { panel } = rig;
+          await rig.setCapture({ ...DETAILED, mode: "Summary", summaryKeys: true });
+          try {
+            const created = await panel.createWithUndo({ name: "Temporary lamp", status: "NEW" });
+            const temporary = ok(created).id as number;
+            const [insert] = await history(temporary);
+            expect(created.undo).toMatchObject({ id: expect.any(String), windowMs: 5000, holdMs: 60000 });
+            expect(ok(await panel.redeemUndo(created.undo!.id))).toMatchObject({ action: "Undo", operation: "DELETE", record: null });
+            expect(await product(temporary)).toBeUndefined();
+            expect((await panel.redeemUndo(created.undo!.id)).status).toBe(404);
+
+            const lamp = await create("Undo lamp");
+            const edited = await panel.updateWithUndo(lamp, { status: "SOLD" });
+            ok(edited);
+            const [update] = await history(lamp);
+            expect(update).toMatchObject({ operation: "UPDATE", captureMode: "Summary", revertible: false });
+            expect((await panel.reviewRestore(lamp, update.id)).status).toBe(422);
+            expect(ok(await panel.redeemUndo(edited.undo!.id))).toMatchObject({
+              operation: "UPDATE", record: { id: lamp, status: "DRAFT" },
+            });
+
+            const removed = await panel.removeWithUndo(lamp);
+            ok(removed);
+            const [deletion] = (await listEvents(panel, { record: String(lamp), action: "Delete" })).events;
+            expect(ok(await panel.redeemUndo(removed.undo!.id))).toMatchObject({
+              operation: "INSERT", record: { id: lamp, name: "Undo lamp", status: "DRAFT" },
+            });
+            expect(await product(lamp)).toMatchObject({ id: lamp, status: "DRAFT" });
+            expect((await listEvents(panel, { action: "Undo" })).events).toEqual([
+              expect.objectContaining({ operation: "INSERT", captureMode: "Summary", actor: TEST_ACTOR, originalEventId: deletion.id }),
+              expect.objectContaining({ operation: "UPDATE", captureMode: "Summary", actor: TEST_ACTOR, originalEventId: update.id }),
+              expect.objectContaining({ operation: "DELETE", captureMode: "Summary", actor: TEST_ACTOR, originalEventId: insert.id }),
+            ]);
+          } finally {
+            await rig.setCapture(DETAILED);
+          }
+        });
+
+        test("rejects a partial History reversal when the edit also changed an unmonitored field", async () => {
+          const { panel } = rig;
+          const lamp = await create("Partially captured lamp");
+          const desk = await create("Fully captured desk");
+          await rig.setCapture({ ...DETAILED, fields: ["status"] });
+          try {
+            ok(await panel.update(lamp, { name: "Renamed lamp", status: "SOLD" }));
+            const [mixed] = await history(lamp);
+            expect(mixed).toMatchObject({
+              operation: "UPDATE", revertible: false, changes: [{ before: { status: "DRAFT" }, after: { status: "SOLD" } }],
+            });
+            expect(mixed).not.toHaveProperty("uncapturedFields");
+            const refusal = { status: 422, body: { error: expect.stringContaining("Not every value") } };
+            expect(await panel.reviewRestore(lamp, mixed.id)).toMatchObject(refusal);
+            expect(await panel.restore(lamp, mixed.id, "unreviewed-version")).toMatchObject(refusal);
+            expect(await product(lamp)).toMatchObject({ name: "Renamed lamp", status: "SOLD" });
+
+            ok(await panel.update(desk, { status: "SOLD" }));
+            const [complete] = await history(desk);
+            expect(complete).toMatchObject({ operation: "UPDATE", revertible: true });
+            const { version } = ok(await panel.reviewRestore(desk, complete.id));
+            expect(ok(await panel.restore(desk, complete.id, version))).toMatchObject({ record: { status: "DRAFT" } });
+          } finally {
+            await rig.setCapture(DETAILED);
+          }
+        });
+
+        test("refuses expired and unauthorized tickets, reused keys, credentials and cascading writes", async () => {
+          const { database, panel } = rig;
+          const created = await panel.createWithUndo({ name: "Attached lamp" });
+          const lamp = ok(created).id as number;
+          const [event] = await history(lamp);
+          const ticket = created.undo!.id;
+          expect((await panel.as("another-admin", () => panel.redeemUndo(ticket))).status).toBe(403);
+          panel.session.signedIn = false;
+          try {
+            expect((await panel.redeemUndo(ticket)).status).toBe(401);
+            expect((await panel.reviewRestore(lamp, event.id)).status).toBe(401);
+            expect((await panel.restore(lamp, event.id, "version")).status).toBe(401);
+          } finally {
+            panel.session.signedIn = true;
+          }
+
+          await database.query(
+            `INSERT INTO ${column("Attachment")} (${column("id")}, ${column("productId")}) VALUES (?, ?)`, [lamp, lamp],
+          );
+          expect(await panel.redeemUndo(ticket)).toMatchObject({ status: 409, body: { reason: "related-records" } });
+          expect(await attachments(lamp)).toHaveLength(1);
+          expect(await product(lamp)).toMatchObject({ name: "Attached lamp" });
+          const cascade = await panel.removeWithUndo(lamp);
+          ok(cascade);
+          expect(cascade.undo).toBeNull();
+          expect(await attachments(lamp)).toEqual([]);
+
+          const expiry = await panel.createWithUndo({ name: "Expired lamp" });
+          const expiryId = ok(expiry).id as number;
+          const future = Date.now() + expiry.undo!.holdMs + 1000;
+          const time = jest.spyOn(Date, "now").mockReturnValue(future);
+          try {
+            expect((await panel.redeemUndo(expiry.undo!.id)).status).toBe(404);
+          } finally {
+            time.mockRestore();
+          }
+          expect(await product(expiryId)).toMatchObject({ name: "Expired lamp" });
+
+          const protectedId = await create("Lamp with credentials");
+          await database.query(`UPDATE ${column("Product")} SET ${column("apiToken")} = ? WHERE ${column("id")} = ?`, ["fixture-token", protectedId]);
+          const [protectedEdit] = await history(protectedId);
+          expect(protectedEdit).toMatchObject({ operation: "UPDATE", revertible: false });
+          expect(JSON.stringify(protectedEdit)).not.toContain("fixture-token");
+          expect((await panel.reviewRestore(protectedId, protectedEdit.id)).status).toBe(422);
+          const protectedDelete = await panel.removeWithUndo(protectedId);
+          ok(protectedDelete);
+          expect(protectedDelete.undo).toBeNull();
+
+          const key = await create("Original key");
+          const removed = await panel.removeWithUndo(key);
+          ok(removed);
+          await database.query(`INSERT INTO ${column("Product")} (${column("id")}, ${column("name")}) VALUES (?, ?)`, [key, "New occupant"]);
+          expect(await panel.redeemUndo(removed.undo!.id)).toMatchObject({ status: 409, body: { reason: "key-in-use" } });
+          expect(await product(key)).toMatchObject({ name: "New occupant" });
+        });
+
+        test("rolls back both inverses when the new audit event fails, preserving the original event", async () => {
+          const { database, panel } = rig;
+          const lamp = await create("Rollback lamp");
+          const edited = await panel.updateWithUndo(lamp, { status: "SOLD" });
+          ok(edited);
+          const before = await history(lamp);
+          const [original] = before;
+          const { version } = ok(await panel.reviewRestore(lamp, original.id));
+          for (const statement of REFUSE_AUDIT[dialect].create) await database.exec(statement);
+          try {
+            expect((await panel.restore(lamp, original.id, version)).status).toBe(500);
+            expect((await panel.redeemUndo(edited.undo!.id)).status).toBe(500);
+            expect(await product(lamp)).toMatchObject({ status: "SOLD" });
+            expect(await history(lamp)).toEqual(before);
+          } finally {
+            await database.exec(REFUSE_AUDIT[dialect].drop);
+          }
+          expect(ok(await panel.restore(lamp, original.id, version))).toMatchObject({ record: { status: "DRAFT" } });
+        });
+      });
     });
   });
 });

@@ -5,7 +5,8 @@ const useParams = imp("useParams@next/navigation")
 const useRouter = imp("useRouter@next/navigation")
 const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
-const useCrudCreate = imp("useCrudCreate@@/query/hooks/use-crud")
+const useCrudCreateWithUndo = imp("useCrudCreateWithUndo@@/query/hooks/use-crud")
+const useOfferUndo = imp("useOfferUndo@@/components/routes/crud/[model]/undo-toast")
 const notify = imp("notify@@/lib/notify")
 const fieldIssuesOf = imp("fieldIssuesOf@@/lib/crud/field-values")
 
@@ -16,20 +17,21 @@ export default function AcarajeCalls_crud_new() {
   const model = params.model as string;
 
   const { data: schemaData } = ${useSchemas}();
-  const createMutation = ${useCrudCreate}(model);
+  const createMutation = ${useCrudCreateWithUndo}(model);
+  const offerUndo = ${useOfferUndo}(model);
 
   const modelDef = ${useMemo}(
     () => schemaData?.models?.find((m) => m.name.toLowerCase() === model.toLowerCase()) ?? null,
     [schemaData, model],
   );
 
-  // The toast reports the outcome and survives the redirect to the list; the error's details stay
-  // above the form, where the user fixes them.
+  // The toast reports the outcome and survives the redirect to the list, offering Undo when the
+  // creation can be undone; the error's details stay above the form, where the user fixes them.
   const handleSubmit = async (data: Record<string, any>) => {
     try {
       await ${notify}.track(createMutation.mutateAsync(data), {
         loading: \`Creating \${model} record…\`,
-        success: \`\${model} record created\`,
+        success: ({ undo }) => ({ title: \`\${model} record created\`, action: offerUndo(undo) }),
         error: { title: \`Couldn't create the \${model} record\`, description: "See the details above the form." },
       });
       router.push(${acarajePath}(\`/crud/\${model}\`));

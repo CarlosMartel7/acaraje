@@ -7,7 +7,7 @@
  */
 import path from "path";
 
-import { auditTableFromModel, auditTriggerSql } from "../src/audit/triggers";
+import { auditTableFromModel, auditTriggerSql } from "./helpers/audit-triggers";
 import { auditLogSql } from "../src/shared/audit-log";
 import { sqlParser } from "../src/steps/sql-parser";
 import { cleanupProjects, generatedProject, read } from "./helpers/generated-project";
@@ -166,6 +166,33 @@ describe("pure SQL on SQLite", () => {
     });
   });
 
+  test("an older Detailed event stays visible but cannot prove the edit was fully captured", async () => {
+    const event = await edit(1, { stock: 9 });
+    const audit = (await events()).at(-1);
+    const payload = JSON.parse(audit.payload);
+    delete payload.records[0].uncapturedFields;
+    await db.updateTable("AuditLogs").set({ payload: JSON.stringify(payload) }).where("id", "=", event).execute();
+
+    expect((await timeline("Product", "1"))[0]).toMatchObject({ id: event, fields: ["stock"], revertible: false });
+    expect(await restore.previewRestore(query, { model: "Product", id: "1", event })).toMatchObject({
+      status: 422,
+      error: expect.stringContaining("doesn't say whether all changed values were captured"),
+    });
+  });
+
+  test("one record's omitted changes don't block another record in the same audit event", async () => {
+    const table = auditTableFromModel(schema.models.find((model) => model.name === "Product")!, names);
+    const sql = auditTriggerSql("sqlite", table, { operations: ["UPDATE"], fields: ["stock"], mode: "Detailed", summaryKeys: false });
+    for (const statement of [...sql.drop, ...sql.create]) await query(statement, []);
+    await context.withAuditContext(db, { action: "Update", actor: ADMIN }, async (trx: typeof db) => {
+      await trx.updateTable("Product").set({ name: "Renamed", stock: 9 }).where("id", "=", 1).execute();
+      await trx.updateTable("Product").set({ stock: 9 }).where("id", "=", 2).execute();
+    });
+    const bulk = (await events()).at(-1);
+    expect((await timeline("Product", "1"))[0]).toMatchObject({ id: bulk.id, revertible: false });
+    expect((await timeline("Product", "2"))[0]).toMatchObject({ id: bulk.id, revertible: true });
+  });
+
   test("only an event of this record's own history can be reverted", async () => {
     const other = await edit(2, { stock: 1 });
     expect(await restore.previewRestore(query, { model: "Product", id: "1", event: other })).toEqual({
@@ -205,6 +232,7 @@ model Product {
   views     BigInt
   active    Boolean
   launchAt  DateTime
+  createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   apiToken  String?
   @@map("products")
@@ -220,6 +248,7 @@ model Product {
     payloadError: null,
     batchFields: null,
     keyChangedFrom: null,
+    uncapturedFields: [],
     fields: [],
     changes,
     ...extra,
@@ -234,6 +263,14 @@ model Product {
       ]),
     );
     expect(plan).toEqual({ ok: true, fields: [{ field: "name", column: "product_name", type: "String", captured: "Lamp" }] });
+    expect(restorePlan("Product", item(
+      [{ before: { product_name: "Lamp" }, after: { product_name: "Lamp 2" } }],
+      { uncapturedFields: ["updatedAt"] },
+    ))).toEqual(plan);
+    expect(restorePlan("Product", item(
+      [{ before: { product_name: "Lamp" }, after: { product_name: "Lamp 2" } }],
+      { uncapturedFields: ["createdAt"] },
+    ))).toMatchObject({ ok: false });
   });
 
   test("an event that isn't a complete edit of this record's fields can't be reverted, and says why", () => {
@@ -250,7 +287,7 @@ model Product {
   test("captured values are written in Prisma's own types", async () => {
     const before = { product_name: "Lamp", price: "19.90", views: "9007199254740993", active: 1, launchAt: "2026-03-01T10:00:00.5" };
     const after = { product_name: "Desk", price: "5.00", views: "1", active: 0, launchAt: "2026-04-01T10:00:00" };
-    const event = { id: 5, occurredAt: "2026-04-01T10:00:00.000Z", tableName: "products", operation: "UPDATE", captureMode: "Detailed", affectedCount: 1, payload: { version: 1, fields: Object.keys(after), records: [{ key: { id: "1" }, before, after }] } };
+    const event = { id: 5, occurredAt: "2026-04-01T10:00:00.000Z", tableName: "products", operation: "UPDATE", captureMode: "Detailed", affectedCount: 1, payload: { version: 1, fields: Object.keys(after), records: [{ key: { id: "1" }, before, after, uncapturedFields: [] }] } };
     // The audit queries this revert runs: the table's columns and triggers, the record's beginning (none), then the event.
     const query = async (sql: string) => {
       if (/information_schema\.columns/.test(sql)) return ["id", "occurredAt", "tableName", "operation", "action", "actor", "source", "captureMode", "affectedCount", "payload", "originalEventId"].map((name) => ({ name }));

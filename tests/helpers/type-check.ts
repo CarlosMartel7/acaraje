@@ -151,6 +151,9 @@ export declare function internalError(err: unknown, fallback: string): never;
         "../app/api/crud/**/*.ts",
         "../app/api/audit/**/*.ts",
         "../server/trpc/routers/audit.ts",
+        // Undo redemption, in both API layers.
+        "../app/api/undo/**/*.ts",
+        "../server/trpc/routers/undo.ts",
         // The export download and import routes, in both API layers; they pull in lib/export,
         // lib/import and lib/auth (the real login check, lib/auth/require-auth.ts).
         "../app/api/export/**/*.ts",

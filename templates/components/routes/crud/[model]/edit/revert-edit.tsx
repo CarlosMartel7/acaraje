@@ -39,12 +39,14 @@ export function RevertEditDialog({
   event,
   fieldTypes,
   onClose,
+  onReverted,
 }: {
   model: string;
   id: string;
   event: ${RecordHistoryItem};
   fieldTypes: Record<string, string>;
   onClose: () => void;
+  onReverted?: () => void;
 }) {
   const [mounted, setMounted] = ${useState}(false);
   const [stale, setStale] = ${useState}(false);
@@ -73,6 +75,7 @@ export function RevertEditDialog({
         title: "Edit reverted",
         description: (fields === 1 ? "1 field" : fields + " fields") + " restored to their values before event #" + event.id + ".",
       });
+      onReverted?.();
       onClose();
     } catch (err) {
       if (reasonOf(err) === "changed") {

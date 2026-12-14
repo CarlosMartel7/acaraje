@@ -27,7 +27,7 @@ import writeKyselyBulkUpdate from '../../templates/lib/crud/kysely-bulk-update'
 import writeReversals from '../../templates/lib/crud/reversals'
 import writePrismaReversals from '../../templates/lib/crud/prisma-reversals'
 import writeKyselyReversals from '../../templates/lib/crud/kysely-reversals'
-import writeUndo, { writeUndoRedeem, writeUndoRoute } from '../../templates/lib/crud/undo'
+import writeUndo, { writeUndoContract, writeUndoRedeem, writeUndoRoute, writeUndoRouter } from '../../templates/lib/crud/undo'
 import writeExportColumns from '../../templates/lib/export/columns'
 import writeExportSchema from '../../templates/lib/export/export-schema'
 import writeExportRequest from '../../templates/lib/export/request'
@@ -67,7 +67,6 @@ import writeAuditContract from '../../templates/lib/audit/contract'
 import { writeAuditActor, writeAuditContext } from '../../templates/lib/audit/context'
 import { writeAuditDatabase, writeAuditQueries } from '../../templates/lib/audit/queries'
 import writeAuditTriggers from '../../templates/lib/audit/triggers'
-import { writeAuditEventRoute, writeAuditListRoute, writeRecordHistoryRoute } from '../../templates/api/audit/routes'
 import { writeAuditEventRoute, writeAuditListRoute, writeRecordHistoryRoute, writeRestoreRoute } from '../../templates/api/audit/routes'
 import writeAuditRestorePlan from '../../templates/lib/audit/restore-plan'
 import writeAuditRestore from '../../templates/lib/audit/restore'
@@ -144,6 +143,7 @@ export function generateCRUD(
   fs.writeFileSync(path.join(libCrudDir, "reversals.ts"), writeReversals().toString())
   // Short-lived Undo of single-record writes: kept in server memory, redeemed with the project's
   // client. Redemption is a plain route (REST) or crud.redeemUndo (tRPC).
+  fs.writeFileSync(path.join(libCrudDir, "undo-contract.ts"), writeUndoContract().toString())
   fs.writeFileSync(path.join(libCrudDir, "undo.ts"), writeUndo().toString())
   fs.writeFileSync(
     path.join(libCrudDir, "undo-redeem.ts"),
@@ -220,10 +220,15 @@ export function generateCRUD(
   generateImport(schema, orm, baseDir)
   generateAudit(schema, orm, api, baseDir)
 
+  // Undo redemption: POST /api/undo (REST) or undo.redeem (tRPC).
   if (api === "rest") {
     const undoRouteDir = path.join(baseDir, "app", "api", "undo")
     fs.mkdirSync(undoRouteDir, { recursive: true })
     fs.writeFileSync(path.join(undoRouteDir, "route.ts"), writeUndoRoute().toString())
+  } else {
+    const routersDir = path.join(baseDir, "server", "trpc", "routers")
+    fs.mkdirSync(routersDir, { recursive: true })
+    fs.writeFileSync(path.join(routersDir, "undo.ts"), writeUndoRouter().toString())
   }
 
   if (api === "trpc") {
@@ -301,7 +306,7 @@ function generateAudit(schema: PrismaSchema.ParsedSchema, orm: "prisma" | "pure-
   fs.writeFileSync(path.join(auditDir, "database.ts"), writeAuditDatabase(orm).toString())
   fs.writeFileSync(path.join(auditDir, "triggers.ts"), writeAuditTriggers().toString())
   // Record History: each model's audit identity, from this schema, and the record lookup.
-  fs.writeFileSync(path.join(auditDir, "record-history.ts"), writeAuditRecordHistory(schema).toString())
+  fs.writeFileSync(path.join(auditDir, "record-history.ts"), writeAuditRecordHistory().toString())
   // Record History's Revert: which edits it can revert, and the revert on the project's client.
   fs.writeFileSync(path.join(auditDir, "restore-plan.ts"), writeAuditRestorePlan().toString())
   fs.writeFileSync(path.join(auditDir, "restore.ts"), writeAuditRestore(orm, dialect).toString())
