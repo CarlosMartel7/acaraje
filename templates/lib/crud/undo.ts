@@ -196,8 +196,9 @@ export function planUndo(modelName: string, change: UndoableChange, originalEven
     if (!same(before[key], after[key])) return null;
     const values: Record<string, unknown> = {};
     for (const column of model.plan.columns) {
-      if (column.key === key || column.omitReason === "generated" || same(before[column.key], after[column.key])) continue;
+      if (column.key === key || same(before[column.key], after[column.key])) continue;
       if (model.sensitive.has(column.key)) return null;
+      if (model.recalculated.has(column.key)) continue;
       values[column.key] = before[column.key];
     }
     if (Object.keys(values).length === 0) return null;
@@ -285,13 +286,14 @@ const requireAuthResponse = imp("requireAuthResponse@@/lib/auth/require-auth");
 const panelAuditContext = imp("panelAuditContext@@/lib/audit/actor");
 const UndoError = imp("UndoError@@/lib/crud/undo");
 const ReversalError = imp("ReversalError@@/lib/crud/reversals");
+const reversalResponse = imp("reversalResponse@@/lib/crud/reversals");
 const redeemPanelUndo = imp("redeemPanelUndo@@/lib/crud/undo-redeem");
 
 /** lib/crud/undo-redeem.ts: redeems an Undo with the project's own client. */
 export const writeUndoRedeem = (orm: "prisma" | "pure-sql", dialect: "postgresql" | "mysql" | "sqlite") => code`
 /** Runs the Undo \`id\` once for \`actor\` (see redeemUndo in lib/crud/undo.ts). */
-export function redeemPanelUndo(id: string, actor: string | null) {
-  return ${orm === "prisma" ? code`${redeemPrismaUndo}(${prisma}, id, actor)` : code`${redeemKyselyUndo}(${db}, id, actor, ${JSON.stringify(dialect)})`};
+export async function redeemPanelUndo(id: string, actor: string | null) {
+  return ${reversalResponse}(await ${orm === "prisma" ? code`${redeemPrismaUndo}(${prisma}, id, actor)` : code`${redeemKyselyUndo}(${db}, id, actor, ${JSON.stringify(dialect)})`});
 }
 `;
 
@@ -326,24 +328,27 @@ const router = imp("router@@/server/trpc/init");
 const protectedProcedure = imp("protectedProcedure@@/server/trpc/init");
 
 /**
- * server/trpc/routers/undo.ts: undo.redeem runs an Undo for the signed-in account. Kept apart from
- * the crud router, which only issues tickets, so the crud router doesn't load the reversal code.
- * A refusal carries its reason in the error data, like REST's { error, reason }.
+ * server/trpc/routers/undo.ts: undo.redeem and the existing crud.redeemUndo endpoint share a
+ * protected procedure. A refusal carries its reason in the error data.
  */
 export const writeUndoRouter = () => code`
-export const undoRouter = ${router}({
-  redeem: ${protectedProcedure}
-    .input(${z}.object({ id: ${z}.string().min(1) }))
-    .mutation(async ({ input }) => {
-      try {
-        return await ${redeemPanelUndo}(input.id, (await ${panelAuditContext}("Undo")).actor);
-      } catch (err) {
-        if (err instanceof ${UndoError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message, cause: { reason: "unavailable" } });
-        if (err instanceof ${ReversalError}) throw new ${TRPCError}({ code: err.trpcCode, message: err.message, cause: { reason: err.reason } });
-        throw err;
-      }
-    }),
-});
+export const redeemUndoProcedure = ${protectedProcedure}
+  .input(${z}.object({ id: ${z}.string().min(1) }))
+  .mutation(async ({ input }) => {
+    // Loading the CRUD router for other requests doesn't need the reversal adapters.
+    const { redeemPanelUndo } = await import("@/lib/crud/undo-redeem");
+    const { UndoError } = await import("@/lib/crud/undo");
+    const { ReversalError } = await import("@/lib/crud/reversals");
+    try {
+      return await redeemPanelUndo(input.id, (await ${panelAuditContext}("Undo")).actor);
+    } catch (err) {
+      if (err instanceof UndoError) throw new ${TRPCError}({ code: err.trpcCode, message: err.message, cause: { reason: "unavailable" } });
+      if (err instanceof ReversalError) throw new ${TRPCError}({ code: err.trpcCode, message: err.message, cause: { reason: err.reason } });
+      throw err;
+    }
+  });
+
+export const undoRouter = ${router}({ redeem: redeemUndoProcedure });
 `;
 
 export default writeUndo;

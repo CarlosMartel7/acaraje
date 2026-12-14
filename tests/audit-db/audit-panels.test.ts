@@ -13,6 +13,7 @@
  * pool, and each event must name its own account.
  */
 import { cleanupProjects } from "../helpers/generated-project";
+import { sql } from "kysely";
 import { TEST_ACTOR } from "../helpers/generated-module";
 import { ApiLayer } from "../../src/shared/api-layer";
 import { DIALECTS, Dialect, stopDatabases } from "./databases";
@@ -293,7 +294,7 @@ suite("Audit Logs in generated panels on real databases", () => {
           rig.database.query(`SELECT * FROM ${column("Attachment")} WHERE ${column("productId")} = ?`, [id]);
 
         beforeAll(async () => {
-          rig = await openPanelRig(dialect, orm, api, 1, { reversalFixtures: true });
+          rig = await openPanelRig(dialect, orm, api, dialect === "postgresql" ? 3 : 1, { reversalFixtures: true });
         });
         afterAll(async () => {
           await rig?.close();
@@ -404,6 +405,88 @@ suite("Audit Logs in generated panels on real databases", () => {
             await rig.setCapture(DETAILED);
           }
         });
+
+        test("Undo restores the name and an editable creation timestamp", async () => {
+          const createdAt = "2025-01-01T00:00:00.000Z";
+          const { panel } = rig;
+          const { id } = ok(await panel.create({ name: "Original", createdAt }));
+          const edit = await panel.updateWithUndo(id, { name: "Changed", createdAt: "2026-01-01T00:00:00.000Z" });
+          ok(edit);
+          expect(ok(await panel.redeemUndo(edit.undo!.id))).toMatchObject({
+            operation: "UPDATE", record: { id, name: "Original", createdAt },
+          });
+        });
+
+        if (orm === "prisma") {
+          test("Undo of a deletion returns a JSON response with an exact BigInt", async () => {
+            const { panel, database } = rig;
+            const name = "Exact integer";
+            const largeCount = "9007199254740993";
+            await database.query(
+              `INSERT INTO ${column("Product")} (${column("name")}, ${column("largeCount")}) VALUES (?, ?)`, [name, largeCount],
+            );
+            const [row] = await database.query(
+              `SELECT ${column("id")} FROM ${column("Product")} WHERE ${column("name")} = ?`, [name],
+            );
+            const id = Number(row.id);
+            const deletion = await panel.removeWithUndo(id);
+            ok(deletion);
+            expect(ok(await panel.redeemUndo(deletion.undo!.id))).toMatchObject({
+              operation: "INSERT", record: { id, name, largeCount },
+            });
+            const castType = dialect === "mysql" ? "CHAR" : "TEXT";
+            const [restored] = await database.query(
+              `SELECT CAST(${column("largeCount")} AS ${castType}) AS count FROM ${column("Product")} WHERE ${column("id")} = ?`, [id],
+            );
+            expect(restored.count).toBe(largeCount);
+          });
+        }
+
+        if (dialect === "postgresql") {
+          async function overlap<T>(id: number, name: string, request: () => Promise<T>): Promise<T> {
+            let pending: Promise<T>;
+            await rig.database.db.transaction().execute(async (writer) => {
+              const { rows: [{ pid }] } = await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`.execute(writer);
+              await writer.updateTable("Product").set({ name }).where("id", "=", id).execute();
+              pending = request();
+              void pending.catch(() => undefined);
+              // Release the lock only after PostgreSQL confirms the other request is waiting on it.
+              const until = Date.now() + 5000;
+              while (Date.now() < until) {
+                const [{ waiting }] = await rig.database.query(
+                  "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND ? = ANY(pg_blocking_pids(pid))) AS waiting", [pid],
+                );
+                if (waiting) return;
+                await new Promise((resolve) => setTimeout(resolve, 20));
+              }
+              throw new Error("The generated panel did not reach the locked record");
+            });
+            return await pending!;
+          }
+
+          test("overlapping writes are protected for History, Undo redemption, and the original Undo snapshot", async () => {
+            const { panel } = rig;
+            const restoreId = await create("Original for Restore");
+            ok(await panel.update(restoreId, { name: "Reviewed" }));
+            const [edited] = await history(restoreId);
+            const { version } = ok(await panel.reviewRestore(restoreId, edited.id));
+            expect(await overlap(restoreId, "Concurrent Restore save", () => panel.restore(restoreId, edited.id, version)))
+              .toMatchObject({ status: 409, body: { reason: "changed" } });
+            expect(await product(restoreId)).toMatchObject({ name: "Concurrent Restore save" });
+
+            const undoId = await create("Original for Undo");
+            const original = await panel.updateWithUndo(undoId, { name: "Offer Undo" });
+            ok(original);
+            expect(await overlap(undoId, "Concurrent Undo save", () => panel.redeemUndo(original.undo!.id)))
+              .toMatchObject({ status: 409, body: { reason: "changed" } });
+            expect(await product(undoId)).toMatchObject({ name: "Concurrent Undo save" });
+
+            const snapshotId = await create("Original for snapshot");
+            const write = await overlap(snapshotId, "Concurrent first save", () => panel.updateWithUndo(snapshotId, { name: "Second save" }));
+            ok(write);
+            expect(ok(await panel.redeemUndo(write.undo!.id))).toMatchObject({ record: { name: "Concurrent first save" } });
+          });
+        }
 
         test("refuses expired and unauthorized tickets, reused keys, credentials and cascading writes", async () => {
           const { database, panel } = rig;

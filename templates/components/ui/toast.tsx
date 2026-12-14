@@ -11,6 +11,7 @@ const cn = imp("cn@@/lib/utils")
 const TOAST_LIMIT = imp("TOAST_LIMIT@@/lib/notify")
 const toastManager = imp("toastManager@@/lib/notify")
 const notify = imp("notify@@/lib/notify")
+const useLayoutEffect = imp("useLayoutEffect@react")
 
 // The panel's single Toaster (shadcn/ui's Base UI Toast), mounted once in app/layout.tsx so toasts
 // survive client navigation. Every status shares the same neutral surface; only the icon tells them
@@ -39,6 +40,10 @@ function LoadingShrimp({ className }: { className: string }) {
 
 function ToastList() {
   const { toasts } = ${Toast}.useToastManager();
+  ${useLayoutEffect}(() => {
+    ${notify}.syncActionVisibility(toasts);
+  }, [toasts]);
+  ${useLayoutEffect}(() => () => ${notify}.syncActionVisibility([]), []);
 
   return toasts.map((toast) => (
     <${Toast}.Root

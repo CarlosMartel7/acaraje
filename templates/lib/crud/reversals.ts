@@ -128,6 +128,7 @@ export class ReversalError extends Error {
 
 /** What one adapter does inside the reversal's transaction. \`id\` is the key as the client compares it. */
 export interface ReversalStore {
+  /** Reads the version protected by this transaction until the inverse finishes. */
   read(keyColumn: string, id: unknown): Promise<Record<string, unknown> | null>;
   update(keyColumn: string, id: unknown, values: Record<string, unknown>): Promise<Record<string, unknown>>;
   remove(keyColumn: string, id: unknown): Promise<void>;
@@ -152,6 +153,24 @@ export interface ReversalModel {
   plan: ${DuplicationPlan};
   /** Columns whose values the panel never keeps: credentials and binary data. */
   sensitive: Set<string>;
+  /** Fields the schema declares are recalculated on update. */
+  recalculated: Set<string>;
+}
+
+function recalculatedOnUpdate(field: PrismaSchema.PrismaField): boolean {
+  const definition = field.rawLine ?? "";
+  return field.attributes.includes("@updatedAt") ||
+    /\\bAS\\s*\\(/i.test(definition) ||
+    /\\bON\\s+UPDATE\\s+(?:CURRENT_TIMESTAMP|NOW|LOCALTIME|LOCALTIMESTAMP)\\b/i.test(definition);
+}
+
+/** A Prisma field's physical column name. */
+export function auditColumnOf(field: PrismaSchema.PrismaField): string {
+  for (const attribute of field.attributes) {
+    const mapped = attribute.match(/^@map\\("([^"]+)"\\)$/);
+    if (mapped) return mapped[1];
+  }
+  return field.name;
 }
 
 // Binary columns, which audit events never capture (src/audit/triggers.ts).
@@ -171,7 +190,16 @@ export function reversalModel(name: string): { ok: true; model: ReversalModel } 
   const sensitive = new Set(
     model.fields.filter((field) => !field.isList && (${isCredentialField}(field) || BINARY_TYPE.test(field.type))).map((field) => field.name),
   );
-  return { ok: true, model: { name: model.name, keyColumn: keys[0].name, keyType: keys[0].type, plan, sensitive } };
+  const recalculated = new Set(model.fields.filter(recalculatedOnUpdate).map((field) => field.name));
+  return { ok: true, model: { name: model.name, keyColumn: keys[0].name, keyType: keys[0].type, plan, sensitive, recalculated } };
+}
+
+/** Both API layers use JSON. Keep exact integers as strings in the returned record. */
+export function reversalResponse(outcome: ReversalOutcome): ReversalOutcome {
+  return {
+    ...outcome,
+    record: JSON.parse(JSON.stringify(outcome.record, (_key, value) => typeof value === "bigint" ? String(value) : value)),
+  };
 }
 
 /**

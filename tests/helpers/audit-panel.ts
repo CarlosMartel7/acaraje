@@ -109,9 +109,10 @@ export function auditPanel({ dir, api, model, client, readRow }: AuditPanelOptio
   const params = (id: unknown) => ({ params: Promise.resolve({ id: String(id) }) });
   const json = (body: unknown, headers: Record<string, string> = {}) => ({ json: async () => body, headers: new Headers(headers) });
 
-  const viaTrpc = async (call: () => Promise<unknown>): Promise<Answer> => {
+  const viaTrpc = async (call: () => Promise<unknown>, serialize = false): Promise<Answer> => {
     try {
-      return { status: 200, body: await call() };
+      const body = await call();
+      return { status: 200, body: serialize ? await Response.json(body).json() : body };
     } catch (err: any) {
       const reason = err.cause?.reason;
       return { status: TRPC_STATUS[err.code] ?? (err.issues ? 400 : 500), body: { error: err.message, ...(reason ? { reason } : {}) } };
@@ -153,8 +154,15 @@ export function auditPanel({ dir, api, model, client, readRow }: AuditPanelOptio
     removeWithUndo: (id: number): Promise<UndoableAnswer> =>
       crud ? undoViaTrpc(() => crud.deleteWithUndo.call({ model, id: String(id) })) : undoViaRest(byId().DELETE(json(null, ASK_UNDO), params(id))),
     /** Redeems an Undo; a refusal's body is { error, reason }. */
-    redeemUndo: (id: string): Promise<Answer> =>
-      undo ? viaTrpc(() => undo.redeem.call({ id })) : route("app/api/undo/route.ts").POST(json({ id })),
+    redeemUndo: async (id: string, viaLegacyRoot = false): Promise<Answer> => {
+      if (undo) {
+        const procedure = viaLegacyRoot ? route("server/trpc/root.ts").appRouter.crud.redeemUndo : undo.redeem;
+        return viaTrpc(() => procedure.call({ id }), true);
+      }
+      const endpoint = loadGeneratedModule(dir, "app/api/undo/route.ts", { ...stubs, "next/server": { NextResponse: Response } });
+      const answer = await endpoint.POST(json({ id }));
+      return answer instanceof Response ? { status: answer.status, body: await answer.json() } : answer;
+    },
     removeMany: (ids: number[]): Promise<Answer> =>
       crud ? viaTrpc(() => crud.deleteMany.call({ model, ids: ids.map(String) })) : index().DELETE(json({ ids })),
     /** A Bulk Update request: REST's PATCH with its intent, or tRPC's bulkPreview and bulkUpdate. */

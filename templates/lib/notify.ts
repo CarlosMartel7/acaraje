@@ -15,7 +15,7 @@ const Toast = imp("Toast@@base-ui/react/toast")
 //   action) is closed first; pending actions, failures and available actions are kept, and any
 //   overflow waits hidden (Base UI's "limited" toasts) until a slot frees up.
 // - An action belongs to the operation that supplies it: that operation decides its offerMs and
-//   expiresAt. offerMs counts down only while the stack isn't paused (pointer or focus on it, the
+//   expiresAt. offerMs counts down only while its toast is visible and the stack isn't paused (the
 //   same pause Base UI gives the toasts' own timers); expiresAt ends the action outright. Once
 //   it passes, the button is removed, even from a toast still waiting hidden, and clicks are ignored.
 export const writeNotify = () => code`
@@ -80,6 +80,7 @@ function forget(id: string) {
 
 // Why the toasts are paused: the pointer is over them, focus is inside them, or both.
 const pausedBy = new Set<"pointer" | "focus">();
+let visible = new Set<string>();
 
 function live(action: ToastAction | undefined): action is ToastAction {
   return action !== undefined && (action.expiresAt === undefined || action.expiresAt > Date.now());
@@ -93,10 +94,11 @@ function options(id: string, { kind, title, description, action }: Shown) {
     description,
     type: kind,
     priority: kind === "success" ? ("low" as const) : ("high" as const),
-    // A toast offering an action stays at least as long as the action does.
+    // Base UI starts its own timeout even on limited toasts. Keep timed offers alive until their
+    // visible time is spent or their hard deadline arrives, then give the message its usual timeout.
     timeout:
       offered?.offerMs !== undefined
-        ? Math.max(duration, offered.offerMs)
+        ? 0
         : offered?.expiresAt
           ? Math.max(duration, offered.expiresAt - Date.now())
           : duration,
@@ -104,7 +106,9 @@ function options(id: string, { kind, title, description, action }: Shown) {
       ? {
           children: offered.label,
           onClick: () => {
-            if (!live(offered) || !open.get(id)?.hasAction) return;
+            const entry = open.get(id);
+            if (!live(offered) || !entry?.hasAction || (offered.offerMs !== undefined && !visible.has(id))) return;
+            if (entry.countingSince !== undefined && Date.now() - entry.countingSince >= entry.remaining!) return;
             forget(id);
             toastManager.close(id);
             offered.onClick();
@@ -120,19 +124,22 @@ function withdraw(id: string) {
   if (current.expiry) clearTimeout(current.expiry);
   current.hasAction = false;
   current.expiry = undefined;
-  toastManager.update(id, { actionProps: undefined });
+  const timeout = current.kind === "success" ? SUCCESS_MS : ATTENTION_MS;
+  toastManager.update(id, current.remaining === undefined ? { actionProps: undefined } : { actionProps: undefined, timeout });
+  makeRoom();
 }
 
 // Sets the timer that withdraws an entry's action: at its deadline, or when its offer countdown
-// runs out, whichever comes first; only the deadline while the stack is paused.
+// runs out, whichever comes first. Limited and paused toasts count only toward the hard deadline.
 function schedule(id: string, entry: Entry) {
   if (entry.expiry) clearTimeout(entry.expiry);
   entry.expiry = undefined;
   if (!entry.hasAction) return;
   const now = Date.now();
+  if (entry.countingSince !== undefined) entry.remaining = Math.max(0, entry.remaining! - (now - entry.countingSince));
   const untilDeadline = entry.deadline !== undefined ? entry.deadline - now : Infinity;
-  const counting = entry.remaining !== undefined && pausedBy.size === 0;
-  if (counting) entry.countingSince = now;
+  const counting = entry.remaining !== undefined && pausedBy.size === 0 && visible.has(id);
+  entry.countingSince = counting ? now : undefined;
   const wait = Math.min(untilDeadline, counting ? entry.remaining! : Infinity);
   if (wait === Infinity) return;
   entry.expiry = setTimeout(() => withdraw(id), Math.max(0, wait));
@@ -152,13 +159,17 @@ function setPaused(reason: "pointer" | "focus", paused: boolean) {
   if (paused) pausedBy.add(reason);
   else pausedBy.delete(reason);
   if (was === pausedBy.size > 0) return;
-  const now = Date.now();
   for (const [id, entry] of open) {
     if (!entry.hasAction || entry.remaining === undefined) continue;
-    // Pausing keeps what is left of the countdown; resuming restarts it from there (schedule).
-    if (!was && entry.countingSince !== undefined) entry.remaining = Math.max(0, entry.remaining - (now - entry.countingSince));
-    entry.countingSince = undefined;
     schedule(id, entry);
+  }
+}
+
+function syncActionVisibility(toasts: readonly { id: string; limited?: boolean; transitionStatus?: string }[]) {
+  const previous = visible;
+  visible = new Set(toasts.filter((toast) => !toast.limited && toast.transitionStatus !== "ending").map((toast) => toast.id));
+  for (const [id, entry] of open) {
+    if (entry.hasAction && entry.remaining !== undefined && previous.has(id) !== visible.has(id)) schedule(id, entry);
   }
 }
 
@@ -184,8 +195,8 @@ function nextId(): string {
 
 function add(message: Shown): string {
   const id = nextId();
-  toastManager.add({ id, ...options(id, message), onClose: () => forget(id) });
   remember(id, message.kind, message.action);
+  toastManager.add({ id, ...options(id, message), onClose: () => forget(id) });
   makeRoom();
   return id;
 }
@@ -193,12 +204,14 @@ function add(message: Shown): string {
 function settle(id: string | undefined, message: Shown): string {
   // The Loading toast may have been dismissed meanwhile; the result then gets a toast of its own.
   if (id === undefined || !open.has(id)) return add(message);
-  toastManager.update(id, options(id, message));
   remember(id, message.kind, message.action);
+  toastManager.update(id, options(id, message));
+  makeRoom();
   return id;
 }
 
 export const notify = {
+  syncActionVisibility,
   /**
    * Pauses or resumes the actions' offer countdowns while the pointer (or focus) is on the toasts.
    * components/ui/toast.tsx reports it from the stack, as Base UI pauses the toasts' own timers.

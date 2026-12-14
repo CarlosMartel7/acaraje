@@ -31,7 +31,7 @@ const RecordedAuditEvent = imp("t:RecordedAuditEvent@@/lib/audit/context");
 const AuditRecordChange = imp("t:AuditRecordChange@@/lib/audit/contract");
 const readAuditPayload = imp("readAuditPayload@@/lib/audit/contract");
 const uncapturedAuditFields = imp("uncapturedAuditFields@@/lib/audit/contract");
-const auditColumnOf = imp("auditColumnOf@@/lib/audit/restore-plan");
+const auditColumnOf = imp("auditColumnOf@@/lib/crud/reversals");
 const restorePlan = imp("restorePlan@@/lib/audit/restore-plan");
 
 // Written to lib/crud/bulk-records.ts: the Bulk Update workflow both ORMs run, against the small

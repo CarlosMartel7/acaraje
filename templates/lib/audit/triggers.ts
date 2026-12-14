@@ -329,6 +329,19 @@ function differs(p: Plan, name: string): string {
   return \`OLD.\${col} IS NOT NEW.\${col} COLLATE BINARY\`;
 }
 
+// A compound SELECT in SQLite is limited to 500 terms. Nest chunks so wide tables can collect
+// changed columns without exceeding the limit, keeping the same column order.
+function sqliteChangedRows(p: Plan, columns: AuditColumn[], select: (column: AuditColumn) => string): string {
+  const rows = columns.map((column, index) => \`SELECT \${select(column)}, \${index} AS position WHERE \${differs(p, column.name)}\`);
+  const limit = 500;
+  if (rows.length <= limit) return rows.join(" UNION ALL ");
+  const groups: string[] = [];
+  for (let start = 0; start < rows.length; start += limit) {
+    groups.push("SELECT * FROM (" + rows.slice(start, start + limit).join(" UNION ALL ") + ")");
+  }
+  return groups.join(" UNION ALL ");
+}
+
 // A Detailed update records only the names of omitted changes. An explicit empty list distinguishes
 // a fully captured edit from one written before the triggers recorded coverage.
 function uncapturedFieldsSql(p: Plan): string {
@@ -341,8 +354,8 @@ function uncapturedFieldsSql(p: Plan): string {
     const parts = omitted.map(({ name }) => \`IF(\${differs(p, name)}, JSON_ARRAY(\${literal(name)}), JSON_ARRAY())\`);
     fields = parts.length ? \`JSON_MERGE_PRESERVE(JSON_ARRAY(), \${parts.join(", ")})\` : "JSON_ARRAY()";
   } else {
-    const rows = omitted.map(({ name }) => \`SELECT \${literal(name)} AS name WHERE \${differs(p, name)}\`).join(" UNION ALL ");
-    fields = rows ? \`json((SELECT json_group_array(name) FROM (\${rows})))\` : "json_array()";
+    const rows = sqliteChangedRows(p, omitted, ({ name }) => \`\${literal(name)} AS name\`);
+    fields = rows ? \`json((SELECT json_group_array(name) FROM (\${rows} ORDER BY position)))\` : "json_array()";
   }
   return \`, 'uncapturedFields', \${fields}\`;
 }
@@ -499,7 +512,7 @@ function sqlite(p: Plan): AuditTriggerSql {
   const allFields = \`json_array(\${p.monitored.map((column) => literal(column.name)).join(", ")})\`;
   // The changed monitored columns, in table order: as a list of names, or one side's values.
   const changedRows = (select: (column: AuditColumn) => string) =>
-    p.monitored.map((column, index) => \`SELECT \${select(column)}, \${index} AS position WHERE \${differs(p, column.name)}\`).join(" UNION ALL ");
+    sqliteChangedRows(p, p.monitored, select);
   const changedFields = p.monitored.length
     ? \`(SELECT json_group_array(name) FROM (\${changedRows((column) => \`\${literal(column.name)} AS name\`)} ORDER BY position))\`
     : "json_array()";

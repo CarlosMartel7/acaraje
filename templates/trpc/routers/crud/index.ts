@@ -8,6 +8,7 @@ const router = imp("router@@/server/trpc/init")
 const protectedProcedure = imp("protectedProcedure@@/server/trpc/init")
 const CrudHandlers = imp("t:CrudHandlers@@/server/trpc/routers/crud/types")
 const UndoTicket = imp("t:UndoTicket@@/lib/crud/undo")
+const redeemUndoProcedure = imp("redeemUndoProcedure@@/server/trpc/routers/undo")
 
 // Import alias for a model's handlers — suffixed so a model/table named like a reserved word
 // ("delete", "default", ...) still yields a valid identifier.
@@ -145,6 +146,9 @@ export const crudRouter = ${router}({
   deleteWithUndo: ${protectedProcedure}
     .input(modelInput.extend({ id: ${z}.string() }))
     .mutation(({ input }) => withUndo((onUndo) => handlersFor(input.model).delete(input.id, onUndo))),
+
+  // A customized root router may still mount just the legacy CRUD path.
+  redeemUndo: ${redeemUndoProcedure},
 
   deleteMany: ${protectedProcedure}
     .input(modelInput.extend({ ids: ${z}.array(${z}.string()).min(1, "No ids provided") }))
