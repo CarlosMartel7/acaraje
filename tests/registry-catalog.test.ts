@@ -196,6 +196,20 @@ describe("the bundled chart catalog", () => {
     expect(variants["scatter-chart"]).toEqual(["Scatter", "Grouped", "Bubble"]);
   });
 
+  test("offers the pie and specialty families with school starter titles", () => {
+    const families = Object.fromEntries(
+      pieces.filter(({ id }) => ["pie-chart", "funnel-chart", "treemap-chart", "calendar-heatmap", "radar-chart"].includes(id))
+        .map(({ id, piece }) => [id, [piece.defaults.title, piece.variants.map((variant) => variant.label)]]),
+    );
+    expect(families).toEqual({
+      "pie-chart": ["Students by Subject", ["Pie", "Donut"]],
+      "funnel-chart": ["Admissions Funnel", ["Stages"]],
+      "treemap-chart": ["Enrollment by Department", ["Proportions"]],
+      "calendar-heatmap": ["Daily Attendance", ["School days"]],
+      "radar-chart": ["Skills Assessment", ["Categories"]],
+    });
+  });
+
   test("no variant differs from its default only in theme or finish", () => {
     for (const { id, piece } of pieces) {
       for (const variant of piece.variants.slice(1)) {

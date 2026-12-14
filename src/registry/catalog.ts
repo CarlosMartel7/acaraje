@@ -4,13 +4,17 @@ import { CatalogEntry, validateCatalog } from "./contract";
 import {
   areaChart,
   barChart,
+  calendarHeatmap,
   cartesianFoundation,
   comparisonChart,
   dashboardFoundation,
+  funnelChart,
   lineChart,
   metricCard,
   pieChart,
+  radarChart,
   scatterChart,
+  treemapChart,
   trendCard,
 } from "./entries";
 
@@ -29,6 +33,10 @@ export const CATALOG_ENTRIES: CatalogEntry[] = [
   barChart,
   scatterChart,
   pieChart,
+  funnelChart,
+  treemapChart,
+  calendarHeatmap,
+  radarChart,
 ];
 
 let checked: CatalogEntry[] | undefined;

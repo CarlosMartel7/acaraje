@@ -105,11 +105,35 @@ test("a project range the components may not work with is reported, never rewrit
   expect(installComplete(result)).toBe(false);
 });
 
+test("installs the funnel and the calendar without a chart library, and the treemap and radar with Recharts", () => {
+  const plain = cleanPanel();
+  const result = ok(installEntries(plain, loadCatalog(), ["funnel-chart", "calendar-heatmap"]));
+  expect(installComplete(result)).toBe(true);
+  expect(installed(plain)).toEqual([
+    "charts/calendar-heatmap.tsx",
+    "charts/funnel-chart.tsx",
+    "lib/chart-theme.ts",
+    "lib/format.ts",
+    "shared/change-indicator.tsx",
+    "shared/dashboard-card.tsx",
+  ]);
+  expect(result.dependencies).toEqual([]);
+
+  const charts = cleanPanel();
+  const withRecharts = ok(installEntries(charts, loadCatalog(), ["treemap-chart", "radar-chart"]));
+  expect(installComplete(withRecharts)).toBe(true);
+  expect(installed(charts)).toEqual(expect.arrayContaining(["charts/cartesian.tsx", "charts/radar-chart.tsx", "charts/treemap-chart.tsx"]));
+  expect(withRecharts.dependencies.map((dependency) => [dependency.name, dependency.outcome])).toEqual([
+    ["react-is", "added"],
+    ["recharts", "added"],
+  ]);
+});
+
 test("refuses unknown IDs, a folder without package.json and a project without the panel files, writing nothing", () => {
   const dir = cleanPanel();
-  expect(installEntries(dir, loadCatalog(), ["pie-chart", "radar-chart"])).toEqual({
+  expect(installEntries(dir, loadCatalog(), ["pie-chart", "gauge-chart"])).toEqual({
     ok: false,
-    reason: expect.stringMatching(/^Unknown component: radar-chart\. Available: dashboard-foundation, cartesian-foundation, metric-card/),
+    reason: expect.stringMatching(/^Unknown component: gauge-chart\. Available: dashboard-foundation, cartesian-foundation, metric-card/),
   });
 
   fs.rmSync(path.join(dir, "components", "ui", "skeleton.tsx"));

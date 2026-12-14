@@ -275,6 +275,79 @@ describe("the Enrollment Overview starter pieces", () => {
     expect(textOf(findAll(empty, (e) => e.props.role === "status")[0])).toBe("No data to show yet.");
   });
 
+  test("Admissions Funnel shows each stage's value, share of the first stage and conversion as text", () => {
+    const { FunnelChartCard } = load("charts/funnel-chart.tsx");
+    const tree = render(FunnelChartCard, variantProps("funnel-chart", "stages"));
+    expect(findAll(tree, byType("li")).map((e) => textOf(e))).toEqual([
+      "Stage 11,200 · 100%",
+      "Stage 2860 · 71.7%71.7% of the previous stage",
+      "Stage 3540 · 45%62.8% of the previous stage",
+      "Stage 4320 · 26.7%59.3% of the previous stage",
+      "Stage 5210 · 17.5%65.6% of the previous stage",
+    ]);
+    const bars = findAll(tree, (e) => e.props.style?.width !== undefined).map((e) => e.props.style.width);
+    expect(bars).toEqual(["100%", "71.66666666666667%", "45%", "26.666666666666668%", "17.5%"]);
+    expect(findAll(tree, byType("ol"))[0].props["aria-label"]).toBe("Admissions Funnel");
+  });
+
+  test("the treemap sizes tiles by value, labels only tiles with room, and lists every share", () => {
+    const { TreemapChartCard, TreemapTile } = load("charts/treemap-chart.tsx");
+    const tree = render(TreemapChartCard, variantProps("treemap-chart", "proportions"));
+    const treemap = props(tree, "Treemap")[0];
+    expect(treemap.data.map((tile: any) => [tile.name, tile.size, tile.fill, tile.share])).toEqual([
+      ["Entry 1", 420, "hsl(var(--chart-1))", "40%"],
+      ["Entry 2", 260, "hsl(var(--chart-2))", "24.8%"],
+      ["Entry 3", 180, "hsl(var(--chart-3))", "17.1%"],
+      ["Entry 4", 120, "hsl(var(--chart-4))", "11.4%"],
+      ["Entry 5", 70, "hsl(var(--chart-5))", "6.7%"],
+    ]);
+    expect(findAll(tree, byType("li")).map((e) => textOf(e))[0]).toBe("Entry 1: 420 (40%)");
+
+    const roomy = render(TreemapTile, { x: 0, y: 0, width: 120, height: 60, name: "Entry 1", value: 420, fill: "red", share: "40.4%" });
+    expect(findAll(roomy, byType("text")).map((e) => textOf(e))).toEqual(["Entry 1", "420 · 40.4%"]);
+    const small = render(TreemapTile, { x: 0, y: 0, width: 40, height: 60, name: "Entry 5", value: 70, fill: "red" });
+    expect(findAll(small, byType("text"))).toHaveLength(0);
+    expect(props(small, "rect")[0]).toMatchObject({ stroke: "hsl(var(--card))", strokeWidth: 2 });
+  });
+
+  test("Daily Attendance lays school days out by week, shades them in one hue and lists every value", () => {
+    const { CalendarHeatmapCard } = load("charts/calendar-heatmap.tsx");
+    const tree = render(CalendarHeatmapCard, variantProps("calendar-heatmap", "school-days"));
+    const cells = findAll(tree, (e) => e.props["data-date"] !== undefined);
+    // Ten weeks of Monday to Friday.
+    expect(cells).toHaveLength(50);
+    expect(cells.slice(0, 6).map((e) => e.props["data-date"])).toEqual(["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-12"]);
+    expect(cells[0].props.title).toBe("Mon, Jan 5, 2026: Attendance 82");
+    const shades = new Set(cells.map((e) => e.props.style.background));
+    expect([...shades].every((shade) => /^hsl\(var\(--chart-1\) \/ [0-9.]+\)$/.test(shade))).toBe(true);
+    expect(shades.size).toBe(4);
+    expect(findAll(tree, byType("li"))).toHaveLength(50);
+    expect(textOf(findAll(tree, byType("li"))[1])).toBe("Tue, Jan 6, 2026: Attendance 89");
+    // The scale's ends are labelled with the lowest and highest values.
+    expect(textOf(tree)).toContain("8298");
+
+    const { CalendarHeatmap } = load("charts/calendar-heatmap.tsx");
+    const week = render(CalendarHeatmap, { days: [{ date: "2026-03-04", value: 3 }, { date: "2026-03-08", value: 5 }] });
+    const all = findAll(week, (e) => e.props["data-date"] !== undefined);
+    expect(all.map((e) => e.props["data-date"])).toEqual(["2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05", "2026-03-06", "2026-03-07", "2026-03-08"]);
+    expect(all.map((e) => e.props.style.background)).toEqual([
+      "hsl(var(--muted))", "hsl(var(--muted))", "hsl(var(--chart-1) / 0.20)", "hsl(var(--muted))",
+      "hsl(var(--muted))", "hsl(var(--muted))", "hsl(var(--chart-1) / 1.00)",
+    ]);
+  });
+
+  test("Skills Assessment draws one radar per series over shared category axes", () => {
+    const { RadarChartCard } = load("charts/radar-chart.tsx");
+    const tree = render(RadarChartCard, variantProps("radar-chart", "categories"));
+    expect(props(tree, "Radar").map((p) => [p.dataKey, p.name, p.stroke])).toEqual([
+      ["series1", "Series 1", "hsl(var(--chart-1))"],
+      ["series2", "Series 2", "hsl(var(--chart-2))"],
+    ]);
+    expect(props(tree, "PolarAngleAxis")[0].dataKey).toBe("label");
+    expect(props(tree, "Legend")).toHaveLength(1);
+    expect(textOf(findAll(tree, byType("li"))[0])).toBe("Entry 1: Series 1 78, Series 2 70");
+  });
+
   test("a sixth series gets the neutral Other color instead of reusing the first", () => {
     const { chartColor } = load("lib/chart-theme.ts");
     expect([0, 4, 5, 9].map(chartColor)).toEqual([
@@ -301,10 +374,13 @@ describe("the Enrollment Overview starter pieces", () => {
   test("chart files are client components; the frame and cards without charts are not", () => {
     const read = (file: string) => fs.readFileSync(path.join(dir, REGISTRY_DIR, file), "utf-8");
     expect(read("charts/line-chart.tsx").startsWith('"use client";\n')).toBe(true);
-    for (const chart of ["pie-chart", "cartesian", "area-chart", "comparison-chart", "bar-chart", "scatter-chart"]) {
+    for (const chart of ["pie-chart", "cartesian", "area-chart", "comparison-chart", "bar-chart", "scatter-chart", "treemap-chart", "radar-chart"]) {
       expect(read(`charts/${chart}.tsx`).startsWith('"use client";\n')).toBe(true);
     }
     expect(read("cards/metric-card.tsx")).not.toContain("use client");
+    // Plain HTML charts render on the server.
+    expect(read("charts/funnel-chart.tsx")).not.toContain("use client");
+    expect(read("charts/calendar-heatmap.tsx")).not.toContain("use client");
     expect(read("shared/dashboard-card.tsx")).not.toContain("use client");
   });
 });

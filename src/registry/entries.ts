@@ -9,6 +9,10 @@ import writeComparisonChart from "../../templates/registry/charts/comparison-cha
 import writeBarChart from "../../templates/registry/charts/bar-chart";
 import writeScatterChart from "../../templates/registry/charts/scatter-chart";
 import writePieChart from "../../templates/registry/charts/pie-chart";
+import writeFunnelChart from "../../templates/registry/charts/funnel-chart";
+import writeTreemapChart from "../../templates/registry/charts/treemap-chart";
+import writeCalendarHeatmap from "../../templates/registry/charts/calendar-heatmap";
+import writeRadarChart from "../../templates/registry/charts/radar-chart";
 import writeMetricCard from "../../templates/registry/cards/metric-card";
 import writeTrendCard from "../../templates/registry/cards/trend-card";
 import { CatalogEntry, EntryProvenance, JsonObject, PieceField } from "./contract";
@@ -422,6 +426,177 @@ export function Example() {
     },
     size: { columns: 4, rows: 3 },
     minSize: { columns: 2, rows: 3 },
+  },
+};
+
+export const funnelChart: CatalogEntry = {
+  id: "funnel-chart",
+  title: "Funnel chart",
+  description: "Stages as bars sized by their share of the first stage, with values, shares and stage-to-stage conversion.",
+  files: [{ path: "charts/funnel-chart.tsx", write: writeFunnelChart }],
+  registryDependencies: ["dashboard-foundation"],
+  dependencies: {},
+  compatibility: { projectFiles: ["lib/utils.ts"] },
+  ownership: "project",
+  example: `import { FunnelChartCard } from "@/components/acaraje/charts/funnel-chart";
+
+export function Example() {
+  return (
+    <FunnelChartCard
+      title="Admissions Funnel"
+      stages={[
+        { label: "Stage 1", value: 1200 },
+        { label: "Stage 2", value: 860 },
+      ]}
+    />
+  );
+}
+`,
+  provenance: original(`${SHADCN_STUDIO}58`),
+  piece: {
+    family: "charts",
+    component: "FunnelChartCard",
+    file: "charts/funnel-chart.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Admissions Funnel", description: "Applicants through each admissions stage" },
+    variants: [{ id: "stages", label: "Stages", props: {} }],
+    samples: {
+      stages: [1200, 860, 540, 320, 210].map((value, index) => ({ label: `Stage ${index + 1}`, value })),
+    },
+    size: { columns: 4, rows: 3 },
+    minSize: { columns: 3, rows: 3 },
+  },
+};
+
+export const treemapChart: CatalogEntry = {
+  id: "treemap-chart",
+  title: "Treemap",
+  description: "Proportions by area: each item's tile is its share of the total, labelled where it fits.",
+  files: [{ path: "charts/treemap-chart.tsx", write: writeTreemapChart }],
+  registryDependencies: ["dashboard-foundation", "cartesian-foundation"],
+  dependencies: RECHARTS,
+  compatibility: { projectFiles: ["lib/utils.ts"] },
+  ownership: "project",
+  example: `import { TreemapChartCard } from "@/components/acaraje/charts/treemap-chart";
+
+export function Example() {
+  return (
+    <TreemapChartCard
+      title="Enrollment by Department"
+      data={[
+        { label: "Entry 1", value: 420 },
+        { label: "Entry 2", value: 260 },
+      ]}
+    />
+  );
+}
+`,
+  provenance: original(`${SHADCN_STUDIO}60`),
+  piece: {
+    family: "charts",
+    component: "TreemapChartCard",
+    file: "charts/treemap-chart.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Enrollment by Department", description: "Students per department" },
+    variants: [{ id: "proportions", label: "Proportions", props: {} }],
+    samples: {
+      data: [420, 260, 180, 120, 70].map((value, index) => ({ label: `Entry ${index + 1}`, value })),
+    },
+    size: { columns: 4, rows: 3 },
+    minSize: { columns: 3, rows: 2 },
+  },
+};
+
+/** Ten school weeks of weekday values from Monday 5 January 2026. */
+function schoolDays(): JsonObject[] {
+  const days: JsonObject[] = [];
+  const start = Date.UTC(2026, 0, 5);
+  for (let index = 0; index < 70; index++) {
+    const date = new Date(start + index * 24 * 60 * 60 * 1000);
+    if (date.getUTCDay() === 0 || date.getUTCDay() === 6) continue;
+    days.push({ date: date.toISOString().slice(0, 10), value: 82 + ((days.length * 7) % 17) });
+  }
+  return days;
+}
+
+export const calendarHeatmap: CatalogEntry = {
+  id: "calendar-heatmap",
+  title: "Calendar heatmap",
+  description: "Daily intensity on a week-by-weekday calendar, shaded in one hue from the lowest to the highest value.",
+  files: [{ path: "charts/calendar-heatmap.tsx", write: writeCalendarHeatmap }],
+  registryDependencies: ["dashboard-foundation"],
+  dependencies: {},
+  compatibility: { projectFiles: ["lib/utils.ts"] },
+  ownership: "project",
+  example: `import { CalendarHeatmapCard } from "@/components/acaraje/charts/calendar-heatmap";
+
+export function Example() {
+  return (
+    <CalendarHeatmapCard
+      title="Daily Attendance"
+      valueLabel="Attendance"
+      hideWeekends
+      days={[
+        { date: "2026-01-05", value: 92 },
+        { date: "2026-01-06", value: 88 },
+      ]}
+    />
+  );
+}
+`,
+  provenance: original(`${SHADCN_STUDIO}62`),
+  piece: {
+    family: "charts",
+    component: "CalendarHeatmapCard",
+    file: "charts/calendar-heatmap.tsx",
+    fields: [TITLE, DESCRIPTION, { prop: "valueLabel", label: "Value label" }],
+    defaults: { title: "Daily Attendance", description: "Students present per school day", valueLabel: "Attendance" },
+    variants: [{ id: "school-days", label: "School days", props: { hideWeekends: true } }],
+    samples: { days: schoolDays() },
+    size: { columns: 6, rows: 2 },
+    minSize: { columns: 4, rows: 2 },
+  },
+};
+
+export const radarChart: CatalogEntry = {
+  id: "radar-chart",
+  title: "Radar chart",
+  description: "Series compared across the same categories, one axis per category.",
+  files: [{ path: "charts/radar-chart.tsx", write: writeRadarChart }],
+  registryDependencies: ["dashboard-foundation", "cartesian-foundation"],
+  dependencies: RECHARTS,
+  compatibility: { projectFiles: ["lib/utils.ts"] },
+  ownership: "project",
+  example: `import { RadarChartCard } from "@/components/acaraje/charts/radar-chart";
+
+export function Example() {
+  return (
+    <RadarChartCard
+      title="Skills Assessment"
+      data={[
+        { label: "Entry 1", series1: 78 },
+        { label: "Entry 2", series1: 64 },
+        { label: "Entry 3", series1: 85 },
+      ]}
+      series={[{ key: "series1", label: "Series 1" }]}
+    />
+  );
+}
+`,
+  provenance: original(`${SHADCN_STUDIO}64`),
+  piece: {
+    family: "charts",
+    component: "RadarChartCard",
+    file: "charts/radar-chart.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Skills Assessment", description: "Average score per skill" },
+    variants: [{ id: "categories", label: "Categories", props: {} }],
+    samples: {
+      data: seriesRows({ series1: [78, 64, 85, 72, 69, 81], series2: [70, 75, 79, 66, 74, 72] }),
+      series: seriesList(2),
+    },
+    size: { columns: 4, rows: 3 },
+    minSize: { columns: 3, rows: 3 },
   },
 };
 
