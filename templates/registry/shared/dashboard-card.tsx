@@ -1,7 +1,8 @@
 import { registrySource } from "../source";
 
 // The frame every dashboard piece shares: a title, an optional description and action, and a body
-// that fills the remaining height (a chart grows into it; a long list scrolls inside it).
+// that fills the remaining height: a chart grows into it, and content taller than the card (a long
+// list or legend) scrolls inside it instead of overflowing the fixed-height grid cell.
 export const writeDashboardCard = registrySource(`
 import type { ReactNode } from "react";
 
@@ -50,7 +51,7 @@ export function DashboardCard({
         </div>
         {action ? <div className="shrink-0">{action}</div> : null}
       </CardHeader>
-      <CardContent className={cn("flex min-h-0 flex-1 flex-col", contentClassName)}>
+      <CardContent className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", contentClassName)}>
         {loading ? (
           <Skeleton className="min-h-16 flex-1" />
         ) : error ? (

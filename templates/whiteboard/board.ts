@@ -90,6 +90,46 @@ export function placePiece(board: Board, piece: PieceDefinition, cell: Cell): Pl
   };
 }
 
+export type MoveResult = { ok: true; board: Board } | { ok: false; reason: string };
+
+/**
+ * Moves or resizes a placement to \`rect\`. A rectangle outside the grid, below the piece's
+ * minimum size or over another piece is rejected, and the board stays as it was.
+ */
+export function placeAt(board: Board, piece: PieceDefinition, key: string, rect: Rect): MoveResult {
+  if (rect.columns < piece.minSize.columns || rect.rows < piece.minSize.rows) {
+    return { ok: false, reason: piece.title + " can't be smaller than " + piece.minSize.columns + " columns by " + piece.minSize.rows + " rows." };
+  }
+  if (rect.column < 0 || rect.row < 0 || rect.column + rect.columns > GRID_COLUMNS) {
+    return { ok: false, reason: "Pieces must stay inside the grid's " + GRID_COLUMNS + " columns." };
+  }
+  if (!fits(board, rect, key)) return { ok: false, reason: "That space is taken by another piece, so it went back to where it was." };
+  return { ok: true, board: updatePlacement(board, key, rect) };
+}
+
+/** A placement's rectangle with its top-left corner at \`cell\`, keeping its size. */
+export function movedTo(placement: Rect, cell: Cell): Rect {
+  return { column: cell.column, row: cell.row, columns: placement.columns, rows: placement.rows };
+}
+
+/** A placement's rectangle stretched so its bottom-right corner is \`cell\`. */
+export function resizedTo(placement: Rect, cell: Cell): Rect {
+  return {
+    column: placement.column,
+    row: placement.row,
+    columns: Math.max(1, cell.column - placement.column + 1),
+    rows: Math.max(1, cell.row - placement.row + 1),
+  };
+}
+
+/**
+ * The order pieces stack in on narrow screens: top to bottom, then left to right, by their
+ * top-left corner on the desktop grid.
+ */
+export function readingOrder<T extends Cell>(placements: T[]): T[] {
+  return [...placements].sort((a, b) => a.row - b.row || a.column - b.column);
+}
+
 export function updatePlacement(board: Board, key: string, patch: Partial<Omit<Placement, "key" | "pieceId">>): Board {
   return { placements: board.placements.map((placement) => (placement.key === key ? { ...placement, ...patch } : placement)) };
 }

@@ -114,3 +114,130 @@ test("removes a piece, freeing its cells", () => {
   expect(placed()).toHaveLength(0);
   expect(findAll(grid(), byType("button"))).toHaveLength(8 * 6);
 });
+
+describe("the eight-column layout", () => {
+  // A grid 944px wide: 16px padding, 16px gaps, 100px columns, 96px rows.
+  const GRID_BOX = { left: 0, top: 0, width: 944, height: 2000 };
+  const centerOf = (column: number, row: number) => ({ clientX: 16 + column * 116 + 50, clientY: 16 + row * 112 + 48 });
+  const pointer = (column: number, row: number) => ({
+    ...centerOf(column, row),
+    pointerId: 1,
+    preventDefault() {},
+    stopPropagation() {},
+    currentTarget: { closest: () => ({ getBoundingClientRect: () => GRID_BOX }), setPointerCapture() {} },
+  });
+
+  function composed() {
+    const view = editor();
+    view.add(0, 0, "Metric card"); // columns 1-2, rows 1-2
+    view.add(2, 0, "Pie chart"); // columns 3-6, rows 1-3
+    view.add(0, 3, "Trend card"); // columns 1-4, rows 4-6
+    return view;
+  }
+  const areaOf = (view: ReturnType<typeof editor>, title: string) => view.view.find(label(`Edit ${title}`), title).props.style;
+  const handle = (view: ReturnType<typeof editor>, name: string) => view.view.find(label(name), name);
+  const alert = (view: ReturnType<typeof editor>) => textOf(view.view.findAll((e) => e.props.role === "alert")[0]);
+
+  test("cellFromPoint snaps a point to the cell under it, clamped to the grid", () => {
+    const { cellFromPoint } = load("geometry.ts");
+    expect(cellFromPoint(GRID_BOX, centerOf(3, 2).clientX, centerOf(3, 2).clientY)).toEqual({ column: 3, row: 2 });
+    expect(cellFromPoint(GRID_BOX, -50, -50)).toEqual({ column: 0, row: 0 });
+    expect(cellFromPoint(GRID_BOX, 5000, 300)).toEqual({ column: 7, row: 2 });
+  });
+
+  test("dragging a piece shows where it would land and moves it on release", () => {
+    const view = composed();
+    // Handlers are read again after each event, as React re-renders between them.
+    const move = () => handle(view, "Move Students by Subject");
+    move().props.onPointerDown(pointer(3, 1));
+    move().props.onPointerMove(pointer(5, 4));
+    expect(view.view.find((e) => e.props.role === "status" && e.props["aria-label"] === "Drop here", "ghost").props.style).toEqual({
+      gridColumn: "5 / span 4",
+      gridRow: "4 / span 3",
+    });
+    move().props.onPointerUp();
+    expect(areaOf(view, "Students by Subject")).toEqual({ gridColumn: "5 / span 4", gridRow: "4 / span 3" });
+  });
+
+  test("a drop over another piece is flagged while dragging and rolled back on release", () => {
+    const view = composed();
+    handle(view, "Move Enrollment Trend").props.onPointerDown(pointer(0, 3));
+    handle(view, "Move Enrollment Trend").props.onPointerMove(pointer(1, 1));
+    expect(view.view.findAll(label("Overlaps another piece"))).toHaveLength(1);
+    handle(view, "Move Enrollment Trend").props.onPointerUp();
+    expect(areaOf(view, "Enrollment Trend")).toEqual({ gridColumn: "1 / span 4", gridRow: "4 / span 3" });
+    expect(alert(view)).toBe("That space is taken by another piece, so it went back to where it was.");
+  });
+
+  test("resizing snaps to cells and respects the piece's minimum size", () => {
+    const view = composed();
+    const resize = () => handle(view, "Resize Students by Subject");
+    resize().props.onPointerDown(pointer(5, 2));
+    resize().props.onPointerMove(pointer(7, 2));
+    resize().props.onPointerUp();
+    expect(areaOf(view, "Students by Subject")).toEqual({ gridColumn: "3 / span 6", gridRow: "1 / span 3" });
+
+    resize().props.onPointerDown(pointer(7, 2));
+    resize().props.onPointerMove(pointer(2, 4));
+    expect(view.view.findAll(label("Overlaps another piece"))).toHaveLength(1);
+    resize().props.onPointerUp();
+    expect(alert(view)).toBe("Pie chart can't be smaller than 2 columns by 3 rows.");
+    expect(areaOf(view, "Students by Subject")).toEqual({ gridColumn: "3 / span 6", gridRow: "1 / span 3" });
+  });
+
+  test("cancelling a drag leaves the piece where it was", () => {
+    const view = composed();
+    handle(view, "Move Total Students").props.onPointerDown(pointer(0, 0));
+    handle(view, "Move Total Students").props.onPointerMove(pointer(6, 5));
+    handle(view, "Move Total Students").props.onPointerCancel();
+    expect(areaOf(view, "Total Students")).toEqual({ gridColumn: "1 / span 2", gridRow: "1 / span 2" });
+    expect(view.view.findAll(label("Drop here"))).toHaveLength(0);
+  });
+
+  test("arrow keys move a focused piece and Shift+arrows resize it, refusing collisions", () => {
+    const view = composed();
+    const key = (title: string, keyName: string, shiftKey = false) =>
+      view.view.find(label(`Edit ${title}`), title).props.onKeyDown({ key: keyName, shiftKey, preventDefault() {} });
+
+    key("Enrollment Trend", "ArrowDown");
+    expect(areaOf(view, "Enrollment Trend")).toEqual({ gridColumn: "1 / span 4", gridRow: "5 / span 3" });
+    key("Enrollment Trend", "ArrowRight", true);
+    expect(areaOf(view, "Enrollment Trend")).toEqual({ gridColumn: "1 / span 5", gridRow: "5 / span 3" });
+    key("Total Students", "ArrowRight");
+    expect(alert(view)).toBe("That space is taken by another piece, so it went back to where it was.");
+    expect(areaOf(view, "Total Students")).toEqual({ gridColumn: "1 / span 2", gridRow: "1 / span 2" });
+    key("Total Students", "ArrowLeft");
+    expect(alert(view)).toBe("Pieces must stay inside the grid's 8 columns.");
+  });
+
+  test("Mobile stacks the same layout top to bottom, then left to right, at desktop heights", () => {
+    const view = editor();
+    view.add(4, 0, "Metric card");
+    view.add(0, 0, "Pie chart");
+    view.add(0, 3, "Trend card");
+    view.add(6, 0, "Metric card");
+    view.view.find((e) => e.type === "button" && textOf(e) === "mobile", "Mobile").props.onClick();
+
+    const preview = view.view.find(label("Mobile preview"), "mobile preview");
+    const stacked = findAll(preview, (e) => e.props.style?.height !== undefined);
+    expect(stacked.map((e) => e.props.style.height)).toEqual([320, 208, 208, 320]);
+    expect(stacked.map((e) => textOf(e).slice(0, 19))).toEqual([
+      "Students by Subject",
+      "Total Students1,284",
+      "Total Students1,284",
+      "Enrollment TrendTot",
+    ]);
+    // There is one layout: going back to Desktop shows it unchanged.
+    view.view.find((e) => e.type === "button" && textOf(e) === "desktop", "Desktop").props.onClick();
+    expect(areaOf(view, "Students by Subject")).toEqual({ gridColumn: "1 / span 4", gridRow: "1 / span 3" });
+  });
+
+  test("card bodies scroll content taller than the piece instead of overflowing it", () => {
+    const { PieChartCard } = load("charts/pie-chart.tsx");
+    const { render: renderOnce } = require("./helpers/registry-render");
+    const data = Array.from({ length: 30 }, (_, i) => ({ label: `Entry ${i + 1}`, value: i + 1 }));
+    const tree = renderOnce(PieChartCard, { title: "Long legend", data });
+    expect(findAll(tree, byType("CardContent"))[0].props.className).toContain("overflow-y-auto");
+    expect(findAll(tree, byType("li"))).toHaveLength(30);
+  });
+});
