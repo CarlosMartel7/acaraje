@@ -5,6 +5,7 @@ const list = imp("list@@vercel/blob");
 export const writeVercelBlobContents = () => code`
 import { blobRequest } from "./storage";
 import { VERCEL_BLOB_ACCESS } from "./config";
+import { isReservedKey, overlapsReservedFolder } from "./protected";
 
 export async function listFolderContents(
   prefix: string,
@@ -20,13 +21,14 @@ export async function listFolderContents(
   do {
     const page = await blobRequest((abortSignal) => ${list}({ prefix: normalizedPrefix, mode: "folded", cursor, abortSignal }));
     for (const fullId of page.folders) {
+      if (overlapsReservedFolder(fullId)) continue;
       const name = fullId.replace(/\\/$/, "").split("/").pop() ?? fullId;
       folders.push({ id: fullId, name });
     }
     for (const blob of page.blobs) {
       const name = blob.pathname.split("/").pop() ?? blob.pathname;
       // ".keep" only marks an empty folder as existing; it isn't one of the folder's files.
-      if (!name || name === ".keep") continue;
+      if (!name || name === ".keep" || isReservedKey(blob.pathname)) continue;
       files.push({
         key: blob.pathname,
         name,

@@ -57,6 +57,7 @@ function generatePanel(dir: string, api: ApiLayer): void {
   step("generate-storage").generateStorage({ provider: "minio" }, api, dir);
   step("generate-seeder").generateSeeder(schema, api, dir);
   step("generate-rest-of-api").generateRestOfApi(api, dir);
+  step("generate-presets").generatePresets(api, dir);
   // The catalog script and the lib/parsed-routines.ts the panel compiles against until the first catalog read.
   step("generate-metadata").generateSchemaMetadata(schema, "pure-sql", dir);
   step("generate-auth").generateAuth(dir);
@@ -64,6 +65,7 @@ function generatePanel(dir: string, api: ApiLayer): void {
   step("generate-front-end").generateFrontEnd("Acaraje", dir);
   step("generate-query").generateQuery(api, dir);
   step("generate-triggers").generateTriggers("Acaraje", "sqlite", "pure-sql", dir);
+  step("generate-views").generateViews("Acaraje", api, "pure-sql", dir);
   const graph = require(path.join(ROOT, "src", "graph", "generate"));
   graph.generateGraphConfig([], dir);
   graph.generateGraphApi("pure-sql", "sqlite", api, dir);

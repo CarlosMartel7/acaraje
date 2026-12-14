@@ -15,6 +15,7 @@ import { Prompts, TriggersOutcome, runSync, runTriggers } from "../../src/comman
 import { generatedProject } from "../helpers/generated-project";
 import { TRPCErrorStub, loadGeneratedModule, trpcInitStub } from "../helpers/generated-module";
 import { Dialect, TestDatabase, freshDatabase, openSqlite, tempDir } from "../audit-db/databases";
+import { linkModules, panelDependencies, prismaCli, prismaInstall, writePanelTsconfig } from "../helpers/panel-install";
 
 // A generated panel as a developer runs it, for the Trigger Manager checks in tests/trigger-db: its
 // own node_modules (the CLI's dependencies, plus the Prisma CLI and client and better-sqlite3 that
@@ -24,12 +25,6 @@ import { Dialect, TestDatabase, freshDatabase, openSqlite, tempDir } from "../au
 // the panel's proposal endpoint (REST route or tRPC procedure) runs over the panel's own client.
 
 export type Orm = "prisma" | "pure-sql";
-
-// The versions generated panels depend on (templates/config/package.json.ts).
-const PRISMA_VERSION = "5.22.0";
-const BETTER_SQLITE3_VERSION = "12.6.0";
-
-const REPO_MODULES = path.resolve(__dirname, "..", "..", "node_modules");
 
 // One column per line, the layout the SQL schema parser reads.
 const PRODUCT_SQL: Record<Dialect, string> = {
@@ -57,51 +52,8 @@ model Product {
 ${auditLogPrismaModel(dialect)}
 `;
 
-let dependencies: string | undefined;
-const prismaInstalls = new Map<Dialect, string>();
-
-/** The packages generated panels install that the CLI doesn't have (network), once per test file. */
-function panelDependencies(): string {
-  if (dependencies) return dependencies;
-  const dir = tempDir("trigger-panel-deps");
-  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "trigger-panel-deps", private: true }));
-  execFileSync("npm", ["install", "--no-audit", "--no-fund", `prisma@${PRISMA_VERSION}`, `@prisma/client@${PRISMA_VERSION}`, `better-sqlite3@${BETTER_SQLITE3_VERSION}`], {
-    cwd: dir,
-    stdio: "pipe",
-  });
-  dependencies = dir;
-  return dir;
-}
-
-/**
- * The dependencies with a Prisma client generated for `dialect`'s schema. One copy per dialect:
- * @prisma/client loads the client generated next to it, so panels on different databases can't
- * share one, while the REST and tRPC panels of a dialect share the same schema.
- */
-function prismaInstall(dialect: Dialect): string {
-  const existing = prismaInstalls.get(dialect);
-  if (existing) return existing;
-  const dir = tempDir(`trigger-panel-prisma-${dialect}`);
-  fs.cpSync(path.join(panelDependencies(), "node_modules"), path.join(dir, "node_modules"), { recursive: true, verbatimSymlinks: true });
-  const schema = path.join(dir, "schema.prisma");
-  fs.writeFileSync(schema, prismaSchema(dialect));
-  execFileSync(path.join(dir, "node_modules", ".bin", "prisma"), ["generate", "--schema", schema], { cwd: dir, stdio: "pipe" });
-  prismaInstalls.set(dialect, dir);
-  return dir;
-}
-
-/** node_modules for the panel: the extra packages first, then every CLI dependency they don't shadow. */
-function linkModules(dir: string, extra: string): void {
-  const target = path.join(dir, "node_modules");
-  fs.rmSync(target, { recursive: true, force: true });
-  fs.mkdirSync(target);
-  for (const source of [path.join(extra, "node_modules"), REPO_MODULES]) {
-    for (const entry of fs.readdirSync(source)) {
-      if (entry === ".bin" || fs.existsSync(path.join(target, entry))) continue;
-      fs.symlinkSync(path.join(source, entry), path.join(target, entry));
-    }
-  }
-}
+/** The panel dependencies with the client generated for `dialect`'s schema (REST and tRPC panels share it). */
+const prismaFor = (dialect: Dialect) => prismaInstall(`trigger-${dialect}`, prismaSchema(dialect));
 
 export interface TriggerPanel {
   dir: string;
@@ -155,14 +107,14 @@ export async function openTriggerPanel(dialect: Dialect, orm: Orm, api: ApiLayer
   if (!generated.ok) throw new Error(generated.message);
   generateSchemaMetadata(generated.schema, orm, dir);
   generateTriggers("Acaraje", dialect, orm, dir);
-  fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@/*": ["./*"] }, module: "esnext", moduleResolution: "bundler", target: "es2022", strict: true } }));
-  linkModules(dir, orm === "prisma" ? prismaInstall(dialect) : panelDependencies());
+  writePanelTsconfig(dir);
+  linkModules(dir, orm === "prisma" ? prismaFor(dialect) : panelDependencies());
   if (orm === "prisma") fs.mkdirSync(path.join(dir, "prisma", "migrations"), { recursive: true });
 
   const database = dialect === "sqlite" ? openSqlite(path.join(tempDir("trigger-panel-sqlite"), "panel.db")) : await freshDatabase(dialect, 2);
   fs.writeFileSync(path.join(dir, ".env"), `DATABASE_URL="${database.url}"\n`);
   if (orm === "prisma") {
-    execFileSync(path.join(prismaInstall(dialect), "node_modules", ".bin", "prisma"), ["db", "push", "--skip-generate", "--schema", path.join("prisma", "schema.prisma")], { cwd: dir, stdio: "pipe" });
+    execFileSync(prismaCli(prismaFor(dialect)), ["db", "push", "--skip-generate", "--schema", path.join("prisma", "schema.prisma")], { cwd: dir, stdio: "pipe" });
   } else {
     await database.exec(PRODUCT_SQL[dialect]);
     await database.exec(auditLogSql(dialect));
@@ -173,7 +125,7 @@ export async function openTriggerPanel(dialect: Dialect, orm: Orm, api: ApiLayer
   let client: Record<string, unknown>;
   if (orm === "prisma") {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { PrismaClient } = require(path.join(prismaInstall(dialect), "node_modules", "@prisma", "client"));
+    const { PrismaClient } = require(path.join(prismaFor(dialect), "node_modules", "@prisma", "client"));
     prisma = new PrismaClient({ datasources: { db: { url: database.url } } });
     client = { "@/lib/prisma": { prisma } };
   } else {

@@ -11,12 +11,14 @@ import { generateCRUD } from "../steps/generate-crud";
 import { generateStorage } from "../steps/generate-storage";
 import { generateSeeder } from "../steps/generate-seeder";
 import { generateRestOfApi } from "../steps/generate-rest-of-api";
+import { generatePresets } from "../steps/generate-presets";
 import { BetterAuthGeneration, generateAuth } from "../steps/generate-auth";
 import { generateComponents } from "../steps/generate-components";
 import { generateFrontEnd } from "../steps/generate-front-end";
 import { generateQuery } from "../steps/generate-query";
 import { generateConfigFiles } from "../steps/generate-config-files";
 import { generateTriggers } from "../steps/generate-triggers";
+import { generateViews } from "../steps/generate-views";
 import { RefreshResult, refreshParsedTriggers } from "../triggers/inspect";
 import { generateSchemaMetadata } from "../steps/generate-metadata";
 import { inspectCatalog } from "../metadata/inspect";
@@ -434,12 +436,14 @@ function generatePanel({ name, schema, orm, api, storage, provider, fieldMapping
   generateStorage(storage, api)
   generateSeeder(schema, api)
   generateRestOfApi(api)
+  generatePresets(api)
   generateAuth(process.cwd(), betterAuth)
   generateComponents(name, api, process.cwd(), betterAuth && betterAuthLoginField(betterAuth.resolved.config.signIn.identifiers))
   generateFrontEnd(name)
   generateQuery(api)
   generateSchemaMetadata(schema, orm)
   generateTriggers(name, provider, orm)
+  generateViews(name, api, orm)
   generateGraphConfig(graphs)
   generateGraphApi(orm, provider, api)
 }

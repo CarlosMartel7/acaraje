@@ -40,6 +40,18 @@ export function useSetViewExposure() {
     }),
   );
 }
+
+export function useViewDefinition(id: string | null) {
+  const trpc = ${useTRPC}();
+  return ${useQuery}({ ...trpc.viewChanges.definition.queryOptions({ id: id ?? "" }), enabled: id !== null, retry: false });
+}
+
+export type ViewProposalRequest = { input: Views.ProposalInput; save: boolean };
+
+export function useProposeView() {
+  const trpc = ${useTRPC}();
+  return ${useMutation}(trpc.viewChanges.propose.mutationOptions());
+}
 `.toString({ prefix: '"use client";' });
 
 export default writeTrpcUseViewsHook;

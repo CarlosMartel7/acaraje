@@ -177,6 +177,7 @@ describe("scripts/acaraje-catalog.ts on SQLite", () => {
         ],
         definition: expect.stringMatching(/^CREATE VIEW "OpenOrder" AS SELECT o\."id"/),
         dependsOn: null,
+        settings: { options: [], definer: null, security: null, checkOption: null, algorithm: null, triggers: [], keptOnlyInPlace: [] },
       },
     ]);
   });
@@ -305,6 +306,22 @@ describe("PostgreSQL catalog rows", () => {
         { schema_name: "reports", view_name: "big orders", ref_schema: "reports", ref_name: "monthly", ref_kind: "m" },
       ],
     },
+    viewSettings: {
+      rows: [
+        { schema_name: "public", view_name: "open_orders", options: "[]", granted: false, other_owner: false, triggers: "[]", rules: false, commented: false, column_defaults: false },
+        {
+          schema_name: "reports",
+          view_name: "big orders",
+          options: '["security_barrier=true"]',
+          granted: true,
+          other_owner: true,
+          triggers: '["big_orders_insert"]',
+          rules: false,
+          commented: true,
+          column_defaults: false,
+        },
+      ],
+    },
   };
   const normalized = normalizeCatalog("postgresql", results);
   if (!normalized.ok) throw new Error(normalized.error);
@@ -395,6 +412,7 @@ describe("PostgreSQL catalog rows", () => {
         ],
         definition: " SELECT o.id,\n    o.total\n   FROM orders o\n  WHERE o.total > 0::numeric;",
         dependsOn: [{ schema: "public", name: "orders", kind: "table" }],
+        settings: { options: [], definer: null, security: null, checkOption: null, algorithm: null, triggers: [], keptOnlyInPlace: [] },
       },
       {
         id: "reports/big%20orders",
@@ -406,6 +424,15 @@ describe("PostgreSQL catalog rows", () => {
           { schema: "public", name: "open_orders", kind: "view" },
           { schema: "reports", name: "monthly", kind: "materialized-view" },
         ],
+        settings: {
+          options: ["security_barrier=true"],
+          definer: null,
+          security: null,
+          checkOption: null,
+          algorithm: null,
+          triggers: [{ name: "big_orders_insert", definition: null }],
+          keptOnlyInPlace: ["privileges granted on it", "comments", "its owner (role)"],
+        },
       },
     ]);
     expect(catalog.unavailable).toEqual([
@@ -425,6 +452,12 @@ describe("PostgreSQL catalog rows", () => {
     if (!noDependencies.ok) throw new Error(noDependencies.error);
     expect(noDependencies.catalog.views!.map((view) => view.dependsOn)).toEqual([null, null]);
     expect(noDependencies.catalog.unavailable).toContainEqual({ section: "view-dependencies", kind: "inaccessible", reason: "permission denied for table pg_depend" });
+
+    // Unknown settings leave the views listed; an edit of one is then refused.
+    const noSettings = normalizeCatalog("postgresql", { ...results, viewSettings: { error: "permission denied for table pg_trigger" } });
+    if (!noSettings.ok) throw new Error(noSettings.error);
+    expect(noSettings.catalog.views!.map((view) => view.settings)).toEqual([null, null]);
+    expect(noSettings.catalog.unavailable).toContainEqual({ section: "view-settings", kind: "inaccessible", reason: "permission denied for table pg_trigger" });
   });
 
   test("a failed table query makes the catalog unverifiable", () => {
@@ -491,6 +524,19 @@ describe("MySQL catalog rows", () => {
       ],
     },
     viewDependencies: { error: "Unknown table 'VIEW_TABLE_USAGE' in information_schema" },
+    viewSettings: {
+      rows: [
+        { schema_name: "shop", view_name: "order_totals", definer: "report@%", security_type: "INVOKER", check_option: "LOCAL" },
+        { schema_name: "shop", view_name: "secret_totals", definer: "root@localhost", security_type: "DEFINER", check_option: "NONE" },
+      ],
+    },
+    // Run by the catalog script with SHOW CREATE VIEW; null where it wasn't shown.
+    viewAlgorithms: {
+      rows: [
+        { schema_name: "shop", view_name: "order_totals", algorithm: "MERGE" },
+        { schema_name: "shop", view_name: "secret_totals", algorithm: null },
+      ],
+    },
   };
   const normalized = normalizeCatalog("mysql", results);
   if (!normalized.ok) throw new Error(normalized.error);
@@ -566,9 +612,18 @@ describe("MySQL catalog rows", () => {
         ],
         definition: "select `shop`.`orders`.`id` AS `id`,`shop`.`orders`.`total` AS `total` from `shop`.`orders`",
         dependsOn: null,
+        settings: { options: [], definer: "report@%", security: "INVOKER", checkOption: "LOCAL", algorithm: "MERGE", triggers: [], keptOnlyInPlace: [] },
       },
       // MySQL lists an invalid view (one reading a dropped table, say) in VIEWS but gives it no columns.
-      { id: "shop/secret_totals", schema: "shop", name: "secret_totals", columns: [], definition: null, dependsOn: null },
+      {
+        id: "shop/secret_totals",
+        schema: "shop",
+        name: "secret_totals",
+        columns: [],
+        definition: null,
+        dependsOn: null,
+        settings: { options: [], definer: "root@localhost", security: "DEFINER", checkOption: "NONE", algorithm: null, triggers: [], keptOnlyInPlace: [] },
+      },
     ]);
     expect(catalog.unavailable.find((u) => u.section === "view-dependencies")!.reason).toContain("MySQL before 8.0.13");
   });

@@ -26,6 +26,9 @@ import writeViewExposureRoute from '../../templates/api/views/exposure/route'
 import writeViewsRoute from '../../templates/api/views/route'
 import writeViewRowsRoute from '../../templates/api/views/rows/route'
 import writeViewsRouter from '../../templates/trpc/routers/views'
+import writeViewExport from '../../templates/lib/views/export'
+import writeViewExportSource from '../../templates/lib/views/export-source'
+import writeViewExportRoute from '../../templates/api/views/export/route'
 
 export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = process.cwd()): void {
   // Shared by the Relations route of both API layers.
@@ -42,6 +45,13 @@ export function generateRestOfApi(api: ApiLayer = "rest", baseDir: string = proc
   fs.writeFileSync(path.join(viewsDir, "read.ts"), writeViewRead().toString())
   fs.writeFileSync(path.join(viewsDir, "exposure.ts"), writeViewExposure().toString())
   fs.writeFileSync(path.join(viewsDir, "manage.ts"), writeViewManage().toString())
+  // A view page's export: a file download is a plain HTTP route in both API layers, reading through
+  // lib/export (written by generate-crud) and lib/views.
+  fs.writeFileSync(path.join(viewsDir, "export-source.ts"), writeViewExportSource().toString())
+  fs.writeFileSync(path.join(viewsDir, "export.ts"), writeViewExport().toString())
+  const viewExportDir = path.join(baseDir, "app", "api", "views", "export")
+  fs.mkdirSync(viewExportDir, { recursive: true })
+  fs.writeFileSync(path.join(viewExportDir, "route.ts"), writeViewExportRoute().toString())
   // The project's removed-page choices: created once, then only the local panel changes it.
   const exposureFile = path.join(baseDir, VIEW_EXPOSURE_FILE)
   if (!fs.existsSync(exposureFile)) fs.writeFileSync(exposureFile, DEFAULT_VIEW_EXPOSURE)

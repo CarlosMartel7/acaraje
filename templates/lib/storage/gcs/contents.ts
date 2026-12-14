@@ -3,6 +3,7 @@ import { code } from "ts-poet";
 export const writeGcsContents = () => code`
 import { getGcsClient } from "./storage";
 import { getGcsConfig } from "./config";
+import { isReservedKey, overlapsReservedFolder } from "./protected";
 
 export async function listFolderContents(
   prefix: string,
@@ -16,13 +17,13 @@ export async function listFolderContents(
 
   // The SDK types the raw API response as {}; with a delimiter it carries the subfolder prefixes.
   const prefixes = (apiResponse as { prefixes?: string[] } | undefined)?.prefixes ?? [];
-  const folders: Storage.FolderEntry[] = prefixes.map((fullId) => {
+  const folders: Storage.FolderEntry[] = prefixes.filter((fullId) => !overlapsReservedFolder(fullId)).map((fullId) => {
     const name = fullId.replace(/\\/$/, "").split("/").pop() ?? fullId;
     return { id: fullId, name };
   });
 
   const fileEntries: Storage.FileEntry[] = files
-    .filter((f) => f.name !== normalizedPrefix + ".keep")
+    .filter((f) => f.name !== normalizedPrefix + ".keep" && !isReservedKey(f.name))
     .map((f) => {
       const name = f.name.split("/").pop() ?? f.name;
       return {

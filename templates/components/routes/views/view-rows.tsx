@@ -1,12 +1,10 @@
 import { code, imp } from "ts-poet";
 
-const useEffect = imp("useEffect@react")
 const useMemo = imp("useMemo@react")
 const useState = imp("useState@react")
 const Link = imp("Link=next/link")
 const useParams = imp("useParams@next/navigation")
 const useRouter = imp("useRouter@next/navigation")
-const useSearchParams = imp("useSearchParams@next/navigation")
 const AlertCircle = imp("AlertCircle@lucide-react")
 const ChevronLeft = imp("ChevronLeft@lucide-react")
 const ChevronRight = imp("ChevronRight@lucide-react")
@@ -31,8 +29,21 @@ const ReadOnlyBadge = imp("ReadOnlyBadge@@/components/routes/views")
 const useViewExposureAction = imp("useViewExposureAction@@/components/routes/views")
 const ConfirmDialog = imp("ConfirmDialog@@/components/ui/confirm-dialog")
 const EyeOff = imp("EyeOff@lucide-react")
+const Pencil = imp("Pencil@lucide-react")
+const Trash2 = imp("Trash2@lucide-react")
+const Download = imp("Download@lucide-react")
+const SourceExportDialog = imp("SourceExportDialog@@/components/routes/crud/[model]/export-dialog")
+const viewExportSource = imp("viewExportSource@@/lib/views/export-source")
+const viewExportTarget = imp("viewExportTarget@@/lib/export/download")
+const ViewEditor = imp("ViewEditor@@/components/routes/views/editor")
+const ViewChange = imp("t:ViewChange@@/components/routes/views/editor")
 const completeFilters = imp("completeFilters@@/lib/crud/resolve-filters")
-const toFilterGroup = imp("toFilterGroup@@/lib/crud/resolve-filters")
+const viewPresetSource = imp("viewPresetSource@@/lib/presets/sources")
+const visibleColumnKeys = imp("visibleColumnKeys@@/lib/presets/sources")
+const useTableSettings = imp("useTableSettings@@/components/presets/use-table-settings")
+const PresetBar = imp("PresetBar@@/components/presets/preset-bar")
+const ColumnsMenu = imp("ColumnsMenu@@/components/presets/table-controls")
+const PageSizeSelect = imp("PageSizeSelect@@/components/presets/table-controls")
 const viewFilterSchema = imp("viewFilterSchema@@/lib/views/filters")
 const viewOrdering = imp("viewOrdering@@/lib/views/filters")
 const viewFromParam = imp("viewFromParam@@/lib/views/paths")
@@ -45,26 +56,16 @@ const useViewRows = imp("useViewRows@@/query/hooks/use-views")
  * A view's read-only page: its rows with the search, filters and sorting model lists offer, read a
  * page at a time. A view row has no key, so rows don't link anywhere and nothing can be edited,
  * duplicated or deleted; the page says how its rows are ordered and what that means for paging.
- * A local panel can remove the page from the panel (the database view stays) or restore it here.
+ * A local panel can remove the page from the panel (the database view stays) or restore it here, and
+ * prepare an edit or a drop of the view's definition for the CLI (components/routes/views/editor.tsx).
  */
 export const writeViewRowsContent = () => code`
-const PAGE_SIZE = 20;
-
 function formatCell(value: unknown): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "boolean") return value ? "true" : "false";
   if (typeof value === "object") return JSON.stringify(value);
   const text = String(value);
   return text.length > 60 ? text.slice(0, 60) + "…" : text;
-}
-
-function parseFilters(raw: string | null): Crud.FilterGroup {
-  if (!raw) return ${toFilterGroup}(undefined);
-  try {
-    return ${toFilterGroup}(JSON.parse(raw));
-  } catch {
-    return ${toFilterGroup}(undefined);
-  }
 }
 
 /** How the rows are ordered, and what a keyless order means for paging. */
@@ -102,45 +103,21 @@ function NotFound({ title, children, action }: { title: string; children: React.
 export function ViewRowsContent() {
   const params = ${useParams}<{ id: string }>();
   const router = ${useRouter}();
-  const searchParams = ${useSearchParams}();
   const list = ${useViews}();
   const views = list.data?.status === "verified" ? list.data.views ?? [] : [];
   const view = ${viewFromParam}(String(params.id ?? ""), views);
 
-  const page = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10) || 1);
-  const sortField = searchParams.get("sortField") ?? "";
-  const sortOrder: Crud.SortOrder = searchParams.get("sortOrder") === "asc" ? "asc" : "desc";
-  const filters = ${useMemo}(() => parseFilters(searchParams.get("filters")), [searchParams]);
-  const urlSearch = searchParams.get("search") ?? "";
-  const [search, setSearch] = ${useState}(urlSearch);
-
-  const push = (overrides: { page?: number; search?: string; filters?: Crud.FilterGroup; sortField?: string; sortOrder?: Crud.SortOrder }) => {
-    if (!view) return;
-    const next = new URLSearchParams();
-    next.set("page", String(overrides.page ?? page));
-    const nextSearch = overrides.search ?? urlSearch;
-    if (nextSearch) next.set("search", nextSearch);
-    const nextFilters = overrides.filters ?? filters;
-    if (nextFilters.children.length > 0) next.set("filters", JSON.stringify(nextFilters));
-    const nextSortField = overrides.sortField ?? sortField;
-    if (nextSortField) {
-      next.set("sortField", nextSortField);
-      next.set("sortOrder", overrides.sortOrder ?? sortOrder);
-    }
-    router.push(${viewHref}(view.id) + "?" + next.toString());
-  };
-
-  ${useEffect}(() => {
-    if (search === urlSearch) return;
-    const timer = setTimeout(() => push({ search, page: 1 }), 300);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search]);
+  // The view as presets see it: its verified columns, keyed by its id.
+  const presetSource = ${useMemo}(() => (view ? ${viewPresetSource}(view) : null), [view]);
+  // Search, filters, sorting, columns, page size and the applied preset live in the address.
+  const table = ${useTableSettings}(presetSource, view ? ${viewHref}(view.id) : null);
+  const { page, settings, presetId } = table.address;
+  const { filters, sortField, sortOrder } = settings;
 
   const rows = ${useViewRows}(view?.id ?? null, {
     page,
-    pageSize: PAGE_SIZE,
-    search: urlSearch,
+    pageSize: settings.pageSize,
+    search: settings.search,
     filters: ${completeFilters}(filters),
     sortField,
     sortOrder,
@@ -148,6 +125,11 @@ export function ViewRowsContent() {
 
   const exposure = ${useViewExposureAction}();
   const [confirmingRemoval, setConfirmingRemoval] = ${useState}(false);
+  const [change, setChange] = ${useState}<${ViewChange} | null>(null);
+  const [exportOpen, setExportOpen] = ${useState}(false);
+  // What the view exports: its verified columns, with types from the catalog.
+  const exportSource = ${useMemo}(() => (view ? ${viewExportSource}(view) : null), [view]);
+  const exportTarget = ${useMemo}(() => (view ? ${viewExportTarget}({ id: view.id, name: ${viewLabel}(view) }) : null), [view]);
   const manageable = list.data?.status === "verified" && list.data.manageable;
 
   if (list.isLoading) return <${CrudListSkeleton} />;
@@ -173,6 +155,10 @@ export function ViewRowsContent() {
   }
 
   const rules = ${viewFilterSchema}(view);
+  const byName = new Map(view.columns.map((column) => [column.name, column]));
+  const shown = ${visibleColumnKeys}(settings.columns)
+    .map((name) => byName.get(name))
+    .filter((column): column is Views.Column => column !== undefined);
   const ordering = rows.data?.ordering ?? ${viewOrdering}(view, sortField ? { field: sortField, order: sortOrder } : null).ordering;
   const searchable = view.columns.some((column) => column.kind === "string");
   const data = rows.data;
@@ -185,11 +171,25 @@ export function ViewRowsContent() {
         actions={
           <>
             <${ReadOnlyBadge} />
+            <${Button} variant="outline" size="sm" onClick={() => setExportOpen(true)} disabled={view.columns.length === 0}>
+              <${Download} className="h-3.5 w-3.5" />
+              Export
+            </${Button}>
             {manageable && (
-              <${Button} variant="outline" size="sm" onClick={() => setConfirmingRemoval(true)}>
-                <${EyeOff} className="h-3.5 w-3.5" />
-                Remove page
-              </${Button}>
+              <>
+                <${Button} variant="outline" size="sm" onClick={() => setChange({ operation: "edit", view })}>
+                  <${Pencil} className="h-3.5 w-3.5" />
+                  Edit definition
+                </${Button}>
+                <${Button} variant="outline" size="sm" onClick={() => setChange({ operation: "drop", view })}>
+                  <${Trash2} className="h-3.5 w-3.5" />
+                  Drop view
+                </${Button}>
+                <${Button} variant="outline" size="sm" onClick={() => setConfirmingRemoval(true)}>
+                  <${EyeOff} className="h-3.5 w-3.5" />
+                  Remove page
+                </${Button}>
+              </>
             )}
           </>
         }
@@ -207,12 +207,38 @@ export function ViewRowsContent() {
         }}
         onCancel={() => setConfirmingRemoval(false)}
       />
+      {change && list.data?.status === "verified" && (
+        <${ViewEditor} key={change.operation} change={change} dialect={list.data.dialect} onClose={() => setChange(null)} />
+      )}
+      {exportOpen && exportTarget && (
+        <${SourceExportDialog}
+          target={exportTarget}
+          source={exportSource}
+          list={{ filters, search: settings.search, sortField, sortOrder, columns: shown.map((column) => column.name) }}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
       <OrderingNote ordering={ordering} />
+
+      {presetSource && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <${PresetBar} source={presetSource} settings={settings} presetId={presetId} onApply={table.apply} onAssociate={table.associate} />
+          <div className="flex items-center gap-3">
+            <${PageSizeSelect} value={settings.pageSize} onChange={(pageSize) => table.change({ pageSize }, 1)} />
+            <${ColumnsMenu} source={presetSource} columns={settings.columns} onChange={(columns) => table.change({ columns })} />
+          </div>
+        </div>
+      )}
 
       {searchable && (
         <div className="relative max-w-sm">
           <${Search} className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <${Input} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={"Search " + view.name + "..."} className="pl-9 font-mono" />
+          <${Input}
+            value={table.searchInput}
+            onChange={(e) => table.setSearchInput(e.target.value)}
+            placeholder={"Search " + view.name + "..."}
+            className="pl-9 font-mono"
+          />
         </div>
       )}
 
@@ -222,8 +248,8 @@ export function ViewRowsContent() {
         filters={filters}
         sortField={sortField}
         sortOrder={sortOrder}
-        onFiltersChange={(next) => push({ filters: next, page: 1 })}
-        onSortChange={(field, order) => push({ sortField: field, sortOrder: order, page: 1 })}
+        onFiltersChange={(next) => table.change({ filters: next }, 1)}
+        onSortChange={(field, order) => table.change({ sortField: field, sortOrder: order }, 1)}
         defaultSortLabel="Default (column order)"
       />
 
@@ -242,7 +268,7 @@ export function ViewRowsContent() {
             <${Table}>
               <${TableHeader}>
                 <${TableRow} className="border-b border-border/50 bg-secondary/20 hover:bg-secondary/20">
-                  {view.columns.map((column) => (
+                  {shown.map((column) => (
                     <${TableHead} key={column.name} className="h-auto px-4 py-3 font-mono text-xs font-medium text-muted-foreground">
                       <span className="uppercase tracking-wider">{column.name}</span>
                       {column.type && <span className="ml-1.5 normal-case text-muted-foreground/60">{column.type}</span>}
@@ -253,14 +279,14 @@ export function ViewRowsContent() {
               <${TableBody}>
                 {!data || data.records.length === 0 ? (
                   <${TableRow}>
-                    <${TableCell} colSpan={Math.max(1, view.columns.length)} className="px-4 py-12 text-center text-sm text-muted-foreground">
+                    <${TableCell} colSpan={Math.max(1, shown.length)} className="px-4 py-12 text-center text-sm text-muted-foreground">
                       {data ? "No rows found" : "—"}
                     </${TableCell}>
                   </${TableRow}>
                 ) : (
                   data.records.map((record, index) => (
                     <${TableRow} key={(data.page - 1) * data.pageSize + index} className="border-b border-border/20">
-                      {view.columns.map((column) => (
+                      {shown.map((column) => (
                         <${TableCell} key={column.name} className="whitespace-nowrap px-4 py-3 font-mono text-xs" title={String(record[column.name] ?? "")}>
                           {formatCell(record[column.name])}
                         </${TableCell}>
@@ -278,13 +304,13 @@ export function ViewRowsContent() {
                 Page {data.page} of {Math.max(1, data.pageCount)} · {data.total} {data.total === 1 ? "row" : "rows"}
               </span>
               <div className="flex items-center gap-1">
-                <${Button} variant="outline" size="icon-sm" onClick={() => push({ page: page - 1 })} disabled={page <= 1} className="h-7 w-7" aria-label="Previous page">
+                <${Button} variant="outline" size="icon-sm" onClick={() => table.goPage(page - 1)} disabled={page <= 1} className="h-7 w-7" aria-label="Previous page">
                   <${ChevronLeft} className="h-3.5 w-3.5" />
                 </${Button}>
                 <${Button}
                   variant="outline"
                   size="icon-sm"
-                  onClick={() => push({ page: page + 1 })}
+                  onClick={() => table.goPage(page + 1)}
                   disabled={page >= data.pageCount}
                   className={${cn}("h-7 w-7")}
                   aria-label="Next page"

@@ -16,7 +16,18 @@ export type MetadataSet = {
 };
 
 const ROUTINE_SECTIONS: SchemaMetadata.CatalogSection[] = ["routines", "routine-definitions"];
-const VIEW_SECTIONS: SchemaMetadata.CatalogSection[] = ["views", "view-definitions", "view-dependencies", "view-keys"];
+const VIEW_SECTIONS: SchemaMetadata.CatalogSection[] = ["views", "view-definitions", "view-dependencies", "view-settings", "view-keys"];
+
+/** lib/parsed-views.ts's content for one catalog read. */
+export function viewSnapshot(catalog: SchemaMetadata.Catalog, verifiedAt: string): SchemaMetadata.ViewSnapshot {
+  return {
+    status: "verified",
+    verifiedAt,
+    dialect: catalog.dialect,
+    views: catalog.views,
+    unavailable: catalog.unavailable.filter((entry) => VIEW_SECTIONS.includes(entry.section)),
+  };
+}
 
 export type MetadataContext = {
   orm: "prisma" | "pure-sql";
@@ -104,13 +115,7 @@ export function verifiedSet(
       routines: catalog.routines,
       unavailable: catalog.unavailable.filter((entry) => ROUTINE_SECTIONS.includes(entry.section)),
     },
-    views: {
-      status: "verified",
-      verifiedAt,
-      dialect: catalog.dialect,
-      views: catalog.views,
-      unavailable: catalog.unavailable.filter((entry) => VIEW_SECTIONS.includes(entry.section)),
-    },
+    views: viewSnapshot(catalog, verifiedAt),
   });
 
   const fresh = draft(now.toISOString());

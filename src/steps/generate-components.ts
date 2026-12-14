@@ -65,6 +65,7 @@ import writeRoutinesContent from '../../templates/components/routes/routines/ind
 import writeRoutineDetail from '../../templates/components/routes/routines/detail'
 import writeViewsContent from '../../templates/components/routes/views/index'
 import writeViewRowsContent from '../../templates/components/routes/views/view-rows'
+import writeViewEditor from '../../templates/components/routes/views/editor'
 import writeGraphDetails from '../../templates/components/routes/graph/details'
 import writeGraphWorkspace from '../../templates/components/routes/graph/workspace'
 import writeGraphExplore from '../../templates/lib/graph/explore'
@@ -111,6 +112,9 @@ import writeFilePickerDialog from '../../templates/components/routes/crud/fields
 import writeColorField from '../../templates/components/routes/crud/fields/color-field'
 import writePickerUpload from '../../templates/components/routes/crud/fields/picker-upload'
 import writeFilePreview from '../../templates/components/routes/crud/fields/file-preview'
+import writePresetBar from '../../templates/components/presets/preset-bar'
+import writeTableControls from '../../templates/components/presets/table-controls'
+import writeUseTableSettings from '../../templates/components/presets/use-table-settings'
 
 // Relative output path (under components/) -> the write function producing that file's content.
 // Mirrors templates/components/ 1:1, dropping the "templates/" prefix.
@@ -119,6 +123,10 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'sidebar.tsx': writeSidebarComponent,
   'topbar.tsx': writeTopbarComponent,
 
+
+  'presets/preset-bar.tsx': writePresetBar,
+  'presets/table-controls.tsx': writeTableControls,
+  'presets/use-table-settings.ts': writeUseTableSettings,
 
   'routes/crud/[[api-calls]].tsx': writeCrudOverviewApiCalls,
   'routes/crud/index.tsx': writeCrudOverviewContent,
@@ -177,6 +185,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/routines/index.tsx': writeRoutinesContent,
   'routes/views/index.tsx': writeViewsContent,
   'routes/views/view-rows.tsx': writeViewRowsContent,
+  'routes/views/editor.tsx': writeViewEditor,
 
   'routes/graph/details.tsx': writeGraphDetails,
   'routes/graph/workspace.tsx': writeGraphWorkspace,
