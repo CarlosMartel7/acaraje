@@ -9,7 +9,8 @@ import { transformSync } from "@swc/core";
  * named in `stubs` is replaced by the given object (e.g. "next/server", "@/lib/prisma");
  * everything else goes through Node's `require`.
  */
-export function loadGeneratedModule(appDir: string, file: string, stubs: Record<string, unknown> = {}): any {
+export function loadGeneratedModule(appDir: string, file: string, givenStubs: Record<string, unknown> = {}): any {
+  const stubs: Record<string, unknown> = { "@/lib/audit/actor": auditActorStub, ...givenStubs };
   const cache = new Map<string, { exports: any }>();
 
   const resolveFile = (base: string, id: string) => {
@@ -22,6 +23,12 @@ export function loadGeneratedModule(appDir: string, file: string, stubs: Record<
   const load = (filePath: string): any => {
     const cached = cache.get(filePath);
     if (cached) return cached.exports;
+    // A JSON import (resolveJsonModule) is its parsed data.
+    if (filePath.endsWith(".json")) {
+      const json = { exports: JSON.parse(fs.readFileSync(filePath, "utf-8")) };
+      cache.set(filePath, json);
+      return json.exports;
+    }
 
     const { code } = transformSync(fs.readFileSync(filePath, "utf-8"), {
       filename: filePath,
@@ -33,6 +40,7 @@ export function loadGeneratedModule(appDir: string, file: string, stubs: Record<
     cache.set(filePath, mod);
     const localRequire = (id: string) => {
       if (Object.prototype.hasOwnProperty.call(stubs, id)) return stubs[id];
+      if (id === PARSED_TRIGGERS && !fs.existsSync(path.join(appDir, "lib", "parsed-triggers.ts"))) return notInspectedTriggers;
       if (id.startsWith("@/")) return load(resolveFile(path.join(appDir, id.slice(2)), id));
       if (id.startsWith(".")) return load(resolveFile(path.resolve(path.dirname(filePath), id), id));
       return require(id);
@@ -44,19 +52,42 @@ export function loadGeneratedModule(appDir: string, file: string, stubs: Record<
   return load(path.join(appDir, file));
 }
 
+const PARSED_TRIGGERS = "@/lib/parsed-triggers";
+
+/**
+ * The trigger catalog of output generated without the triggers step (generateCRUD alone): never
+ * inspected, as generateTriggers first writes it. Used only when the file is missing, so a catalog
+ * a test records (tests/audit-db, tests/trigger-db) is read as written.
+ */
+const notInspectedTriggers = { parsedTriggers: { status: "unavailable", reason: "The database's trigger catalog hasn't been read yet." } };
+
+/** The account every generated handler records as its actor in tests. */
+export const TEST_ACTOR = "test-admin";
+
+/**
+ * "@/lib/audit/actor" without a Next.js request: every change is made by TEST_ACTOR. Loaded by
+ * default (the real module reads the session through next/headers); pass your own to override.
+ */
+export const auditActorStub = {
+  auditActor: (session: { username: string; userId?: string }) => (session.userId ? `${session.username} (${session.userId})` : session.username),
+  panelAuditContext: async (action: string) => ({ action, actor: TEST_ACTOR }),
+};
+
 /** Minimal "next/server" for calling generated route handlers outside Next.js. */
 export const nextServerStub = {
   NextResponse: {
-    json: (body: unknown, init?: { status?: number }) => ({ status: init?.status ?? 200, body }),
+    json: (body: unknown, init?: { status?: number; headers?: Record<string, string> }) => ({ status: init?.status ?? 200, body, ...(init?.headers && Object.keys(init.headers).length > 0 ? { headers: init.headers } : {}) }),
   },
 };
 
 /** Minimal "@trpc/server" error, carrying the tRPC code the handlers throw with. */
 export class TRPCErrorStub extends Error {
   code: string;
-  constructor(opts: { code: string; message?: string }) {
+  cause?: unknown;
+  constructor(opts: { code: string; message?: string; cause?: unknown }) {
     super(opts.message);
     this.code = opts.code;
+    if (opts.cause !== undefined) this.cause = opts.cause;
   }
 }
 
@@ -66,3 +97,29 @@ export const trpcInitStub = {
     throw err;
   },
 };
+
+/**
+ * "@/server/trpc/init" with a procedure builder that keeps each resolver and its input schema, so
+ * a generated router's procedures can be called directly: `procedure.call(rawInput)`.
+ */
+export function trpcRouterStub() {
+  type Resolver = (opts: { input: unknown; ctx: unknown }) => unknown;
+  const procedure = (schema: { parse(value: unknown): unknown } | undefined, resolve: Resolver) => ({
+    call: async (raw?: unknown) => resolve({ input: schema ? schema.parse(raw) : undefined, ctx: {} }),
+  });
+  const builder = {
+    input: (schema: { parse(value: unknown): unknown }) => ({
+      query: (resolve: Resolver) => procedure(schema, resolve),
+      mutation: (resolve: Resolver) => procedure(schema, resolve),
+    }),
+    query: (resolve: Resolver) => procedure(undefined, resolve),
+    mutation: (resolve: Resolver) => procedure(undefined, resolve),
+  };
+  return {
+    router: (procedures: Record<string, unknown>) => procedures,
+    protectedProcedure: builder,
+    internalError: (err: unknown) => {
+      throw err;
+    },
+  };
+}

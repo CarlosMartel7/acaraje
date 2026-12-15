@@ -3,7 +3,7 @@ import path from "path";
 import { transformSync } from "@swc/core";
 
 import { MISSING_DESIGN_MESSAGE } from "../src/update/config";
-import { NO_PROTECTED_ROUTES_WARNING } from "../src/shared/design-init";
+import { BETTER_AUTH_QUESTION, NO_PROTECTED_ROUTES_WARNING } from "../src/shared/design-init";
 import { CONFLICT_DIR } from "../src/update/conflicts";
 import { STAGING_DIR } from "../src/update/apply";
 import { ApiLayer } from "../src/shared/api-layer";
@@ -100,11 +100,11 @@ describe.each([
     expect(run.prompts.cancel).toHaveBeenCalledWith(MISSING_DESIGN_MESSAGE);
   });
 
-  test("design --init writes the contract without questions, with no protected routes", async () => {
+  test("design --init writes the contract, asking only about Better Auth, with no protected routes", async () => {
     const run = await runCommand("design", dir, { args: [{ init: true }] });
 
     expect(run.exitCodes).toEqual([]);
-    expect(run.questions).toEqual([]);
+    expect(run.questions).toEqual([BETTER_AUTH_QUESTION]);
     expect(run.prompts.log.warn).toHaveBeenCalledWith(NO_PROTECTED_ROUTES_WARNING);
     const design = JSON.parse(read(dir, "acaraje-design.json"));
     expect(design.PANEL.config).toMatchObject({ api, routes: { protected: [] } });

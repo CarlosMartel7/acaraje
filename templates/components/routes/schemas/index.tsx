@@ -4,6 +4,8 @@ const useState = imp("useState@react")
 const useSearchParams = imp("useSearchParams@next/navigation")
 const useRouter = imp("useRouter@next/navigation")
 const Search = imp("Search@lucide-react")
+const List = imp("List@lucide-react")
+const Workflow = imp("Workflow@lucide-react")
 const Input = imp("Input@@/components/ui/input")
 const Card = imp("Card@@/components/ui/card")
 const Tabs = imp("Tabs@@/components/ui/tabs")
@@ -13,6 +15,7 @@ const TabsTrigger = imp("TabsTrigger@@/components/ui/tabs")
 const SchemaModelsTab = imp("SchemaModelsTab@./models")
 const SchemaEnumsTab = imp("SchemaEnumsTab@./enums")
 const SchemaModelViewer = imp("SchemaModelViewer@./viewer")
+const SchemaDiagramView = imp("SchemaDiagramView@./diagram")
 const AcarajeCalls_schemas = imp("AcarajeCalls_schemas=./[[api-calls]]")
 const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 const SchemasHeader = imp("SchemasHeader@@/components/routes/skeletons")
@@ -20,6 +23,20 @@ const SchemasSidebarBodySkeleton = imp("SchemasSidebarBodySkeleton@@/components/
 const SchemasViewerSkeleton = imp("SchemasViewerSkeleton@@/components/routes/skeletons")
 
 export const writeSchemasContent = () => code`
+type ModelsView = "list" | "diagram";
+
+/** The Models List / Diagram switch. */
+function ViewSwitch({ view, onChange }: { view: ModelsView; onChange: (view: ModelsView) => void }) {
+  return (
+    <${Tabs} value={view} onValueChange={(v) => onChange(v as ModelsView)}>
+      <${TabsList} aria-label="Models view">
+        <${TabsTrigger} value="list" className="gap-1.5"><${List} className="h-3.5 w-3.5" aria-hidden />List</${TabsTrigger}>
+        <${TabsTrigger} value="diagram" className="gap-1.5"><${Workflow} className="h-3.5 w-3.5" aria-hidden />Diagram</${TabsTrigger}>
+      </${TabsList}>
+    </${Tabs}>
+  );
+}
+
 export function SchemasContent() {
   const [search, setSearch] = ${useState}("");
   const [activeTab, setActiveTab] = ${useState}<"models" | "enums">("models");
@@ -27,21 +44,57 @@ export function SchemasContent() {
 
   const searchParams = ${useSearchParams}();
   const selectedModelName = searchParams.get("model");
+  const selectedTableName = searchParams.get("table");
+  const selectedTableSchema = searchParams.get("schema");
   const tabParam = searchParams.get("tab");
+  // The diagram is a view of Models only; an Enums link never opens it.
+  const view: ModelsView = searchParams.get("view") === "diagram" && tabParam !== "enums" && tabParam !== "enum" ? "diagram" : "list";
 
-  const { data, filteredModels, filteredEnums, selectedModel, recordCounts, handleSelectModel } = ${AcarajeCalls_schemas}({
+  const {
+    data,
+    filteredModels,
+    modelMatches,
+    filteredTables,
+    filteredEnums,
+    selectedModel,
+    selectedModelTable,
+    selectedTable,
+    recordCounts,
+    handleSelectModel,
+    handleSelectTable,
+  } = ${AcarajeCalls_schemas}({
     search,
     setActiveTab,
     tabParam: tabParam ?? "models",
     selectedModelName: selectedModelName ?? "",
+    selectedTableName: selectedTableName ?? "",
+    selectedTableSchema: selectedTableSchema ?? "",
     router,
   });
 
   const loading = !data;
 
+  const changeView = (next: ModelsView) => {
+    const q = new URLSearchParams();
+    q.set("tab", "models");
+    if (next === "diagram") q.set("view", "diagram");
+    else if (selectedModelName) q.set("model", selectedModelName);
+    router.replace(\`\${${acarajePath}("/schemas")}?\${q.toString()}\`);
+  };
+  const viewSwitch = !loading && activeTab === "models" && <ViewSwitch view={view} onChange={changeView} />;
+
+  if (data && view === "diagram") {
+    return (
+      <div className="space-y-5 p-6 animate-in">
+        <${SchemasHeader} actions={viewSwitch} />
+        <${SchemaDiagramView} schemas={data} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5 p-6 animate-in">
-      <${SchemasHeader} />
+      <${SchemasHeader} actions={viewSwitch} />
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(240px,300px)_1fr]">
         <${Card} className="p-4">
@@ -69,8 +122,8 @@ export function SchemasContent() {
                 <${Input}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder={activeTab === "models" ? "Filter models…" : "Filter enums…"}
-                  aria-label={activeTab === "models" ? "Filter models" : "Filter enums"}
+                  placeholder={activeTab === "models" ? "Filter models and columns…" : "Filter enums…"}
+                  aria-label={activeTab === "models" ? "Filter models and columns" : "Filter enums"}
                   className="h-[38px] pl-9 text-xs"
                 />
               </div>
@@ -78,8 +131,12 @@ export function SchemasContent() {
               <${TabsContent} value="models" className="max-h-[calc(100vh-18rem)] overflow-y-auto">
                 <${SchemaModelsTab}
                   models={filteredModels}
+                  matches={modelMatches}
+                  databaseOnlyTables={filteredTables}
                   selectedModelName={selectedModel?.name ?? null}
+                  selectedTable={selectedTable}
                   onSelectModel={handleSelectModel}
+                  onSelectTable={handleSelectTable}
                 />
               </${TabsContent}>
               <${TabsContent} value="enums" className="max-h-[calc(100vh-18rem)] overflow-y-auto">
@@ -94,6 +151,8 @@ export function SchemasContent() {
         ) : (
           <${SchemaModelViewer}
             model={selectedModel}
+            table={selectedModelTable ?? selectedTable}
+            snapshot={data.metadata}
             recordCount={selectedModel ? recordCounts[selectedModel.name] : undefined}
             modelsCount={data.models.length}
             enumNames={new Set(data.enums.map((e) => e.name))}

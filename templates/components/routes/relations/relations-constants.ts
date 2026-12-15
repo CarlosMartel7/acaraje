@@ -3,6 +3,17 @@ import { code } from "ts-poet";
 export const writeRelationsConstants = () => code`
 export const RELATION_TYPES = ["one-to-many", "one-to-one", "many-to-one", "many-to-many"] as const;
 
+/** The relation filters on the state of the foreign key behind each relation. */
+export const KEY_FILTERS = [
+  { value: "all", label: "Any foreign key" },
+  { value: "match", label: "Verified" },
+  { value: "differs", label: "Differs in the database" },
+  { value: "declared-only", label: "Schema only" },
+  { value: "unverified", label: "Unverified" },
+] as const;
+
+export type KeyFilter = (typeof KEY_FILTERS)[number]["value"];
+
 export const RELATION_LABELS = {
   "one-to-one": "1:1",
   "one-to-many": "1:N",

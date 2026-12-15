@@ -7,14 +7,22 @@ const getRelationTypeColor = imp("getRelationTypeColor@@/lib/utils")
 const Card = imp("Card@@/components/ui/card")
 const RELATION_COLORS = imp("RELATION_COLORS@./relations-constants")
 const RELATION_LABELS = imp("RELATION_LABELS@./relations-constants")
+const ProvenanceBadge = imp("ProvenanceBadge@@/components/routes/schemas/metadata")
 
 export const writeRelationModelCard = () => code`
 type RelationModelCardProps = {
   fromModel: string;
-  rels: Relations.Relation[];
+  rels: Relations.RelationMetadata[];
   connectedModels: Set<string> | null;
   onHoverModel: (model: string | null) => void;
 };
+
+function keyDetails(rel: Relations.RelationMetadata): string | null {
+  const columns = rel.columnPairs.length ? rel.columnPairs.map((pair) => pair.from + " → " + rel.to + "." + pair.to).join(", ") : null;
+  const key = rel.foreignKey ? (rel.foreignKey.verified ?? rel.foreignKey.declared)! : null;
+  const actions = key ? [key.onDelete && "ON DELETE " + key.onDelete, key.onUpdate && "ON UPDATE " + key.onUpdate].filter(Boolean).join(" ") : "";
+  return [columns, actions].filter(Boolean).join(" · ") || null;
+}
 
 export function RelationModelCard({ fromModel, rels, connectedModels, onHoverModel }: RelationModelCardProps) {
   const dimmed = connectedModels !== null && !connectedModels.has(fromModel);
@@ -41,10 +49,11 @@ export function RelationModelCard({ fromModel, rels, connectedModels, onHoverMod
         {rels.map((rel, i) => (
           <li
             key={\`\${rel.from}-\${rel.fromField}-\${rel.to}-\${i}\`}
-            className="flex items-center gap-2.5 border-t border-border/80 px-3.5 py-[11px] text-[13px]"
+            className="border-t border-border/80 px-3.5 py-[11px] text-[13px]"
             onMouseEnter={() => onHoverModel(rel.to)}
             onMouseLeave={() => onHoverModel(null)}
           >
+            <div className="flex items-center gap-2.5">
             <span className="min-w-0 truncate font-mono text-muted-foreground">{rel.fromField}</span>
             <${ArrowRight} className={${cn}("h-3.5 w-3.5 flex-shrink-0", ${getRelationTypeColor}(rel.type))} aria-hidden="true" />
             <span className="min-w-0 truncate font-semibold text-foreground">{rel.to}</span>
@@ -54,6 +63,13 @@ export function RelationModelCard({ fromModel, rels, connectedModels, onHoverMod
             >
               {${RELATION_LABELS}[rel.type]}
             </span>
+            </div>
+            {(rel.foreignKey || rel.columnPairs.length > 0) && (
+              <div className="mt-1.5 flex items-start gap-2.5">
+                <span className="min-w-0 flex-1 break-words font-mono text-[10px] text-muted-foreground">{keyDetails(rel)}</span>
+                {rel.foreignKey && <${ProvenanceBadge} status={rel.foreignKey.status} differences={rel.foreignKey.differences} />}
+              </div>
+            )}
           </li>
         ))}
       </ul>

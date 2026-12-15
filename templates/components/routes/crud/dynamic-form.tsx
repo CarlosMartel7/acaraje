@@ -19,10 +19,25 @@ const buildFormSchema = imp("buildFormSchema@@/lib/crud/build-form-schema")
 const coerceFormValues = imp("coerceFormValues@@/lib/crud/build-form-schema")
 const editableFields = imp("editableFields@@/lib/crud/build-form-schema")
 const formKey = imp("formKey@@/lib/crud/build-form-schema")
+const FormFieldMappings = imp("t:FormFieldMappings@@/lib/crud/build-form-schema")
+const mappedFieldDefault = imp("mappedFieldDefault@@/lib/crud/build-form-schema")
+const modelFieldMappings = imp("modelFieldMappings@@/lib/crud/field-mappings")
+const FieldIssue = imp("t:FieldIssue@@/lib/crud/field-values")
+const FileField = imp("FileField@@/components/routes/crud/fields/file-field")
+const ColorField = imp("ColorField@@/components/routes/crud/fields/color-field")
+const PickerUpload = imp("PickerUpload@@/components/routes/crud/fields/picker-upload")
+const FilePreview = imp("FilePreview@@/components/routes/crud/fields/file-preview")
 
 export const writeDynamicForm = () => code`
 /** Radix Select requires non-empty string values; map empty selection to this sentinel. */
 const SELECT_EMPTY = "__acaraje_empty__";
+
+/** A problem with the values as a whole (not one field), shown above the actions and blocking submit. */
+export interface FormIssue {
+  message: string;
+  /** Form keys to highlight. */
+  columns: string[];
+}
 
 interface DynamicFormProps {
   modelName: string;
@@ -32,6 +47,17 @@ interface DynamicFormProps {
   onSubmit: (data: Record<string, any>) => Promise<void>;
   onCancel: () => void;
   isLoading?: boolean;
+  /** Overrides the submit button's label ("Save Changes" / "Create Record"). */
+  submitLabel?: string;
+  /** Rendered between the fields and the actions, e.g. extra inputs owned by the caller. */
+  extra?: React.ReactNode;
+  /** Re-evaluated on every change, from the values as they would be submitted. */
+  validateValues?: (data: Record<string, any>) => FormIssue[];
+  /** Problems the server reported for mapped fields on the last save, shown at each field. */
+  fieldIssues?: ${FieldIssue}[];
+  /** Whether mapped fields (FIELDS.config.mappings) get their file or color control; true unless
+   *  the caller writes through a path that doesn't validate them. */
+  useFieldMappings?: boolean;
 }
 
 function Label({ children, required }: { children: React.ReactNode; required?: boolean }) {
@@ -59,10 +85,15 @@ function FieldError({ errors }: { errors: unknown[] }) {
   return <p className="text-xs text-rose-custom mt-1">{message}</p>;
 }
 
-function buildDefaultValues(fields: Schema.Field[], initialData?: Record<string, any>): Record<string, any> {
+function buildDefaultValues(fields: Schema.Field[], initialData: Record<string, any> | undefined, mappings: ${FormFieldMappings}): Record<string, any> {
   const values: Record<string, any> = {};
   for (const field of ${editableFields}(fields)) {
     const key = ${formKey}(field);
+    const mapping = field.isRelation ? undefined : mappings[field.name];
+    if (mapping) {
+      values[key] = ${mappedFieldDefault}(mapping, initialData?.[key]);
+      continue;
+    }
     if (field.type === "Boolean") {
       values[key] = initialData?.[key] === true || initialData?.[key] === "true";
       continue;
@@ -180,21 +211,78 @@ function RelationField({ field, form }: { field: Schema.Field; form: any }) {
   );
 }
 
-export function DynamicForm({ modelName, fields, enums, initialData, onSubmit, onCancel, isLoading }: DynamicFormProps) {
+export function DynamicForm({
+  modelName,
+  fields,
+  enums,
+  initialData,
+  onSubmit,
+  onCancel,
+  isLoading,
+  submitLabel,
+  extra,
+  validateValues,
+  fieldIssues = [],
+  useFieldMappings = true,
+}: DynamicFormProps) {
+  const mappings = ${useMemo}(() => (useFieldMappings ? ${modelFieldMappings}(modelName) : {}), [useFieldMappings, modelName]);
   const fieldList = ${useMemo}(() => ${editableFields}(fields), [fields]);
-  const schema = ${useMemo}(() => ${buildFormSchema}(fields, enums), [fields, enums]);
-  const defaultValues = ${useMemo}(() => buildDefaultValues(fields, initialData), [fields, initialData]);
+  const schema = ${useMemo}(() => ${buildFormSchema}(fields, enums, mappings), [fields, enums, mappings]);
+  const defaultValues = ${useMemo}(() => buildDefaultValues(fields, initialData, mappings), [fields, initialData, mappings]);
 
   const form = ${useForm}({
     defaultValues,
     validators: { onSubmit: schema },
     onSubmit: async ({ value }) => {
-      await onSubmit(${coerceFormValues}(fields, value));
+      await onSubmit(${coerceFormValues}(fields, value, mappings));
     },
   });
 
   const renderField = (field: Schema.Field) => {
     const key = ${formKey}(field);
+
+    const mapping = field.isRelation ? undefined : mappings[field.name];
+    if (mapping?.kind === "file") {
+      return (
+        <form.Field key={key} name={key}>
+          {(f: any) => (
+            <div>
+              <${FileField}
+                label={field.name}
+                required={field.isRequired && !(mapping.multiple && field.hasDefault)}
+                mapping={mapping}
+                value={Array.isArray(f.state.value) ? f.state.value : []}
+                onChange={(references) => f.handleChange(references)}
+                issues={fieldIssues.filter((issue) => issue.field === key)}
+                renderItem={(reference) => <${FilePreview} reference={reference} media={mapping.media} />}
+                renderFolderExtra={(folder, addToDraft) => (
+                  <${PickerUpload} folder={folder} field={\`\${modelName}.\${field.name}\`} mapping={mapping} addToDraft={addToDraft} />
+                )}
+              />
+              <FieldError errors={f.state.meta.errors} />
+            </div>
+          )}
+        </form.Field>
+      );
+    }
+    if (mapping?.kind === "color") {
+      return (
+        <form.Field key={key} name={key}>
+          {(f: any) => (
+            <div>
+              <${ColorField}
+                label={field.name}
+                required={field.isRequired}
+                value={f.state.value ?? ""}
+                onChange={(color) => f.handleChange(color)}
+                error={fieldIssues.find((issue) => issue.field === key)?.message ?? null}
+              />
+              <FieldError errors={f.state.meta.errors} />
+            </div>
+          )}
+        </form.Field>
+      );
+    }
 
     if (field.isRelation) {
       return <RelationField key={field.name} field={field} form={form} />;
@@ -372,25 +460,53 @@ export function DynamicForm({ modelName, fields, enums, initialData, onSubmit, o
       }}
       className="space-y-4"
     >
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{fieldList.map(renderField)}</div>
-      <div className="flex items-center gap-3 pt-4 border-t border-border/50">
-        <form.Subscribe selector={(state: any) => state.isSubmitting}>
-          {(isSubmitting: boolean) => (
-            <${Button}
-              type="submit"
-              variant="outline"
-              disabled={isLoading || isSubmitting}
-              className="bg-primary/10 border-primary/40 text-primary hover:bg-primary/20"
-            >
-              {(isLoading || isSubmitting) && <${Loader2} className="w-3.5 h-3.5 animate-spin" />}
-              {initialData ? "Save Changes" : "Create Record"}
-            </${Button}>
-          )}
-        </form.Subscribe>
-        <${Button} type="button" variant="ghost" onClick={onCancel}>
-          Cancel
-        </${Button}>
-      </div>
+      <form.Subscribe selector={(state: any) => state.values}>
+        {(values: Record<string, any>) => {
+          const issues = validateValues ? validateValues(${coerceFormValues}(fields, values, mappings)) : [];
+          const flagged = new Set(issues.flatMap((issue) => issue.columns));
+          return (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {fieldList.map((field) => (
+                  <div
+                    key={field.name}
+                    data-flagged={flagged.has(${formKey}(field)) || undefined}
+                    className={${cn}(flagged.has(${formKey}(field)) && "rounded-md ring-1 ring-amber-400/70 ring-offset-4 ring-offset-background")}
+                  >
+                    {renderField(field)}
+                  </div>
+                ))}
+              </div>
+              {extra}
+              {issues.length > 0 && (
+                <ul className="space-y-1 rounded border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-xs text-amber-300">
+                  {issues.map((issue) => (
+                    <li key={issue.message}>{issue.message}</li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex items-center gap-3 pt-4 border-t border-border/50">
+                <form.Subscribe selector={(state: any) => state.isSubmitting}>
+                  {(isSubmitting: boolean) => (
+                    <${Button}
+                      type="submit"
+                      variant="outline"
+                      disabled={isLoading || isSubmitting || issues.length > 0}
+                      className="bg-primary/10 border-primary/40 text-primary hover:bg-primary/20"
+                    >
+                      {(isLoading || isSubmitting) && <${Loader2} className="w-3.5 h-3.5 animate-spin" />}
+                      {submitLabel ?? (initialData ? "Save Changes" : "Create Record")}
+                    </${Button}>
+                  )}
+                </form.Subscribe>
+                <${Button} type="button" variant="ghost" onClick={onCancel}>
+                  Cancel
+                </${Button}>
+              </div>
+            </>
+          );
+        }}
+      </form.Subscribe>
     </form>
   );
 }

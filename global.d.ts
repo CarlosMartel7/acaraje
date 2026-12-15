@@ -15,9 +15,9 @@ declare namespace Auth {
   }
 }
 
-/** Drive — MinIO object browser UI */
+/** Drive — object browser UI for the panel's storage provider */
 declare namespace Drive {
-  type DriveType = "minio";
+  type DriveType = Storage.StorageDriver;
 
   interface SelectedFolder {
     folderId: string;
@@ -28,8 +28,12 @@ declare namespace Drive {
     file: File;
     id: string;
     displayName: string;
-    status: "pending" | "uploading" | "success" | "error";
+    status: "pending" | "uploading" | "success" | "error" | "conflict";
     error?: string;
+    /** Set when a file already exists at the upload's path: what's there now. */
+    conflict?: Storage.FileConflict;
+    /** The version of the existing file the admin reviewed and chose to replace. */
+    replaceVersion?: string;
   }
 
   interface FolderNode {
@@ -45,9 +49,49 @@ declare namespace Drive {
   }
 }
 
-/** Storage — MinIO / S3-compatible or Google Cloud Storage object storage */
+/** Storage — MinIO / S3-compatible, Google Cloud Storage or Vercel Blob object storage */
 declare namespace Storage {
-  type StorageDriver = "minio" | "gcs";
+  type StorageDriver = "minio" | "gcs" | "vercel-blob";
+
+  /** Vercel Blob store access: private files need the store's credentials to be read. */
+  type BlobAccess = "private" | "public";
+
+  /** The provider the panel was generated for and who can open its files, as
+   *  /api/drive/storage-config reports it. MinIO and GCS files are always private. */
+  interface StorageInfo {
+    driver: StorageDriver;
+    access: BlobAccess;
+    /** Largest file Drive uploads accept, in bytes; null when the panel sets no limit. */
+    uploadLimitBytes: number | null;
+    /** Whether an existing file can be replaced: only on stores that enforce the reviewed version. */
+    replaceSupported: boolean;
+  }
+
+  /** A store-assigned tag that changes on every write to a path (ETag, or GCS generation). */
+  interface FileVersion {
+    version: string;
+    size: number;
+    lastModified: Date;
+  }
+
+  /** A stored file's version and the content type it was stored with. */
+  interface StoredFileInfo extends FileVersion {
+    contentType: string;
+  }
+
+  /** What a Drive upload answers: the stored file, or the file already at its path. */
+  type UploadResult =
+    | { status: "uploaded"; file: { id: string; name: string; mimeType: string; size: string; version: string } }
+    | { status: "conflict"; message: string; conflict: FileConflict };
+
+  /** The file already at an upload's path, for the admin to review before replacing it. */
+  interface FileConflict {
+    key: string;
+    name: string;
+    version: string;
+    size: number;
+    lastModified: string;
+  }
 
   interface MinioEnvConfig {
     endPoint: string;
@@ -65,6 +109,11 @@ declare namespace Storage {
     apiEndpoint?: string;
   }
 
+  /** Credentials come from the server environment (BLOB_READ_WRITE_TOKEN), never from here. */
+  interface VercelBlobConfig {
+    access: BlobAccess;
+  }
+
   interface FolderRecord {
     id: string;
     name: string;
@@ -80,6 +129,19 @@ declare namespace Storage {
     key: string;
     name: string;
     size: number;
+    lastModified: Date;
+    /** The file's direct URL, which anyone can open, on a public Vercel Blob store; absent on
+     *  private stores, whose files are served by the panel at /api/drive/file. */
+    publicUrl?: string;
+  }
+
+  /** A stored file opened for reading. */
+  interface OpenedFile {
+    body: ReadableStream<Uint8Array>;
+    /** Length in bytes, or null when the store didn't say. */
+    size: number | null;
+    contentType: string;
+    version: string;
     lastModified: Date;
   }
 
@@ -104,6 +166,24 @@ declare namespace Storage {
     downloadFile(key: string): Promise<Buffer>;
     deleteFile(key: string): Promise<void>;
     listFiles(prefix?: string): Promise<StorageFileEntry[]>;
+    /** The file's current version, or null when nothing is stored at `key`. */
+    statFile(key: string): Promise<FileVersion | null>;
+    /** The file's version and content type, read without its contents; null when nothing is stored at `key`. */
+    fileInfo(key: string): Promise<StoredFileInfo | null>;
+    /** The file's contents as a stream, or null when nothing is stored at `key`. */
+    openFile(key: string): Promise<OpenedFile | null>;
+    /** The file's direct URL on a public store (no credentials in it), or null on a private one. */
+    publicUrl(key: string): Promise<string | null>;
+    /**
+     * Writes `key` only if it is still in the state the caller saw: absent (`ifVersion: null`) or
+     * at that version. Throws StorageConflictError, carrying what is there now, otherwise.
+     */
+    writeFile(key: string, data: Buffer, options: { contentType?: string; ifVersion: string | null }): Promise<FileVersion>;
+    /**
+     * Whether the store itself refuses a write whose `ifVersion` is no longer current. Where it
+     * doesn't, replacing a file can't be made safe, so writeFile refuses `ifVersion` writes.
+     */
+    supportsConditionalReplace(): boolean;
   }
 }
 
@@ -142,8 +222,241 @@ declare namespace Schema {
   interface SchemaData {
     models: Model[];
     enums: EnumType[];
+    relations: PrismaSchema.PrismaRelation[];
     datasource: { provider: string; url: string } | null;
     generator: { provider: string } | null;
+  }
+
+  /** What the Schemas endpoints return: the schema plus its published metadata. */
+  interface SchemasResponse extends SchemaData {
+    /** Tables, keys, constraints and indexes, declared and as the last catalog read verified them. */
+    metadata: SchemaMetadata.Snapshot;
+  }
+}
+
+/** Triggers — installed database triggers, read from the catalog (lib/parsed-triggers.ts) */
+declare namespace Triggers {
+  type Dialect = "postgresql" | "mysql" | "sqlite";
+  type Timing = "BEFORE" | "AFTER" | "INSTEAD OF";
+  type Event = "INSERT" | "UPDATE" | "DELETE" | "TRUNCATE";
+  type Level = "ROW" | "STATEMENT";
+  /** Metadata the catalog didn't provide for a trigger it still identified by name and table. */
+  type MissingMetadata = "timing" | "events" | "level" | "definition" | "function";
+
+  /** Managed ownership comes only from a marker in the trigger's definition, function or comment,
+   *  never from its name. */
+  type Ownership =
+    | { managed: false }
+    | { managed: true; kind: string; version: number; evidence: "comment" | "definition" | "function" };
+
+  /** PostgreSQL only: the function the trigger executes. */
+  interface TriggerFunction {
+    schema: string | null;
+    name: string;
+    definition: string | null;
+  }
+
+  interface InstalledTrigger {
+    /** Stable identity: schema, table and name, each URI-encoded, joined by "/". */
+    id: string;
+    name: string;
+    schema: string | null;
+    table: string;
+    timing: Timing | null;
+    /** Empty when the events couldn't be read ("events" is then in `missing`). */
+    events: Event[];
+    level: Level | null;
+    /** null when the dialect has no notion of a disabled trigger. */
+    enabled: boolean | null;
+    definition: string | null;
+    function: TriggerFunction | null;
+    ownership: Ownership;
+    missing: MissingMetadata[];
+  }
+
+  interface Catalog {
+    dialect: Dialect;
+    triggers: InstalledTrigger[];
+    /** What this dialect's catalog can and can't show, for the panel to explain. */
+    capabilities: string[];
+    /** Catalog rows without a name or table, which can't be shown as a trigger. */
+    unidentified: number;
+  }
+
+  type ParsedTriggers =
+    | { status: "verified"; inspectedAt: string; catalog: Catalog }
+    | { status: "unavailable"; reason: string };
+
+  /** Which page lists a trigger: Audit Triggers shows managed audit triggers, Triggers the rest. */
+  type Scope = "general" | "audit";
+
+  /** A trigger as the list shows it: its SQL stays in the detail view. */
+  type TriggerSummary = Omit<InstalledTrigger, "definition" | "function"> & {
+    hasDefinition: boolean;
+    functionName: string | null;
+  };
+
+  type TriggerList =
+    | {
+        status: "verified";
+        inspectedAt: string;
+        dialect: Dialect;
+        capabilities: string[];
+        unidentified: number;
+        triggers: TriggerSummary[];
+        /** Whether this server may prepare trigger changes (local development only). */
+        changesAllowed: boolean;
+      }
+    | { status: "unavailable"; reason: string };
+
+  /** Where a proposal applies, without credentials: host, port and database, or the SQLite file. */
+  interface ProposalTarget {
+    dialect: Dialect;
+    database: string;
+  }
+
+  interface ProposalTriggerName {
+    schema: string | null;
+    table: string;
+    name: string;
+  }
+
+  /** A PostgreSQL function the change creates, replaces, drops or deliberately keeps. */
+  interface ProposalDependency {
+    kind: "function";
+    schema: string | null;
+    name: string;
+    action: "create-or-replace" | "drop" | "keep";
+    /** Other installed triggers that execute the same function. */
+    usedBy: string[];
+  }
+
+  /** A reviewed change to one general trigger. */
+  interface GeneralProposal {
+    format: 1;
+    /** The first 16 hex digits of the SHA-256 of the rest of the proposal, as canonical JSON. */
+    id: string;
+    kind: "general";
+    project: string;
+    target: ProposalTarget;
+    operation: "create" | "edit" | "remove";
+    trigger: ProposalTriggerName;
+    /** The installed state the proposal was reviewed against; null for a new trigger. */
+    installed: { inspectedAt: string; definition: string | null; functionDefinition: string | null } | null;
+    proposed: { definition: string; functionDefinition: string | null } | null;
+    /** The statements the change runs, in order. */
+    statements: string[];
+    dependencies: ProposalDependency[];
+    notes: string[];
+  }
+
+  type AuditOperation = "INSERT" | "UPDATE" | "DELETE";
+
+  /** What a table's capture triggers record, as the guided editor configures it. */
+  interface AuditCaptureSettings {
+    operations: AuditOperation[];
+    /** The columns whose values are kept, in table order. */
+    fields: string[];
+    mode: "Detailed" | "Summary";
+    /** Summary only: also keep each changed record's key. */
+    summaryKeys: boolean;
+  }
+
+  /** A managed audit trigger as it was installed when a proposal was reviewed. */
+  interface ProposalInstalledTrigger {
+    schema: string | null;
+    table: string;
+    name: string;
+    definition: string | null;
+    functionDefinition: string | null;
+  }
+
+  /** A reviewed change to one table's audit capture: its managed audit triggers, all together. */
+  interface AuditProposal {
+    format: 1;
+    id: string;
+    kind: "audit";
+    project: string;
+    target: ProposalTarget;
+    /** enable: the table had no capture; edit: its capture changes; disable: its triggers are removed. */
+    operation: "enable" | "edit" | "disable";
+    table: { schema: string | null; name: string };
+    /** The installed capture the proposal was reviewed against. */
+    installed: { inspectedAt: string; capture: AuditCaptureSettings | null; triggers: ProposalInstalledTrigger[] };
+    /** The capture after the change; null when it is disabled. */
+    capture: AuditCaptureSettings | null;
+    /** What changes in what is recorded, in plain words. */
+    effect: string[];
+    statements: string[];
+    dependencies: ProposalDependency[];
+    notes: string[];
+  }
+
+  /** A reviewed trigger change, as the panel writes it to .acaraje/trigger-proposals/<id>.json. */
+  type Proposal = GeneralProposal | AuditProposal;
+
+  type ProposalInput =
+    | { operation: "create"; sql: string; functionSql?: string }
+    | { operation: "edit"; id: string; sql: string; functionSql?: string }
+    | { operation: "remove"; id: string; dropFunction?: boolean }
+    /** Configure a table's audit capture; capture null disables it. */
+    | { operation: "audit"; table: string; capture: AuditCaptureSettings | null };
+
+  /** Whether the database has the AuditLogs table audit capture writes to. */
+  type AuditSetupState =
+    | { state: "ready" }
+    | { state: "unconfigured" }
+    | { state: "incompatible"; missing: string[] }
+    | { state: "unknown"; reason: string };
+
+  interface AuditColumnOption {
+    name: string;
+    /** Why the column's values are never kept, whatever is selected. */
+    excluded: "credential" | "binary" | null;
+  }
+
+  /** The installed capture of a table, read from its managed audit triggers. */
+  type AuditInstalled =
+    | { status: "none" }
+    /**
+     * `verified` is false when the triggers record no checksum, so their settings couldn't be
+     * checked against their SQL.
+     */
+    | { status: "configured"; capture: AuditCaptureSettings; triggers: string[]; verified: boolean }
+    /** The triggers exist, but the guided editor can't represent what they do. */
+    | { status: "unreadable"; reason: string; triggers: string[] };
+
+  /** A table the Audit Triggers page can configure capture for. */
+  interface AuditTableOption {
+    table: string;
+    schema: string | null;
+    /** The panel's model for the table; null when only the catalog knows it (capture can only be disabled). */
+    model: string | null;
+    columns: AuditColumnOption[];
+    primaryKey: string[];
+    /** Whether record keys can be kept: no part of the primary key is a credential or binary column. */
+    keysAllowed: boolean;
+    /** Why capture can't be configured for the table, if it can't. */
+    unavailable: string | null;
+    installed: AuditInstalled;
+  }
+
+  type AuditCaptureOverview =
+    | {
+        status: "verified";
+        inspectedAt: string;
+        setup: AuditSetupState;
+        /** Where the README explains how to create the AuditLogs table. */
+        setupGuide: string;
+        tables: AuditTableOption[];
+        changesAllowed: boolean;
+      }
+    | { status: "unavailable"; reason: string };
+
+  interface ProposalReview {
+    proposal: Proposal;
+    /** Set once the proposal was saved for the CLI. */
+    saved: { file: string; command: string } | null;
   }
 }
 
@@ -156,6 +469,7 @@ declare namespace Dashboard {
     totalRelations: number;
     totalIndexes: number;
     modelsWithMap: number;
+    databaseReachable: boolean;
     topFieldTypes: { type: string; count: number }[];
     relationTypeCount: {
       "one-to-one": number;
@@ -167,9 +481,270 @@ declare namespace Dashboard {
       name: string;
       fieldCount: number;
       relationCount: number;
-      recordCount: number;
+      recordCount: number | null;
     }[];
   }
+}
+
+/**
+ * SchemaMetadata — tables, keys, constraints and indexes as the project schema declares them.
+ * Every list keeps the declared order (composite keys keep their column order). A null detail was
+ * not stated by the source; text the parser could not interpret is kept, as written, in unparsed.
+ */
+declare namespace SchemaMetadata {
+  type ReferentialAction = "CASCADE" | "RESTRICT" | "NO ACTION" | "SET NULL" | "SET DEFAULT";
+  type Direction = "ASC" | "DESC";
+
+  interface Column {
+    /** The column's name in the database (a Prisma field's @map, or the field name). */
+    name: string;
+    /** The panel field it backs, when it backs one (Prisma field names can differ from columns). */
+    field: string | null;
+    /** The type as written: a SQL type, or a Prisma type (its native @db type when given). */
+    type: string | null;
+    nullable: boolean | null;
+    /** The default expression as written, e.g. "CURRENT_TIMESTAMP" or "autoincrement()". */
+    default: string | null;
+    /** The expression of a generated (computed) column. */
+    generated: string | null;
+    autoIncrement: boolean;
+  }
+
+  /** A primary key or UNIQUE constraint: its columns in key order. */
+  interface Key {
+    name: string | null;
+    columns: string[];
+  }
+
+  interface Check {
+    name: string | null;
+    /** The column a column-level CHECK was written on. */
+    column: string | null;
+    expression: string;
+  }
+
+  /** One indexed element: a column, or an expression. */
+  interface IndexColumn {
+    column: string | null;
+    expression: string | null;
+    direction: Direction | null;
+  }
+
+  interface Index {
+    name: string | null;
+    unique: boolean;
+    /** Index columns in index order. */
+    columns: IndexColumn[];
+    /** The WHERE predicate of a partial index. */
+    predicate: string | null;
+    /** The access method or index kind when one was named (e.g. "gin", "Hash", "FULLTEXT"). */
+    method: string | null;
+  }
+
+  interface ForeignKey {
+    name: string | null;
+    /** Referencing columns, paired by position with references.columns. */
+    columns: string[];
+    references: {
+      schema: string | null;
+      table: string;
+      /** null when the key names no columns, which means the referenced table's primary key. */
+      columns: string[] | null;
+    };
+    onDelete: ReferentialAction | null;
+    onUpdate: ReferentialAction | null;
+  }
+
+  interface Table {
+    schema: string | null;
+    name: string;
+    columns: Column[];
+    primaryKey: Key | null;
+    uniques: Key[];
+    checks: Check[];
+    indexes: Index[];
+    foreignKeys: ForeignKey[];
+    /** Declarations kept as written because they could not be interpreted. */
+    unparsed: string[];
+  }
+
+  /** A database dialect whose catalog the CLI can read. */
+  type Dialect = "postgresql" | "mysql" | "sqlite";
+
+  /** Catalog details that may be missing: the dialect can't report them, or the database user can't read them. */
+  type CatalogSection =
+    | "checks"
+    | "generated"
+    | "routines"
+    | "routine-definitions"
+    | "views"
+    | "view-definitions"
+    | "view-dependencies"
+    | "view-settings"
+    | "view-keys";
+
+  interface Unavailable {
+    section: CatalogSection;
+    /** unsupported: the dialect has no such detail; inaccessible: reading it failed (often privileges). */
+    kind: "unsupported" | "inaccessible";
+    reason: string;
+  }
+
+  interface Parameter {
+    name: string | null;
+    type: string;
+    mode: "IN" | "OUT" | "INOUT" | "VARIADIC" | "TABLE";
+  }
+
+  /** A stored function or procedure, identified by schema and signature (overloads differ by signature). */
+  interface Routine {
+    id: string;
+    schema: string | null;
+    name: string;
+    kind: "function" | "procedure" | "aggregate" | "window";
+    /** name(argument types), e.g. "double_amount(numeric)". */
+    signature: string;
+    parameters: Parameter[];
+    returns: string | null;
+    language: string | null;
+    /** The stored definition; null when the catalog doesn't expose it to this user. */
+    definition: string | null;
+  }
+
+  /** One output column of a view, in output order. */
+  interface ViewColumn {
+    name: string;
+    /** The type the catalog reports; null when it reports none (SQLite expressions often have none). */
+    type: string | null;
+    /** null when the dialect doesn't derive it for views (PostgreSQL, SQLite). */
+    nullable: boolean | null;
+  }
+
+  /** A relation a view's definition reads. */
+  interface ViewDependency {
+    schema: string | null;
+    name: string;
+    kind: "table" | "view" | "materialized-view" | "foreign-table" | "other";
+  }
+
+  /**
+   * An installed ordinary view (materialized views aren't listed), identified by schema and name.
+   * Catalogs declare no key for a view, so its rows have no identity (see the "view-keys" entry).
+   */
+  interface View {
+    id: string;
+    schema: string | null;
+    name: string;
+    columns: ViewColumn[];
+    /**
+     * The stored definition as the catalog keeps it: the SELECT (PostgreSQL, MySQL) or the whole
+     * CREATE VIEW statement (SQLite). null when the catalog doesn't expose it to this user.
+     */
+    definition: string | null;
+    /** The relations it reads; null when the catalog can't say (see unavailable). */
+    dependsOn: ViewDependency[] | null;
+    /** What it carries besides its definition, which changing it must keep; null when it couldn't be read. */
+    settings: ViewSettings | null;
+  }
+
+  /** A trigger on a view, with its CREATE TRIGGER statement where the catalog keeps one (SQLite). */
+  interface ViewTrigger {
+    name: string;
+    definition: string | null;
+  }
+
+  /**
+   * What a view carries besides its definition. CREATE OR REPLACE VIEW resets some of it to the
+   * defaults unless it is stated again, and dropping the view loses all of it.
+   */
+  interface ViewSettings {
+    /** PostgreSQL view options (reloptions) as "name=value", such as security_barrier=true or check_option=local. */
+    options: string[];
+    /** MySQL: the account the view runs as with SQL SECURITY DEFINER, as "user@host". */
+    definer: string | null;
+    /** MySQL: SQL SECURITY, "DEFINER" or "INVOKER". */
+    security: string | null;
+    /** MySQL: "NONE", "LOCAL" or "CASCADED". */
+    checkOption: string | null;
+    /** MySQL: "UNDEFINED", "MERGE" or "TEMPTABLE"; null when SHOW CREATE VIEW couldn't be read. */
+    algorithm: string | null;
+    triggers: ViewTrigger[];
+    /**
+     * PostgreSQL: what survives replacing the view in place but not dropping and creating it again,
+     * and can't be stated again from the catalog: "privileges granted on it", "rules", "comments",
+     * "column defaults", "its owner (role)".
+     */
+    keptOnlyInPlace: string[];
+  }
+
+  /** The installed schema as one catalog read saw it. */
+  interface Catalog {
+    dialect: Dialect;
+    tables: Table[];
+    /** null when routines couldn't be read (see unavailable). */
+    routines: Routine[] | null;
+    /** null when views couldn't be read (see unavailable). */
+    views: View[] | null;
+    unavailable: Unavailable[];
+    /**
+     * PostgreSQL only: the panel connection's effective search path, in order. An unqualified table
+     * name is the table in the first of these schemas that has one; tables elsewhere aren't the panel's.
+     */
+    searchPath?: string[];
+  }
+
+  /**
+   * How the two sources agree on one object: match (both describe it, comparable details agree),
+   * differs (both describe it, some details differ: see differences), declared-only / verified-only
+   * (found in one source; matching is never guessed), unverified (no catalog snapshot to compare with).
+   */
+  type Provenance = "match" | "differs" | "declared-only" | "verified-only" | "unverified";
+
+  interface Compared<T> {
+    status: Provenance;
+    declared: T | null;
+    verified: T | null;
+    /** The details that differ, e.g. "onDelete" or "nullable". */
+    differences: string[];
+  }
+
+  interface TableMetadata {
+    /** The panel model, or null for a table only the database has. */
+    model: string | null;
+    schema: string | null;
+    name: string;
+    status: Provenance;
+    columns: Compared<Column>[];
+    primaryKey: Compared<Key> | null;
+    uniques: Compared<Key>[];
+    checks: Compared<Check>[];
+    indexes: Compared<Index>[];
+    foreignKeys: Compared<ForeignKey>[];
+    /** Declarations (or installed definitions) kept as written because they could not be interpreted. */
+    unparsed: string[];
+  }
+
+  type Verification =
+    /** verifiedAt: when a catalog read last confirmed exactly this content. */
+    | { status: "verified"; verifiedAt: string; dialect: Dialect }
+    | { status: "unverified"; reason: string };
+
+  /** lib/parsed-schema.ts's schemaMetadata: declarations reconciled with one catalog read. */
+  interface Snapshot {
+    verification: Verification;
+    tables: TableMetadata[];
+    unavailable: Unavailable[];
+  }
+
+  /** lib/parsed-routines.ts (server-only), published together with the Snapshot. */
+  type RoutineSnapshot =
+    | { status: "verified"; verifiedAt: string; dialect: Dialect; routines: Routine[] | null; unavailable: Unavailable[] }
+    | { status: "unavailable"; reason: string };
+
+  /** lib/parsed-views.ts (server-only), published together with the Snapshot. */
+  type ViewSnapshot =
+    | { status: "verified"; verifiedAt: string; dialect: Dialect; views: View[] | null; unavailable: Unavailable[] }
+    | { status: "unavailable"; reason: string };
 }
 
 /** PrismaSchema — `lib/schema-parser` (raw Prisma file AST) */
@@ -197,6 +772,9 @@ declare namespace PrismaSchema {
     fields: PrismaField[];
     mapName?: string;
     indexes: string[];
+    /** The table the model maps to, as the schema declares it. Missing in snapshots written
+     *  before declarations were recorded. */
+    table?: SchemaMetadata.Table;
   }
 
   interface PrismaEnum {
@@ -236,6 +814,283 @@ declare namespace Relations {
     fromField: string;
     to: string;
     type: "one-to-one" | "one-to-many" | "many-to-one" | "many-to-many";
+  }
+
+  /** A relation with the foreign key behind it, as declared and as verified in the database. */
+  interface RelationMetadata extends Relation {
+    /** The constraint's columns: each referencing column (on 'from') and the column it references (on 'to'), in key order. */
+    columnPairs: { from: string; to: string }[];
+    /** null when no foreign key in either source has the relation's columns. */
+    foreignKey: SchemaMetadata.Compared<SchemaMetadata.ForeignKey> | null;
+  }
+
+  /** A foreign key the database has but the schema doesn't declare as a relation. */
+  interface DatabaseOnlyForeignKey {
+    /** The table's schema: same-named tables in different schemas are different tables. */
+    schema: string | null;
+    table: string;
+    model: string | null;
+    foreignKey: SchemaMetadata.Compared<SchemaMetadata.ForeignKey>;
+  }
+
+  interface RelationsData {
+    relations: RelationMetadata[];
+    databaseOnly: DatabaseOnlyForeignKey[];
+    verification: SchemaMetadata.Verification;
+  }
+}
+
+/** SchemaDiagram — the Models diagram's cards and edges (lib/schema-diagram.ts). */
+declare namespace SchemaDiagram {
+  /** verified: the last catalog read confirmed the key; unverified: only the schema declares it (or no key was found). */
+  type Provenance = "verified" | "unverified";
+
+  interface Column {
+    /** The database column (the field name when the snapshot has no table for the model). */
+    name: string;
+    type: string | null;
+    nullable: boolean | null;
+    primaryKey: boolean;
+    foreignKey: boolean;
+  }
+
+  /** A model, or a table only the database has, with every column in table order. */
+  interface Card {
+    /** "model:<Model>" or "table:<schema>.<table>". */
+    id: string;
+    /** The panel model, or null for a table only the database has. */
+    model: string | null;
+    /** The database table, or null when the snapshot has no table for the model. */
+    table: string | null;
+    /** The table's schema, when the metadata names one. */
+    schema: string | null;
+    /** The model, or the table (schema-qualified when another table has the same name). */
+    title: string;
+    /** The table's provenance; null when the snapshot has no table for the model. */
+    status: SchemaMetadata.Provenance | null;
+    columns: Column[];
+  }
+
+  /** One relationship: a relation, or a foreign key only the database has. */
+  interface Edge {
+    id: string;
+    /** The referencing card. */
+    source: string;
+    /** The referenced card. */
+    target: string;
+    /** Referencing (source) and referenced (target) columns in key order; [] when only the tables are known. */
+    pairs: { from: string; to: string }[];
+    /** columns: every pair is known and on both cards; tables: the column mapping is unavailable. */
+    precision: "columns" | "tables";
+    provenance: Provenance;
+    /** The foreign key's provenance; null when no key in either source backs the relation. */
+    status: SchemaMetadata.Provenance | null;
+    /** Details of the key the database has differently from the schema. */
+    differences: string[];
+    /** The constraint name, when known. */
+    name: string | null;
+    /** "Model.field" for a relation; "table (columns)" for a key only the database has. */
+    label: string;
+    /** The relation's cardinality; null for a key only the database has. */
+    type: Relations.Relation["type"] | null;
+  }
+
+  interface Diagram {
+    cards: Card[];
+    edges: Edge[];
+  }
+}
+
+/** Functions & Procedures: the routines the last catalog read listed (lib/parsed-routines.ts). */
+declare namespace Routines {
+  /** A routine as the list shows it: everything but its definition, which only the detail serves. */
+  type Summary = Omit<SchemaMetadata.Routine, "definition"> & { hasDefinition: boolean };
+
+  type ListData =
+    | {
+        status: "verified";
+        verifiedAt: string;
+        dialect: SchemaMetadata.Dialect;
+        /** null when this database has no routines to list (e.g. SQLite). */
+        routines: Summary[] | null;
+        unavailable: SchemaMetadata.Unavailable[];
+      }
+    | { status: "unavailable"; reason: string };
+
+  interface Detail {
+    routine: SchemaMetadata.Routine;
+    verifiedAt: string;
+    dialect: SchemaMetadata.Dialect;
+    /** Why the definition is missing, when the catalog couldn't give it. */
+    definitionUnavailable: SchemaMetadata.Unavailable | null;
+  }
+}
+
+/** Database Views: read-only pages over the views the last catalog read verified (lib/parsed-views.ts). */
+declare namespace Views {
+  /** How a column is filtered and sorted (lib/crud/resolve-filters.ts's FieldKind); null when it can't be. */
+  type ColumnKind = "string" | "number" | "boolean" | "datetime" | "enum";
+
+  interface Column {
+    name: string;
+    /** The type the catalog reported. */
+    type: string | null;
+    kind: ColumnKind | null;
+  }
+
+  /** What a page is sent about a view: never its definition or dependencies. */
+  interface Summary {
+    id: string;
+    schema: string | null;
+    name: string;
+    columns: Column[];
+  }
+
+  type ListData =
+    | {
+        status: "verified";
+        verifiedAt: string;
+        dialect: SchemaMetadata.Dialect;
+        /** The views whose pages are shown; null when the views couldn't be read (see unavailable). */
+        views: Summary[] | null;
+        unavailable: SchemaMetadata.Unavailable[];
+        /** Whether this panel may remove and restore pages (started with next dev). */
+        manageable: boolean;
+        /** The removed pages, to restore them: only sent to a local panel. view is null when no installed view has the id. */
+        removed: { id: string; view: Summary | null }[];
+        /** Why acaraje.views.json can't be used (every page is then hidden), or null. */
+        exposureProblem: string | null;
+      }
+    | { status: "unavailable"; reason: string };
+
+  /** The order a page's rows were read in (views have no key: see lib/views/filters.ts). */
+  interface Ordering {
+    /** Every column the rows are ordered by, the requested sort first. */
+    columns: string[];
+    /** Whether every column could be sorted, so only rows equal in every column share a position. */
+    complete: boolean;
+  }
+
+  interface RowsRequest {
+    page?: number | string;
+    pageSize?: number | string;
+    search?: string;
+    /** A filter tree (Crud.FilterGroup) or a flat array of conditions. */
+    filters?: unknown;
+    sortField?: string;
+    sortOrder?: string;
+  }
+
+  /** What the page asks for; the hooks turn it into a RowsRequest. */
+  interface RowsParams {
+    page: number;
+    pageSize: number;
+    search: string;
+    filters: Crud.FilterGroup | null;
+    sortField: string;
+    sortOrder: Crud.SortOrder;
+  }
+
+  interface RowsData {
+    view: Summary;
+    /** Rows by column name; a view row has no id. */
+    records: Record<string, unknown>[];
+    total: number;
+    page: number;
+    pageSize: number;
+    pageCount: number;
+    ordering: Ordering;
+    verifiedAt: string;
+  }
+
+  /**
+   * Why a read failed. drift: the database no longer has the view or its verified columns, so the
+   * panel must synchronize; connection: the database didn't answer; query: anything else.
+   */
+  interface Failure {
+    kind: "drift" | "connection" | "query";
+    message: string;
+    synchronize: boolean;
+  }
+
+  /** Where a proposal applies, without credentials: host, port and database, or the SQLite file. */
+  interface ProposalTarget {
+    dialect: SchemaMetadata.Dialect;
+    database: string;
+  }
+
+  interface ProposalViewName {
+    schema: string | null;
+    name: string;
+  }
+
+  /** What a view change does to its output columns, as far as the SQL tells before it runs. */
+  interface ProposalColumns {
+    /** The installed columns and their types; null for a new view. */
+    installed: { name: string; type: string | null }[] | null;
+    /** The columns the proposed SQL names; null when dropped, or when the SQL can't tell (see undetermined). */
+    proposed: string[] | null;
+    added: string[];
+    removed: string[];
+    /** Why the proposed columns can't be read from the SQL, or null. */
+    undetermined: string | null;
+  }
+
+  /** An installed view that reads the changed one: from the catalog's dependencies, or found by name in its definition. */
+  interface ProposalDependent {
+    schema: string | null;
+    name: string;
+    found: "catalog" | "definition";
+  }
+
+  /** A reviewed change to one view, as the panel writes it to .acaraje/view-proposals/<id>.json. */
+  interface Proposal {
+    format: 1;
+    /** The first 16 hex digits of the SHA-256 of the rest of the proposal, as canonical JSON. */
+    id: string;
+    kind: "view";
+    project: string;
+    target: ProposalTarget;
+    operation: "create" | "edit" | "drop";
+    view: ProposalViewName;
+    /** The installed view the proposal was reviewed against; null for a new view. */
+    installed: {
+      verifiedAt: string;
+      definition: string;
+      columns: { name: string; type: string | null }[];
+      /** Its settings when reviewed; null when they couldn't be read (an edit is then refused). */
+      settings: SchemaMetadata.ViewSettings | null;
+    } | null;
+    /**
+     * The view as the change creates it; null when it is dropped. settings: what an edit leaves it
+     * with (the installed settings, kept), which the CLI confirms; null for a new view.
+     */
+    proposed: { definition: string; settings: SchemaMetadata.ViewSettings | null } | null;
+    columns: ProposalColumns;
+    dependents: ProposalDependent[];
+    /** The statements the change runs, in order. */
+    statements: string[];
+    notes: string[];
+  }
+
+  type ProposalInput =
+    | { operation: "create"; sql: string }
+    | { operation: "edit"; id: string; sql: string }
+    | { operation: "drop"; id: string };
+
+  interface ProposalReview {
+    proposal: Proposal;
+    /** Set once the proposal was saved for the CLI. */
+    saved: { file: string; command: string } | null;
+  }
+
+  /** What the local manager starts an edit from: the installed definition as one CREATE VIEW statement. */
+  interface Definition {
+    id: string;
+    schema: string | null;
+    name: string;
+    sql: string;
+    dependents: ProposalDependent[];
   }
 }
 

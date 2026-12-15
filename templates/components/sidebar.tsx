@@ -5,20 +5,29 @@ const usePathname = imp("usePathname@next/navigation")
 const useState = imp("useState@react")
 const LayoutDashboard = imp("LayoutDashboard@lucide-react")
 const Table2 = imp("Table2@lucide-react")
+const Network = imp("Network@lucide-react");
 const GitBranch = imp("GitBranch@lucide-react")
+const Braces = imp("Braces@lucide-react")
 const Wrench = imp("Wrench@lucide-react")
 const Sprout = imp("Sprout@lucide-react")
 const Cloud = imp("Cloud@lucide-react")
 const Upload = imp("Upload@lucide-react")
 const FolderOpen = imp("FolderOpen@lucide-react")
+const ScrollText = imp("ScrollText@lucide-react")
+const Eye = imp("Eye@lucide-react")
 const ChevronDown = imp("ChevronDown@lucide-react")
 const Shrimp = imp("Shrimp@lucide-react")
+const Zap = imp("Zap@lucide-react")
+const ShieldCheck = imp("ShieldCheck@lucide-react")
 const LucideIcon = imp("t:LucideIcon@lucide-react")
 const cn = imp("cn@@/lib/utils")
 const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 const useSchemas = imp("useSchemas@@/query/hooks/use-schemas")
 const useRelations = imp("useRelations@@/query/hooks/use-relations")
 const useStats = imp("useStats@@/query/hooks/use-stats")
+const useViews = imp("useViews@@/query/hooks/use-views")
+const viewHref = imp("viewHref@@/lib/views/paths")
+const viewLabel = imp("viewLabel@@/lib/views/paths")
 
 export const writeSidebarComponent = () => code`
 const navItemClassName = (isActive: boolean) =>
@@ -110,12 +119,14 @@ function SubLink({ href, label, icon: Icon, isActive }: { href: string; label: s
 }
 
 function ConnectionCard({ provider }: { provider: string }) {
-  const { isSuccess, isError } = ${useStats}();
-  const status = isSuccess
-    ? { label: "Database connected", dot: "bg-success" }
-    : isError
-      ? { label: "Database unreachable", dot: "bg-destructive" }
-      : { label: "Connecting…", dot: "bg-muted-foreground animate-pulse" };
+  const { data, isError } = ${useStats}();
+  const status = isError
+    ? { label: "Database status unavailable", dot: "bg-muted-foreground" }
+    : data?.databaseReachable === true
+      ? { label: "Database connected", dot: "bg-success" }
+      : data?.databaseReachable === false
+        ? { label: "Database unreachable", dot: "bg-destructive" }
+        : { label: "Connecting…", dot: "bg-muted-foreground animate-pulse" };
 
   return (
     <div className="mt-auto rounded-xl border border-border bg-card p-3.5 text-xs">
@@ -136,6 +147,8 @@ export function Sidebar() {
   const pathname = ${usePathname}();
   const { data: schemaData } = ${useSchemas}();
   const { data: relationsData } = ${useRelations}();
+  const { data: viewsData } = ${useViews}();
+  const views = viewsData?.status === "verified" ? viewsData.views ?? [] : [];
 
   const models = schemaData?.models?.map((m) => m.name) ?? [];
   const provider = schemaData?.datasource?.provider ?? "postgresql";
@@ -154,8 +167,15 @@ export function Sidebar() {
       <nav className="sidebar-scroll -mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-1 pb-4" aria-label="Main">
         <div className="space-y-0.5">
           <NavLink href={${acarajePath}("/dashboard")} label="Overview" icon={${LayoutDashboard}} pathname={pathname} />
+        </div>
+
+        <p className="mx-3 mb-2 mt-[18px] text-[10px] font-semibold tracking-[0.14em] text-muted-foreground">SCHEMA</p>
+        <div className="space-y-0.5">
           <NavLink href={${acarajePath}("/schemas")} label="Models" icon={${Table2}} count={schemaData?.models?.length} pathname={pathname} />
           <NavLink href={${acarajePath}("/relations")} label="Relations" icon={${GitBranch}} count={relationsData?.relations?.length} pathname={pathname} />
+          <NavLink href={${acarajePath}("/routines")} label="Functions & Procedures" icon={${Braces}} pathname={pathname} />
+          <NavLink href={${acarajePath}("/triggers")} label="Triggers" icon={${Zap}} pathname={pathname} />
+          <NavLink href={${acarajePath}("/audit-triggers")} label="Audit Triggers" icon={${ShieldCheck}} pathname={pathname} />
         </div>
 
         <p className="mx-3 mb-2 mt-[18px] text-[10px] font-semibold tracking-[0.14em] text-muted-foreground">DATA</p>
@@ -166,11 +186,19 @@ export function Sidebar() {
               return <SubLink key={model} href={href} label={model} isActive={isWithin(pathname, href)} />;
             })}
           </NavGroup>
+          <NavGroup href={${acarajePath}("/views")} label="Database Views" icon={${Eye}} pathname={pathname}>
+            {views.map((view) => {
+              const href = ${viewHref}(view.id);
+              return <SubLink key={view.id} href={href} label={${viewLabel}(view)} isActive={isWithin(pathname, href) || isWithin(decodeURI(pathname), decodeURI(href))} />;
+            })}
+          </NavGroup>
+          <NavLink href={${acarajePath}("/graph")} label="Graph" icon={${Network}} pathname={pathname} />
           <NavLink href={${acarajePath}("/seeder")} label="Seeder" icon={${Sprout}} pathname={pathname} />
           <NavGroup href={driveHref} label="Drive" icon={${Cloud}} pathname={pathname}>
             <SubLink href={driveHref} label="Upload" icon={${Upload}} isActive={pathname === driveHref} />
             <SubLink href={driveViewHref} label="View" icon={${FolderOpen}} isActive={isWithin(pathname, driveViewHref)} />
           </NavGroup>
+          <NavLink href={${acarajePath}("/audit")} label="Audit Logs" icon={${ScrollText}} pathname={pathname} />
         </div>
       </nav>
 

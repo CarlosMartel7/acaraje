@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { readAcarajeConfig } from "./api-layer";
+import { StorageSettings } from "./storage";
 import {
   DEFAULT_PANEL_NAME,
   DEFAULT_SCHEMA_PATHS,
@@ -89,8 +90,20 @@ function detectPanelName(baseDir: string): string {
   return segment && panelNameSchema.safeParse(segment).success ? segment : DEFAULT_PANEL_NAME;
 }
 
-function detectStorageProvider(baseDir: string): "minio" | "gcs" {
-  return /^GCS_BUCKET=/m.test(readText(baseDir, ".env") ?? "") ? "gcs" : "minio";
+// The generated lib/storage/config.ts names its provider and, for Vercel Blob, holds the store's
+// access mode. .env is the fallback for projects whose storage code doesn't say.
+function detectStorage(baseDir: string): StorageSettings {
+  const config = readText(baseDir, "lib", "storage", "config.ts") ?? "";
+  if (config.includes("getVercelBlobConfig")) {
+    const access = config.match(/VERCEL_BLOB_ACCESS: Storage\.BlobAccess = "(private|public)"/)?.[1];
+    return { provider: "vercel-blob", access: access === "public" ? "public" : "private" };
+  }
+  if (config.includes("getGcsConfig")) return { provider: "gcs" };
+  if (config.includes("getMinioConfig")) return { provider: "minio" };
+
+  const env = readText(baseDir, ".env") ?? "";
+  if (/^BLOB_READ_WRITE_TOKEN=/m.test(env)) return { provider: "vercel-blob", access: "private" };
+  return /^GCS_BUCKET=/m.test(env) ? { provider: "gcs" } : { provider: "minio" };
 }
 
 // Works out an initial design from the project on disk, without asking anything. Fails only when
@@ -133,14 +146,30 @@ export function inspectProject(baseDir: string = process.cwd()): { ok: true; inp
         },
       },
       DATABASE: { config: database },
-      STORAGE: { enable: true, config: { provider: detectStorageProvider(baseDir) } },
+      STORAGE: { enable: true, config: detectStorage(baseDir) },
     },
   };
 }
 
+// The one setup question `acaraje design --init` asks; everything else is detected.
+export const BETTER_AUTH_QUESTION =
+  "Use Better Auth for panel sign-in? (No keeps a single admin account configured in .env)";
+
+// The standard Better Auth section `acaraje design --init` writes when the developer opts in: email
+// sign-in, Better Auth's model and field names, its default password hashing, and panel access for
+// users whose `role` is "admin". Every value is written out so it can be edited to fit the schema.
+export const STANDARD_BETTER_AUTH: DesignConfigInput["AUTH"] = {
+  config: { mode: "better-auth", access: { field: "role", allowedValues: ["admin"] } },
+};
+
+export type DesignInitOptions = {
+  // Write the standard Better Auth section instead of the environment-based sign-in.
+  betterAuth?: boolean;
+};
+
 // `acaraje design --init`: write a valid acaraje-design.json with safe defaults. An existing file
 // is never replaced, since it may hold the developer's protected routes and other decisions.
-export function initDesignFile(baseDir: string = process.cwd()): DesignInitResult {
+export function initDesignFile(baseDir: string = process.cwd(), options: DesignInitOptions = {}): DesignInitResult {
   const file = designConfigPath(baseDir);
   if (fs.existsSync(file)) {
     return {
@@ -152,7 +181,11 @@ export function initDesignFile(baseDir: string = process.cwd()): DesignInitResul
   const inspected = inspectProject(baseDir);
   if (!inspected.ok) return inspected;
 
-  const result = validateDesignConfig(inspected.input);
+  const input: DesignConfigInput = {
+    ...inspected.input,
+    AUTH: options.betterAuth ? STANDARD_BETTER_AUTH : { config: { mode: "env" } },
+  };
+  const result = validateDesignConfig(input);
   // Every detected value comes from a closed set or is checked above, so this only fails on a bug.
   if (!result.ok) throw new Error(`Detected an invalid design:\n${result.issues.join("\n")}`);
 

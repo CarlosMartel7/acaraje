@@ -40,6 +40,11 @@ const packageJson = {
     "db:seed": "tsx prisma/seed.ts",
   },
   dependencies: {
+    "@base-ui/react": "^1.9.0",
+    // Lays out the Models diagram (lib/schema-diagram-layout.ts); ships its own types.
+    "sigma": "^3.0.3",
+    "graphology": "^0.26.0",
+    "@dagrejs/dagre": "^3.1.4",
     "@faker-js/faker": "^10.3.0",
     "@google-cloud/storage": "^7.21.0",
     "@lucide/lab": "^0.1.2",
@@ -56,17 +61,18 @@ const packageJson = {
     "@radix-ui/react-separator": "^1.1.0",
     "@radix-ui/react-slot": "^1.1.0",
     "@radix-ui/react-tabs": "^1.1.1",
-    "@radix-ui/react-toast": "^1.2.2",
     "@radix-ui/react-tooltip": "^1.1.4",
     "@tanstack/charts": "^0.12.0",
     "@tanstack/react-form": "^1.33.5",
     "@tanstack/react-query": "^5.101.4",
     "@tanstack/react-table": "^9.1.2",
+    "@vercel/blob": "^2.9.0",
     "@xyflow/react": "^12.10.1",
     autoprefixer: "^10.4.27",
     "class-variance-authority": "^0.7.1",
     clsx: "^2.1.1",
-    dagre: "^0.8.5",
+    // Zips the XLSX workbooks lib/export/xlsx.ts writes.
+    fflate: "^0.8.3",
     kysely: "^0.28.9",
     "lucide-react": "^0.577.0",
     minio: "^8.0.7",
@@ -76,13 +82,11 @@ const packageJson = {
     next: "^16.4.6",
     react: "^19.0.0",
     "react-dom": "^19.0.0",
-    sonner: "^2.0.7",
     "tailwind-merge": "^2.5.5",
     "tailwindcss-animate": "^1.0.7",
     zod: "^4.4.3",
   },
   devDependencies: {
-    "@types/dagre": "^0.7.54",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -95,13 +99,27 @@ const packageJson = {
   },
 };
 
-export const writePackageJson = (dbProvider: DbProvider, api: ApiLayer = "rest") => {
+// Only Better Auth panels need it (see templates/lib/auth/better-auth.ts). The floor is the release
+// acaraje's Better Auth integration was verified against; Better Auth itself needs kysely 0.28.17+.
+const AUTH_DEPS: Record<AuthMode, Record<string, string>> = {
+  env: {},
+  "better-auth": { "better-auth": "^1.7.29", kysely: "^0.28.17" },
+};
+
+export type AuthMode = "env" | "better-auth";
+
+// Packages every generated panel declares, whatever its options. Registry components may import
+// them without listing them as their own dependencies (src/registry/contract.ts).
+export const PANEL_PACKAGES: readonly string[] = Object.keys(packageJson.dependencies);
+
+export const writePackageJson = (dbProvider: DbProvider, api: ApiLayer = "rest", auth: AuthMode = "env") => {
   const withDriver = {
     ...packageJson,
     dependencies: {
       ...packageJson.dependencies,
       ...KYSELY_DRIVER_DEPS[dbProvider],
       ...API_LAYER_DEPS[api],
+      ...AUTH_DEPS[auth],
     },
     devDependencies: {
       ...packageJson.devDependencies,

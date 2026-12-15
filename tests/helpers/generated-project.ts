@@ -5,9 +5,12 @@ import path from "path";
 import { createFolderStructure } from "../../src/steps/generate-folders";
 import { generateCRUD } from "../../src/steps/generate-crud";
 import { generateSeeder } from "../../src/steps/generate-seeder";
+import { generateAuth } from "../../src/steps/generate-auth";
+import { generateTriggers } from "../../src/steps/generate-triggers";
 import { prismaParser } from "../../src/steps/prisma-parser";
-import { sqlParser } from "../../src/steps/sql-parser";
+import { SQL_DB_TYPES, sqlParser } from "../../src/steps/sql-parser";
 import { ApiLayer } from "../../src/shared/api-layer";
+import { validateDesignConfig } from "../../src/shared/design-config";
 
 export const SAMPLE_DBS = path.join(__dirname, "..", "sampleDBs");
 
@@ -19,6 +22,10 @@ export type ProjectOptions = {
   protectedRoutes?: string[];
   // Leave acaraje-design.json out, as in a project generated before it existed.
   withoutDesign?: boolean;
+  // A pure-SQL project's database; SQLite unless given.
+  provider?: "sqlite" | "postgresql" | "mysql";
+  // FIELDS.config.mappings, as a developer writes them in acaraje-design.json.
+  fieldMappings?: unknown[];
 };
 
 const tmpDirs: string[] = [];
@@ -36,14 +43,15 @@ export function schemaFile(dir: string, orm: "prisma" | "pure-sql"): string {
   return orm === "prisma" ? path.join(dir, "prisma", "schema.prisma") : path.join(dir, "database", "schema.sql");
 }
 
-function parse(dir: string, orm: "prisma" | "pure-sql") {
-  return orm === "prisma" ? prismaParser(schemaFile(dir, orm)) : sqlParser(schemaFile(dir, orm), "Sqlite");
+function parse(dir: string, orm: "prisma" | "pure-sql", provider: "sqlite" | "postgresql" | "mysql" = "sqlite") {
+  return orm === "prisma" ? prismaParser(schemaFile(dir, orm)) : sqlParser(schemaFile(dir, orm), SQL_DB_TYPES[provider]);
 }
 
 /**
  * A panel as `acaraje init` leaves it, limited to the schema-dependent output update-schema
- * manages (folders, CRUD routes, seeder and lib/parsed-schema.ts), plus its acaraje-design.json.
- * Pure-SQL projects use SQLite.
+ * manages (folders, CRUD and export routes, seeder and lib/parsed-schema.ts), plus its
+ * acaraje-design.json and the lib/auth session helpers the export route checks with.
+ * Pure-SQL projects use SQLite unless options.provider names another database.
  */
 export function generatedProject(options: ProjectOptions): string {
   const { orm, api = "rest", protectedRoutes = [] } = options;
@@ -51,23 +59,38 @@ export function generatedProject(options: ProjectOptions): string {
   tmpDirs.push(dir);
 
   writeSchema(dir, orm, options.schema ?? sampleSchema(orm));
-  const schema = parse(dir, orm);
+  const schema = parse(dir, orm, options.provider);
   createFolderStructure("Acaraje", schema, api, dir);
-  generateCRUD(schema, orm, api, dir);
+  generateCRUD(schema, orm, api, dir, resolvedFieldMappings(orm, options));
   generateSeeder(schema, api, dir);
+  generateAuth(dir);
+  // Like init: the generated Audit Logs code reads the trigger catalog through lib/triggers/read.ts.
+  const datasource = schema.datasource?.provider;
+  const dialect = orm === "prisma" && (datasource === "postgresql" || datasource === "mysql" || datasource === "sqlite") ? datasource : (options.provider ?? "sqlite");
+  generateTriggers("Acaraje", dialect, orm, dir);
 
   // `npm install` would put the project's own Prisma CLI here; update-schema runs that one.
   if (orm === "prisma") installFakePrismaCli(dir);
 
   if (!options.withoutDesign) {
-    const database = orm === "prisma" ? { orm } : { orm, provider: "sqlite" };
+    const database = orm === "prisma" ? { orm } : { orm, provider: options.provider ?? "sqlite" };
     writeJson(dir, "acaraje-design.json", {
       PANEL: { config: { name: "Acaraje", api, docker: false, routes: { protected: protectedRoutes } } },
       DATABASE: { config: database },
       STORAGE: { enable: true, config: { provider: "minio" } },
+      ...(options.fieldMappings ? { FIELDS: { config: { mappings: options.fieldMappings } } } : {}),
     });
   }
   return dir;
+}
+
+// The mappings with their defaults filled in, as init hands them to the generator.
+function resolvedFieldMappings(orm: "prisma" | "pure-sql", options: ProjectOptions) {
+  if (!options.fieldMappings) return [];
+  const database = orm === "prisma" ? { orm } : { orm, provider: options.provider ?? "sqlite" };
+  const result = validateDesignConfig({ DATABASE: { config: database }, FIELDS: { config: { mappings: options.fieldMappings } } });
+  if (!result.ok) throw new Error(result.issues.join("\n"));
+  return result.config.FIELDS.config.mappings;
 }
 
 // A stand-in for node_modules/prisma: just enough for update-schema to find its CLI entry point.

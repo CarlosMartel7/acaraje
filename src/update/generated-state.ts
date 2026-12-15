@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import z from "zod";
 import { parseLiteral } from "./literal-data";
+import { tableSchema } from "../metadata/validation";
 
 // The panel's own record of the schema it was generated from: lib/parsed-schema.ts, written by
 // generate-seeder on init and on every update. It is the "known schema state" update-schema
@@ -33,7 +34,16 @@ const field = z.object({
 });
 
 const parsedSchemaData = z.object({
-  models: z.array(z.object({ name: z.string(), fields: z.array(field), mapName: z.string().optional(), indexes: z.array(z.string()) })),
+  models: z.array(
+    z.object({
+      name: z.string(),
+      fields: z.array(field),
+      mapName: z.string().optional(),
+      indexes: z.array(z.string()),
+      // Snapshots written before declarations were recorded have none.
+      table: tableSchema.optional(),
+    }),
+  ),
   enums: z.array(z.object({ name: z.string(), values: z.array(z.string()) })),
   relations: z.array(
     z.object({

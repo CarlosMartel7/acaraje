@@ -1,15 +1,17 @@
 import { code, imp } from "ts-poet";
+import { STORAGE_LABELS } from "../../../../src/shared/storage";
 
 const Database = imp("Database@lucide-react")
 const cn = imp("cn@@/lib/utils")
 const Card = imp("Card@@/components/ui/card")
 
 export const writeSelectDriveComponent = () => code`
-/** \`Drive.DriveType\` only ever has the one storage backend actually generated for this project
- *  (see \`generate-storage.ts\`) — there's nothing to switch between, so this surfaces which backend
- *  is active rather than pretending to be a picker. */
+/** Shows the one storage provider this panel was generated for (see \`generate-storage.ts\`):
+ *  there's nothing to switch between, so this is a status card rather than a picker. */
 const DRIVE_LABELS: Record<Drive.DriveType, string> = {
-  minio: "MinIO",
+  minio: "${STORAGE_LABELS.minio}",
+  gcs: "${STORAGE_LABELS.gcs}",
+  "vercel-blob": "${STORAGE_LABELS["vercel-blob"]}",
 };
 
 const STATUS = {
@@ -18,8 +20,8 @@ const STATUS = {
 } as const;
 
 interface SelectDriveProps {
-  value: Drive.DriveType;
-  onChange: (value: Drive.DriveType) => void;
+  /** Undefined until /api/drive/storage-config has answered. */
+  value: Drive.DriveType | undefined;
   /** Whether the storage backend answered the folder listing request. */
   status: keyof typeof STATUS;
 }
@@ -34,7 +36,7 @@ export function SelectDrive({ value, status }: SelectDriveProps) {
         <h2 className="text-sm font-semibold">Storage backend</h2>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-lg font-bold">{DRIVE_LABELS[value]}</span>
+        <span className="text-lg font-bold">{value ? DRIVE_LABELS[value] : "Storage"}</span>
         <span className={${cn}("rounded-md px-2.5 py-1 text-[10px] font-semibold tracking-wide", STATUS[status].className)}>
           ● {STATUS[status].label}
         </span>

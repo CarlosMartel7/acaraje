@@ -13,12 +13,12 @@ function drivePath(outDir: string, route: string) {
   return path.join(outDir, "app", "api", "drive", route, "route.ts");
 }
 
-const LIB_FILES = ["index.ts", "paths.ts", "config.ts", "storage.ts", "contents.ts", "folders.ts"];
+const LIB_FILES = ["index.ts", "paths.ts", "errors.ts", "info.ts", "delete.ts", "upload.ts", "config.ts", "storage.ts", "contents.ts", "folders.ts"];
 const DRIVE_ROUTES = ["contents", "delete", "folders", "storage-config", "upload"];
 
 function generateAndRead(storage: "minio" | "gcs") {
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), `acaraje-generate-storage-${storage}-`));
-  generateStorage(storage, "rest", outDir);
+  generateStorage({ provider: storage }, "rest", outDir);
 
   const lib = Object.fromEntries(
     LIB_FILES.map((file) => [file, fs.readFileSync(libPath(outDir, file), "utf-8")]),
@@ -62,11 +62,18 @@ test("lib/storage/index.ts aliases the driver-specific functions to the generic 
   expect(gcs.lib["index.ts"]).toContain("listGcsFoldersFlat as listStorageFoldersFlat");
 });
 
+test("deletions go through lib/storage/delete.ts, which calls the driver-explicit functions", () => {
+  for (const { api } of [minio, gcs]) {
+    expect(api.delete).toContain("deleteStorageSelection");
+    expect(api.folders).toContain("deleteStorageSelection");
+  }
+  expect(minio.lib["delete.ts"]).toContain("getMinioStorage");
+  expect(minio.lib["delete.ts"]).toContain("deleteMinioFolderRecursive");
+  expect(gcs.lib["delete.ts"]).toContain("getGcsStorage");
+  expect(gcs.lib["delete.ts"]).toContain("deleteGcsFolderRecursive");
+});
+
 test("api/drive routes call the driver-explicit functions directly, never the generic alias", () => {
-  expect(minio.api.delete).toContain("getMinioStorage");
-  expect(minio.api.delete).toContain("deleteMinioFolderRecursive");
-  expect(gcs.api.delete).toContain("getGcsStorage");
-  expect(gcs.api.delete).toContain("deleteGcsFolderRecursive");
 
   for (const api of [minio.api, gcs.api]) {
     for (const route of DRIVE_ROUTES) {
@@ -78,24 +85,24 @@ test("api/drive routes call the driver-explicit functions directly, never the ge
   }
 });
 
-test("folders route uses the driver-specific list/create/delete folder functions", () => {
+test("folders route uses the driver-specific list/create folder functions", () => {
   expect(minio.api.folders).toContain("listMinioFoldersFlat");
   expect(minio.api.folders).toContain("createMinioFolder");
-  expect(minio.api.folders).toContain("deleteMinioFolderRecursive");
 
   expect(gcs.api.folders).toContain("listGcsFoldersFlat");
   expect(gcs.api.folders).toContain("createGcsFolder");
-  expect(gcs.api.folders).toContain("deleteGcsFolderRecursive");
 });
 
-test("upload route calls the driver-specific storage getter", () => {
-  expect(minio.api.upload).toContain("getMinioStorage()");
-  expect(gcs.api.upload).toContain("getGcsStorage()");
+test("uploads go through lib/storage/upload.ts, which calls the driver-specific storage getter", () => {
+  expect(minio.api.upload).toContain("uploadDriveFile");
+  expect(minio.lib["upload.ts"]).toContain("getMinioStorage()");
+  expect(gcs.lib["upload.ts"]).toContain("getGcsStorage()");
 });
 
-test("storage-config route bakes in the literal driver name", () => {
-  expect(minio.api["storage-config"]).toContain('driver: "minio" as const');
-  expect(gcs.api["storage-config"]).toContain('driver: "gcs" as const');
+test("lib/storage/info.ts bakes in the literal driver name, and storage-config serves it", () => {
+  expect(minio.lib["info.ts"]).toMatch(/driver: "minio",\s+access: "private"/);
+  expect(gcs.lib["info.ts"]).toMatch(/driver: "gcs",\s+access: "private"/);
+  expect(minio.api["storage-config"]).toContain("getStorageInfo");
 });
 
 test("contents route is storage-agnostic and identical across drivers", () => {
@@ -131,7 +138,7 @@ test("dprint successfully formats every generated file (double-quoted imports, n
 
 test("is idempotent — running twice doesn't throw and produces the same output", () => {
   const before = minio.api.delete;
-  expect(() => generateStorage("minio", "rest", minio.outDir)).not.toThrow();
+  expect(() => generateStorage({ provider: "minio" }, "rest", minio.outDir)).not.toThrow();
   const after = fs.readFileSync(drivePath(minio.outDir, "delete"), "utf-8");
   expect(after).toBe(before);
 });

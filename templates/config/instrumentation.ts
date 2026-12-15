@@ -7,7 +7,13 @@ export const writeInstrumentation = () => code`
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { ensureBucketReady } = await import("./lib/storage");
-    await ensureBucketReady();
+    // A store that's down or misconfigured must not stop the panel: sign-in and the CRUD pages
+    // keep working, and Drive reports the storage error when it's opened.
+    try {
+      await ensureBucketReady();
+    } catch (err) {
+      console.error("The panel's storage isn't ready; Drive will report errors until it is:", err);
+    }
   }
 }
 `;

@@ -9,6 +9,7 @@ const DriveFolderBreadcrumbs = imp("DriveFolderBreadcrumbs@./folder-breadcrumbs"
 const parseFolderBreadcrumb = imp("parseFolderBreadcrumb@./folder-breadcrumbs")
 const DriveViewHeader = imp("DriveViewHeader@@/components/routes/skeletons")
 const DriveViewBodySkeleton = imp("DriveViewBodySkeleton@@/components/routes/skeletons")
+const ConfirmDialog = imp("ConfirmDialog@@/components/ui/confirm-dialog")
 
 export const writeDriveFolderBrowser = () => code`
 export function DriveFolderBrowser() {
@@ -24,6 +25,9 @@ export function DriveFolderBrowser() {
     setSelectedItems,
     handleFolderClick,
     handleDeleteSelected,
+    confirmingDelete,
+    confirmDelete,
+    cancelDelete,
   } = ${AcarajeCalls_drive_view}();
 
   const breadcrumbs = ${parseFolderBreadcrumb}(currentPrefix);
@@ -76,6 +80,20 @@ export function DriveFolderBrowser() {
           </>
         )}
       </div>
+      <${ConfirmDialog}
+        open={confirmingDelete}
+        title={\`Delete \${selectedItems.folders.length + selectedItems.files.length} selected item(s)?\`}
+        description={
+          selectedItems.folders.length > 0
+            ? \`\${selectedItems.folders.length} folder(s) are deleted with every file and subfolder inside them. This can't be undone.\`
+            : "This can't be undone."
+        }
+        confirmLabel="Delete"
+        tone="destructive"
+        busy={deleting}
+        onConfirm={() => void confirmDelete()}
+        onCancel={cancelDelete}
+      />
     </div>
   );
 }

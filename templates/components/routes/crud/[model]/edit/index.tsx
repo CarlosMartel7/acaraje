@@ -3,16 +3,20 @@ import { code, imp } from "ts-poet";
 const Link = imp("Link=next/link")
 const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 const ChevronLeft = imp("ChevronLeft@lucide-react")
-const CheckCircle = imp("CheckCircle@lucide-react")
 const AlertCircle = imp("AlertCircle@lucide-react")
 const Card = imp("Card@@/components/ui/card")
 const DynamicForm = imp("DynamicForm@@/components/routes/crud/dynamic-form")
 const CrudFormBodySkeleton = imp("CrudFormBodySkeleton@@/components/routes/skeletons")
+const Tabs = imp("Tabs@@/components/ui/tabs")
+const TabsList = imp("TabsList@@/components/ui/tabs")
+const TabsTrigger = imp("TabsTrigger@@/components/ui/tabs")
+const TabsContent = imp("TabsContent@@/components/ui/tabs")
+const RecordHistory = imp("RecordHistory@./record-history")
 const AcarajeCalls_crud_edit = imp("AcarajeCalls_crud_edit=./[[api-calls]]")
 
 export const writeCrudEditContent = () => code`
 export function CrudEditContent() {
-  const { model, id, router, schemaData, record, modelDef, saving, success, error, handleSubmit } =
+  const { model, id, router, schemaData, record, modelDef, saving, error, fieldIssues, handleSubmit, formRevision, reloadForm } =
     ${AcarajeCalls_crud_edit}();
 
   return (
@@ -33,13 +37,6 @@ export function CrudEditContent() {
         <p className="text-muted-foreground text-sm font-mono mt-1 truncate">{id}</p>
       </div>
 
-      {success && (
-        <div className="flex items-center gap-3 px-4 py-3 rounded border border-emerald-500/30 bg-emerald-500/5 text-emerald-400 text-sm">
-          <${CheckCircle} className="w-4 h-4" />
-          Saved successfully
-        </div>
-      )}
-
       {error && (
         <div className="flex items-center gap-3 px-4 py-3 rounded border border-destructive/30 bg-destructive/5 text-red-400 text-sm">
           <${AlertCircle} className="w-4 h-4 flex-shrink-0" />
@@ -52,17 +49,37 @@ export function CrudEditContent() {
       ) : record?.error ? (
         <div className="text-center py-12 text-muted-foreground">Record not found</div>
       ) : modelDef ? (
-        <${Card} className="p-6">
-          <${DynamicForm}
-            modelName={model}
-            fields={modelDef.fields}
-            enums={schemaData?.enums ?? []}
-            initialData={record}
-            onSubmit={handleSubmit}
-            onCancel={() => router.push(${acarajePath}(\`/crud/\${model}\`))}
-            isLoading={saving}
-          />
-        </${Card}>
+        // Details stays mounted while History is open, so unsaved edits survive switching tabs;
+        // History mounts only while open, so it loads on demand and again on every reopen.
+        <${Tabs} defaultValue="details">
+          <${TabsList} aria-label="Record views">
+            <${TabsTrigger} value="details">Details</${TabsTrigger}>
+            <${TabsTrigger} value="history">History</${TabsTrigger}>
+          </${TabsList}>
+          <${TabsContent} value="details" forceMount className="data-[state=inactive]:hidden">
+            <${Card} className="p-6">
+              <${DynamicForm}
+                key={formRevision}
+                modelName={modelDef.name}
+                fields={modelDef.fields}
+                enums={schemaData?.enums ?? []}
+                initialData={record}
+                fieldIssues={fieldIssues}
+                onSubmit={handleSubmit}
+                onCancel={() => router.push(${acarajePath}(\`/crud/\${model}\`))}
+                isLoading={saving}
+              />
+            </${Card}>
+          </${TabsContent}>
+          <${TabsContent} value="history">
+            <${RecordHistory}
+              model={model}
+              id={id}
+              fieldTypes={Object.fromEntries(modelDef.fields.map((field) => [field.name, field.type]))}
+              onReverted={reloadForm}
+            />
+          </${TabsContent}>
+        </${Tabs}>
       ) : null}
     </div>
   );

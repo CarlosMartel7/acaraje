@@ -3,6 +3,7 @@ import { code } from "ts-poet";
 export const writeMinioContents = () => code`
 import { getMinioClient } from "./storage";
 import { getMinioConfig } from "./config";
+import { isReservedKey, overlapsReservedFolder } from "./protected";
 
 export async function listFolderContents(
   prefix: string,
@@ -21,10 +22,10 @@ export async function listFolderContents(
       if ("prefix" in obj && obj.prefix) {
         const fullId = obj.prefix;
         const name = fullId.replace(/\\/$/, "").split("/").pop() ?? fullId;
-        folders.push({ id: fullId, name });
+        if (!overlapsReservedFolder(fullId)) folders.push({ id: fullId, name });
       } else if ("name" in obj && obj.name) {
         const key = obj.name;
-        if (key.endsWith("/")) return;
+        if (key.endsWith("/") || isReservedKey(key)) return;
         const name = key.split("/").pop() ?? key;
         if (name === ".keep") return;
         files.push({

@@ -1,7 +1,8 @@
 import { code } from "ts-poet";
+import { StorageProvider } from "../../src/shared/storage";
 
 export type DbProvider = "postgresql" | "mysql" | "sqlite";
-export type StorageProvider = "minio" | "gcs";
+export type { StorageProvider };
 
 const POSTGRES_SERVICE = `  postgres:
     image: postgres:16-alpine
@@ -60,6 +61,28 @@ const GCS_SERVICE = `  # GCS emulator for local testing. No init container neede
       - -filesystem-root=/data
       - -public-host=localhost:4443`;
 
+// The Vercel Blob emulator (Payload's, pinned by version and digest) answers the Vercel Blob API
+// locally. It has no authentication or access control, so it only listens on the loopback
+// interface. The panel reaches it through VERCEL_BLOB_API_URL in .env.
+const VERCEL_BLOB_EMULATOR_PORT = 3100;
+export const VERCEL_BLOB_EMULATOR_API_URL = `http://localhost:${VERCEL_BLOB_EMULATOR_PORT}/api/blob`;
+
+/** The emulator image, pinned by digest so every panel (and this repo's tests) runs the same build. */
+export const VERCEL_BLOB_EMULATOR_IMAGE =
+  "ghcr.io/payloadcms/vercel-blob-emulator:1.0.2@sha256:d46bfcb8d9023ac02409b5e647c07e95e939a83ac22721ae606cdb135e61342a";
+
+const VERCEL_BLOB_SERVICE = `  # Vercel Blob emulator for local development only: no authentication, no access control.
+  # Files persist in the vercel_blob_data volume across restarts.
+  vercel-blob:
+    image: ${VERCEL_BLOB_EMULATOR_IMAGE}
+    ports:
+      - "127.0.0.1:${VERCEL_BLOB_EMULATOR_PORT}:3000"
+    environment:
+      # Blob URLs the emulator returns point here, so the panel on the host can read them.
+      EMULATOR_BASE_URL: http://localhost:${VERCEL_BLOB_EMULATOR_PORT}
+    volumes:
+      - vercel_blob_data:/data`;
+
 const DB_VOLUME: Record<DbProvider, string | null> = {
   postgresql: "postgres_data",
   mysql: "mysql_data",
@@ -67,9 +90,11 @@ const DB_VOLUME: Record<DbProvider, string | null> = {
   sqlite: null,
 };
 
-const STORAGE_VOLUME: Record<StorageProvider, string> = {
-  minio: "minio_data",
-  gcs: "gcs_data",
+// The local service (and its data volume) for each storage provider that has one.
+const STORAGE_SERVICES: Record<StorageProvider, { service: string; volume: string } | null> = {
+  minio: { service: MINIO_SERVICE, volume: "minio_data" },
+  gcs: { service: GCS_SERVICE, volume: "gcs_data" },
+  "vercel-blob": { service: VERCEL_BLOB_SERVICE, volume: "vercel_blob_data" },
 };
 
 /**
@@ -81,9 +106,10 @@ export const writeDockerCompose = (dbProvider: DbProvider, storage: StorageProvi
   const services: string[] = [];
   if (dbProvider === "postgresql") services.push(POSTGRES_SERVICE);
   if (dbProvider === "mysql") services.push(MYSQL_SERVICE);
-  services.push(storage === "minio" ? MINIO_SERVICE : GCS_SERVICE);
+  const storageService = STORAGE_SERVICES[storage];
+  if (storageService) services.push(storageService.service);
 
-  const volumeNames = [DB_VOLUME[dbProvider], STORAGE_VOLUME[storage]].filter(
+  const volumeNames = [DB_VOLUME[dbProvider], storageService?.volume ?? null].filter(
     (v): v is string => v !== null,
   );
   const volumes = volumeNames.map((v) => `  ${v}:`).join("\n");

@@ -1,13 +1,22 @@
+import { generateGraphConfig, GRAPH_CONFIG_FILE } from "../graph/generate";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { createFolderStructure } from "../steps/generate-folders";
 import { generateCRUD } from "../steps/generate-crud";
+import { generateTriggers } from "../steps/generate-triggers";
+import { PARSED_TRIGGERS_FILE } from "../triggers/parsed-triggers";
 import { generateSeeder } from "../steps/generate-seeder";
+import { generateSchemaMetadata } from "../steps/generate-metadata";
+import { CATALOG_SCRIPT, inspectCatalog } from "../metadata/inspect";
+import { metadataFiles, readMetadataSet } from "../metadata/metadata-files";
+import { MetadataSet } from "../metadata/snapshot";
+import { SyncResult, synchronizeMetadata } from "../metadata/sync";
+import { NodeRunner } from "../shared/project-script";
 import writeCrudRouter from "../../templates/trpc/routers/crud/index";
 import { UpdateConfig } from "./config";
 import { readGeneratedSchema } from "./generated-state";
-import { UpdatePlan } from "./plan";
+import { UpdatePlan, panelDialect } from "./plan";
 import { diffSchemas } from "./schema-diff";
 
 // Generated output is never written straight into the panel. It is generated into a staging
@@ -65,13 +74,21 @@ export function newStagingDir(baseDir: string = process.cwd()): string {
 
 // Runs the schema-dependent generators against the staging folder. The tRPC crud router is then
 // rewritten for the models it must keep dispatching to, which includes removed models whose
-// protected handler stays in the panel.
-export function stageGeneratedState(config: UpdateConfig, plan: UpdatePlan, stagingDir: string): Staging {
+// protected handler stays in the panel. The trigger library is staged too, since the generated
+// Audit Logs code reads the trigger catalog through it, so a panel generated before it existed
+// still builds; the panel's lib/parsed-triggers.ts, its last verified catalog, is kept.
+export function stageGeneratedState(config: UpdateConfig, plan: UpdatePlan, stagingDir: string, baseDir: string = process.cwd()): Staging {
   const schema = plan.currentSchema;
   fs.mkdirSync(stagingDir, { recursive: true });
   createFolderStructure(config.panelName, schema, config.api, stagingDir);
-  generateCRUD(schema, config.orm, config.api, stagingDir);
+  generateCRUD(schema, config.orm, config.api, stagingDir, config.design.FIELDS.config.mappings, config.protectedRoutes);
   generateSeeder(schema, config.api, stagingDir);
+  generateSchemaMetadata(schema, config.orm, stagingDir);
+  generateTriggers(config.panelName, panelDialect(config, plan.parsedSchema), config.orm, stagingDir);
+  if (plan.graphs.length || fs.existsSync(path.join(baseDir, GRAPH_CONFIG_FILE))) {
+    generateGraphConfig(plan.graphs, stagingDir);
+  }
+  if (fs.existsSync(path.join(baseDir, PARSED_TRIGGERS_FILE))) fs.rmSync(path.join(stagingDir, PARSED_TRIGGERS_FILE));
   if (config.api === "trpc") {
     fs.writeFileSync(
       path.join(stagingDir, "server", "trpc", "routers", "crud", "index.ts"),
@@ -87,8 +104,36 @@ export function stageGeneratedState(config: UpdateConfig, plan: UpdatePlan, stag
   };
 }
 
+// Writes a metadata set's files into the staging folder, replacing what the generators staged.
+export function stageMetadata(staging: Staging, schema: PrismaSchema.ParsedSchema, set: MetadataSet): void {
+  for (const [file, content] of metadataFiles(schema, set)) {
+    fs.mkdirSync(path.dirname(path.join(staging.dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(staging.dir, file), content);
+    staging.files.set(toPosix(file), content);
+  }
+}
+
+// Reads the database catalog with the staged scripts/acaraje-catalog.ts (so a panel generated before
+// the script existed is inspected too) and stages the synchronized metadata set. On failure nothing
+// is staged and the caller stops: the panel keeps its previous set.
+export function syncStagedMetadata(
+  config: UpdateConfig,
+  plan: UpdatePlan,
+  staging: Staging,
+  { baseDir = process.cwd(), run, now }: { baseDir?: string; run?: NodeRunner; now?: Date } = {},
+): SyncResult {
+  const script = path.relative(baseDir, path.join(staging.dir, CATALOG_SCRIPT));
+  const result = synchronizeMetadata(
+    { orm: config.orm, schema: plan.currentSchema, fullSchema: plan.parsedSchema },
+    { inspect: (dialect) => inspectCatalog(dialect, { baseDir, script, run }), previous: readMetadataSet(baseDir), now },
+  );
+  if (result.ok) stageMetadata(staging, plan.currentSchema, result.set);
+  return result;
+}
+
 // Checks the staged output before anything reaches the panel: every route the plan writes was
-// generated, and the staged lib/parsed-schema.ts describes exactly the accepted schema.
+// generated, the staged lib/parsed-schema.ts describes exactly the accepted schema, and the
+// metadata set is complete.
 export function verifyStaging(staging: Staging, plan: UpdatePlan): string[] {
   const problems: string[] = [];
   for (const file of plan.routes.files) {
@@ -102,6 +147,8 @@ export function verifyStaging(staging: Staging, plan: UpdatePlan): string[] {
   } else if (diffSchemas(staged.schema, plan.currentSchema).changes.length) {
     problems.push("the staged lib/parsed-schema.ts does not match the current schema");
   }
+  const metadata = readMetadataSet(staging.dir);
+  if (!metadata.schemaMetadata || !metadata.routines || !metadata.views) problems.push("the staged schema metadata is incomplete");
   return problems;
 }
 

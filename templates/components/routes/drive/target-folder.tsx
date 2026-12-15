@@ -6,6 +6,7 @@ const FolderOpen = imp("FolderOpen@lucide-react")
 const Card = imp("Card@@/components/ui/card")
 const FolderTree = imp("FolderTree@./folder-tree")
 const AcarajeCalls_drive = imp("AcarajeCalls_drive=./[[api-calls]]")
+const ConfirmDialog = imp("ConfirmDialog@@/components/ui/confirm-dialog")
 
 export const writeTargetFolderComponent = () => code`
 function removeFolderFromTree(nodes: Drive.FolderNode[], id: string): Drive.FolderNode[] {
@@ -54,7 +55,7 @@ interface TargetFolderProps {
 }
 
 export function TargetFolder({ value, onChange, folders, setFolders }: TargetFolderProps) {
-  const { handleDelete, handleRename, handleCreatefolder } = ${AcarajeCalls_drive}(
+  const { handleDelete, handleRename, handleCreatefolder, pendingDelete, confirmDelete, cancelDelete, deletingFolder } = ${AcarajeCalls_drive}(
     setFolders,
     removeFolderFromTree,
     renameFolderInTree,
@@ -85,6 +86,16 @@ export function TargetFolder({ value, onChange, folders, setFolders }: TargetFol
             defaultExpanded={new Set(["root", "1abc", "2def", "3ghi"])}
           />
       </div>
+      <${ConfirmDialog}
+        open={pendingDelete !== null}
+        title={\`Delete folder "\${pendingDelete?.name ?? ""}"?\`}
+        description="Every file and subfolder inside it is deleted too. This can't be undone."
+        confirmLabel="Delete folder"
+        tone="destructive"
+        busy={deletingFolder}
+        onConfirm={() => void confirmDelete()}
+        onCancel={cancelDelete}
+      />
     </${Card}>
   );
 }

@@ -10,6 +10,15 @@ export function normalizeFolderPrefix(folderId: string): string {
   return t.endsWith("/") ? t : t + "/";
 }
 
+/**
+ * The exact prefix deleting folderId may remove, or null when the request names no folder (blank,
+ * or the root). The trailing "/" keeps "photos" from also matching "photos-old/".
+ */
+export function deletableFolderPrefix(folderId: string): string | null {
+  const prefix = normalizeFolderPrefix(folderId);
+  return prefix.replace(/\/+$/, "") === "" ? null : prefix;
+}
+
 /** Prevent path injection in object keys; keeps most filename characters. */
 export function sanitizeObjectName(name: string): string {
   const s = name.replace(/[/\\]/g, "_").replace(/\0/g, "");

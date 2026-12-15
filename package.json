@@ -1,8 +1,9 @@
 {
   "name": "acaraje",
-  "version": "4.0.0",
+  "version": "2.0.0",
   "description": "",
   "bin": {
+    "acaraje": "./dist/index.mjs",
     "create-acaraje": "./dist/index.mjs"
   },
   "files": [
@@ -14,7 +15,16 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "test": "jest",
-    "test:build": "jest --runInBand tests/production-build"
+    "test:build": "jest --runInBand tests/production-build",
+    "test:pack": "jest --runInBand tests/packed-release",
+    "test:better-auth": "jest --runInBand tests/better-auth-e2e",
+    "test:blob": "jest --runInBand tests/vercel-blob-e2e",
+    "test:audit-db": "jest --runInBand tests/audit-db",
+    "test:postgres": "jest --runInBand tests/postgres-catalog",
+    "test:mysql": "jest --runInBand tests/mysql-catalog",
+    "test:trigger-db": "jest --runInBand tests/trigger-db",
+    "test:view-db": "jest --runInBand tests/view-db",
+    "test:bulk-db": "jest --runInBand tests/bulk-db"
   },
   "keywords": [],
   "author": "",
@@ -24,17 +34,37 @@
     "@clack/prompts": "^1.7.0",
     "commander": "^15.0.0",
     "fs-extra": "^11.4.0",
+    "semver": "^7.8.6",
     "ts-poet": "^6.12.0",
     "tsup": "^8.5.1",
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@base-ui/react": "1.9.0",
+    "@dagrejs/dagre": "^3.1.4",
+    "@google-cloud/storage": "^7.22.0",
     "@swc/core": "^1.16.0",
     "@swc/jest": "^0.2.39",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.2.0",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/semver": "^7.8.0",
+    "@vercel/blob": "^2.9.0",
+    "better-auth": "^1.7.29",
+    "fflate": "^0.8.3",
     "jest": "^30.4.2",
     "kysely": "^0.28.20",
+    "lucide-react": "^0.577.0",
+    "minio": "^8.0.7",
+    "mysql2": "^3.26.1",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-is": "^19.3.1",
+    "recharts": "^3.11.3",
+    "tailwindcss": "^3.4.19",
     "typescript": "^7.0.2"
   }
 }

@@ -17,6 +17,7 @@ import os from "os";
 import path from "path";
 
 import { ApiLayer } from "../../src/shared/api-layer";
+import { generatePanel, SAMPLE_SQL } from "../helpers/full-panel";
 import { runCommand } from "../helpers/run-command";
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -36,41 +37,10 @@ function tmp(label: string): string {
   return dir;
 }
 
-const SAMPLE_SQL = fs.readFileSync(path.join(ROOT, "tests", "sampleDBs", "schema.sqlite.sql"), "utf-8");
-
 // Drops Review, renames Product's label field, and adds a model without a label field.
 const UPDATED_SQL = SAMPLE_SQL.replace(/CREATE TABLE "Review" \([\s\S]*?\);\n?/, "")
   .replace(/(CREATE TABLE "Product" \(\n[^\n]*\n)\s*"name" TEXT NOT NULL,\n/, '$1  "title" TEXT NOT NULL,\n')
   .concat('\nCREATE TABLE "Shipment" (\n  "id" INTEGER PRIMARY KEY AUTOINCREMENT,\n  "weight" REAL NOT NULL\n);\n');
-
-// Generates a complete panel in `dir` the way `acaraje init` does, without prompts or `npm install`.
-function generatePanel(dir: string, api: ApiLayer): void {
-  const step = (name: string) => require(path.join(ROOT, "src", "steps", name));
-  const shared = (name: string) => require(path.join(ROOT, "src", "shared", name));
-
-  fs.mkdirSync(path.join(dir, "database"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "database", "schema.sql"), SAMPLE_SQL);
-  const schema = step("sql-parser").sqlParser(path.join(dir, "database", "schema.sql"), "Sqlite");
-
-  step("generate-folders").createFolderStructure("Acaraje", schema, api, dir);
-  step("generate-crud").generateCRUD(schema, "pure-sql", api, dir);
-  step("generate-storage").generateStorage("minio", api, dir);
-  step("generate-seeder").generateSeeder(schema, api, dir);
-  step("generate-rest-of-api").generateRestOfApi(api, dir);
-  step("generate-auth").generateAuth(dir);
-  step("generate-components").generateComponents("Acaraje", api, dir);
-  step("generate-front-end").generateFrontEnd("Acaraje", dir);
-  step("generate-query").generateQuery(api, dir);
-  step("generate-config-files").generateConfigFiles("Acaraje", "sqlite", "minio", false, "admin", "password", api, dir);
-
-  const design = shared("design-config").validateDesignConfig({
-    PANEL: { config: { name: "Acaraje", api } },
-    DATABASE: { config: { orm: "pure-sql", provider: "sqlite" } },
-  });
-  if (!design.ok) throw new Error(design.issues.join("\n"));
-  shared("design-config").writeDesignConfig(design.config, dir);
-  shared("api-layer").writeAcarajeConfig({ api }, dir);
-}
 
 function run(command: string, args: string[], cwd: string): { ok: boolean; output: string } {
   try {

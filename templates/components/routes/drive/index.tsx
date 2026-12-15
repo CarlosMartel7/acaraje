@@ -9,6 +9,7 @@ const FilesToUpload = imp("FilesToUpload@@/components/routes/drive/files-to-uplo
 const DriveUploadHeader = imp("DriveUploadHeader@@/components/routes/skeletons")
 const DriveUploadBodySkeleton = imp("DriveUploadBodySkeleton@@/components/routes/skeletons")
 const useDriveFolders = imp("useDriveFolders@@/query/hooks/use-drive")
+const useStorageConfig = imp("useStorageConfig@@/query/hooks/use-drive")
 const RawDriveFolder = imp("t:RawDriveFolder@@/query/hooks/use-drive")
 
 export const writeDrivePage = () => code`
@@ -38,11 +39,11 @@ function structureFolders(folders: ${RawDriveFolder}[]): Drive.FolderNode[] {
 
 export default function DrivePageInner() {
   const searchParams = ${useSearchParams}();
-  const [selectedDrive, setSelectedDrive] = ${useState}<Drive.DriveType>("minio");
   const [selectedFolder, setSelectedFolder] = ${useState}<Drive.SelectedFolder | null>(null);
   const [files, setFiles] = ${useState}<Drive.SelectedFile[]>([]);
   const [fetchedFolders, setFetchedFolders] = ${useState}<Drive.FolderNode[]>([]);
 
+  const { data: storageInfo } = ${useStorageConfig}();
   const { data: foldersData, isLoading: foldersLoading, isError: foldersError } = ${useDriveFolders}();
 
   ${useEffect}(() => {
@@ -63,7 +64,7 @@ export default function DrivePageInner() {
       ) : (
         <>
           <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))]">
-            <${SelectDrive} value={selectedDrive} onChange={setSelectedDrive} status={foldersError ? "error" : "connected"} />
+            <${SelectDrive} value={storageInfo?.driver} status={foldersError ? "error" : "connected"} />
             <${TargetFolder}
               value={selectedFolder}
               onChange={setSelectedFolder}

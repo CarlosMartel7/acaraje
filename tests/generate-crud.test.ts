@@ -147,8 +147,11 @@ test("pure-sql: index route exposes GET, POST, and DELETE against the Kysely db 
   expect(index).toContain("export async function POST(");
   expect(index).toContain("export async function DELETE(");
   expect(index).toContain('db.selectFrom("OrderItem")');
-  expect(index).toContain('db.insertInto("OrderItem")');
-  expect(index).toContain('db.deleteFrom("OrderItem")');
+  // Writes go through a transaction that carries the audit context.
+  expect(index).toContain('panelAuditContext("Create")');
+  expect(index).toContain('panelAuditContext("Delete")');
+  expect(index).toContain('insertRecord(trx, "OrderItem", sanitized)');
+  expect(index).toContain('.deleteFrom("OrderItem")');
 });
 
 test("pure-sql: [id] route exposes GET, PUT, and DELETE against the Kysely db instance and table name", () => {
@@ -157,8 +160,10 @@ test("pure-sql: [id] route exposes GET, PUT, and DELETE against the Kysely db in
   expect(id).toContain("export async function PUT(");
   expect(id).toContain("export async function DELETE(");
   expect(id).toContain('db.selectFrom("Review")');
-  expect(id).toContain('db.updateTable("Review")');
-  expect(id).toContain('db.deleteFrom("Review")');
+  expect(id).toContain('panelAuditContext("Update")');
+  expect(id).toContain('panelAuditContext("Delete")');
+  expect(id).toContain('updateRecord(trx, "Review", id, sanitized)');
+  expect(id).toContain('.deleteFrom("Review")');
 });
 
 test("pure-sql: options route exposes a single GET handler against the Kysely db instance and table name", () => {
@@ -290,13 +295,14 @@ describe("filter engine wiring (REST)", () => {
   const condition = (field: string, operator: string, value: string) => ({ field, operator, value });
   const relation = (name: string, mode: string, where?: unknown) => ({ type: "relation", relation: name, mode, ...(where ? { where } : {}) });
 
-  test("writes the shared rules and filter schema, plus only the adapter for the project's ORM", () => {
+  test("writes the shared rules and filter schema, the Kysely adapter, and the Prisma one only for Prisma", () => {
     for (const dir of [outDir, sqlOutDirPostgres]) {
       expect(fs.existsSync(libCrud(dir, "resolve-filters.ts"))).toBe(true);
       expect(fs.existsSync(libCrud(dir, "filter-schema.ts"))).toBe(true);
     }
     expect(fs.existsSync(libCrud(outDir, "prisma-filters.ts"))).toBe(true);
-    expect(fs.existsSync(libCrud(outDir, "kysely-filters.ts"))).toBe(false);
+    // Database Views pages build their queries with Kysely in every panel.
+    expect(fs.existsSync(libCrud(outDir, "kysely-filters.ts"))).toBe(true);
     expect(fs.existsSync(libCrud(sqlOutDirPostgres, "kysely-filters.ts"))).toBe(true);
     expect(fs.existsSync(libCrud(sqlOutDirPostgres, "prisma-filters.ts"))).toBe(false);
   });

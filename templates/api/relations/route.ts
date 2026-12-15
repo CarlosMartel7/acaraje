@@ -1,14 +1,14 @@
 import { code, imp } from "ts-poet";
 
 const NextResponse = imp("NextResponse@next/server")
-const parsedSchema = imp("parsedSchema@@/lib/parsed-schema")
+const relationsData = imp("relationsData@@/lib/schema-metadata")
 
 const writeRelationsRoute = () => {
 
   return code`
 export async function GET() {
   try {
-    return ${NextResponse}.json({ relations: ${parsedSchema}.relations });
+    return ${NextResponse}.json(${relationsData}());
   } catch (err) {
     return ${NextResponse}.json(
       { error: "Failed to parse relations", details: String(err) },
