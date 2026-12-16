@@ -5,7 +5,8 @@ export const writeWhiteboardPicker = registrySource(`
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Cell } from "./board";
-import { propsFor } from "./board";
+import { minimumSize, propsFor } from "./board";
+import { pieceHeight } from "./geometry";
 import { PIECES, type PieceDefinition, type PieceFamily } from "./pieces";
 
 const FAMILIES: { id: PieceFamily; label: string }[] = [
@@ -16,11 +17,13 @@ const FAMILIES: { id: PieceFamily; label: string }[] = [
 
 export interface PickerProps {
   cell: Cell;
-  onPick: (piece: PieceDefinition) => void;
+  expandedPieceId?: string;
+  onExpand: (pieceId?: string) => void;
+  onPick: (piece: PieceDefinition, variantId: string) => void;
   onCancel: () => void;
 }
 
-export function Picker({ cell, onPick, onCancel }: PickerProps) {
+export function Picker({ cell, expandedPieceId, onExpand, onPick, onCancel }: PickerProps) {
   return (
     <section className="flex min-h-0 flex-col gap-4" aria-label="Add a piece">
       <div className="flex items-start justify-between gap-2">
@@ -49,7 +52,15 @@ export function Picker({ cell, onPick, onCancel }: PickerProps) {
               {pieces.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No {family.label.toLowerCase()} in this catalog version yet.</p>
               ) : (
-                pieces.map((piece) => <PickerItem key={piece.id} piece={piece} onPick={onPick} />)
+                pieces.map((piece) => (
+                  <PickerItem
+                    key={piece.id}
+                    piece={piece}
+                    expanded={expandedPieceId === piece.id}
+                    onExpand={onExpand}
+                    onPick={onPick}
+                  />
+                ))
               )}
             </TabsContent>
           );
@@ -59,25 +70,59 @@ export function Picker({ cell, onPick, onCancel }: PickerProps) {
   );
 }
 
-function PickerItem({ piece, onPick }: { piece: PieceDefinition; onPick: (piece: PieceDefinition) => void }) {
+interface PickerItemProps extends Pick<PickerProps, "onExpand" | "onPick"> {
+  piece: PieceDefinition;
+  expanded: boolean;
+}
+
+function PickerItem({ piece, expanded, onExpand, onPick }: PickerItemProps) {
   const Component = piece.component;
-  const props = propsFor(piece, { variantId: piece.variants[0].id, fields: piece.defaults });
+  const variants = expanded ? piece.variants : piece.variants.slice(0, 1);
+  const listId = "whiteboard-variants-" + piece.id;
+  // Keep the chart and its legend visible even in the narrow sidebar.
+  const scale = Math.min(1, 2 / piece.size.columns);
+  const height = pieceHeight(piece.size.rows);
   return (
-    <button
-      type="button"
-      onClick={() => onPick(piece)}
-      className="block w-full rounded-xl border border-border p-2 text-left transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <span className="flex items-baseline justify-between gap-2 px-1 pb-2">
+    <div className="rounded-xl border border-border p-2">
+      <div className="flex items-center justify-between gap-2 px-1 pb-2">
         <span className="text-sm font-medium">{piece.title}</span>
-        <span className="text-xs text-muted-foreground">
-          {piece.variants.length === 1 ? "1 variant" : piece.variants.length + " variants"}
-        </span>
+        {piece.variants.length > 1 ? (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={listId}
+            aria-label={piece.title + " variants"}
+            onClick={() => onExpand(expanded ? undefined : piece.id)}
+            className="shrink-0 rounded-md bg-muted px-2 py-1 text-xs font-medium hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {piece.variants.length} variants <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+          </button>
+        ) : (
+          <span className="shrink-0 text-xs text-muted-foreground">1 variant</span>
+        )}
+      </div>
+      <div id={listId} className="space-y-3">
+        {variants.map((variant) => (
+          <div key={variant.id} className="relative">
+            <div className="pointer-events-none overflow-hidden rounded-lg" style={{ height: height * scale }} aria-hidden="true" inert>
+              <div style={{ width: 100 / scale + "%", height, transform: "scale(" + scale + ")", transformOrigin: "top left" }}>
+                <Component {...propsFor(piece, { variantId: variant.id, fields: piece.defaults })} />
+              </div>
+            </div>
+            {expanded ? <span className="flex justify-between px-1 py-1.5 text-xs font-medium">{variant.label}<span aria-hidden="true">+</span></span> : null}
+            <button
+              type="button"
+              aria-label={"Add " + piece.title + (expanded ? " — " + variant.label : "")}
+              onClick={() => onPick(piece, variant.id)}
+              className="absolute inset-0 rounded-lg hover:ring-1 hover:ring-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+        ))}
+      </div>
+      <span className="block px-1 pt-2 text-xs text-muted-foreground">
+        Minimum: {minimumSize(piece, " × ")}
       </span>
-      <span className="pointer-events-none block h-44 overflow-hidden" aria-hidden="true" inert>
-        <Component {...props} />
-      </span>
-    </button>
+    </div>
   );
 }
 `, { client: true });

@@ -80,6 +80,18 @@ test("emits one page: relative imports, the used samples, variants, text and adj
   expect(source).not.toContain("Enrollment Over Time");
 });
 
+test("exports the compact metric and sparkline layouts at their minimum sizes", () => {
+  const placements = [
+    { ...SCHOOL_BOARD.placements[1], columns: 1, rows: 1 },
+    { ...SCHOOL_BOARD.placements[0], columns: 1, rows: 2 },
+  ];
+  const source = exporter("whiteboard").exportPage({ placements }, { routeName: "page-1", whiteboardRoute: "/school-admin/whiteboard" });
+  expect(source.match(/compact=\{true\}/g)).toHaveLength(2);
+  expect(source).toContain("h-[96px]");
+  expect(source).toContain("h-[208px]");
+  expect(exportSchool()).not.toContain("compact=");
+});
+
 test("lays pieces out on the shared grid: desktop positions and heights, stacked in reading order", () => {
   const source = exportSchool();
   expect(source).toContain('<div className="grid grid-cols-1 gap-[16px] p-6 lg:grid-cols-8 lg:auto-rows-[96px]">');

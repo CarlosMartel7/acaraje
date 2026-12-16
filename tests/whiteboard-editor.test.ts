@@ -37,8 +37,7 @@ function editor() {
   const { WhiteboardEditor } = load("editor.tsx");
   const view = mount(WhiteboardEditor, {});
   const grid = () => view.find(label("Whiteboard grid"), "grid");
-  const pickerItem = (title: string) =>
-    view.find((e) => e.type === "button" && textOf(e.children.find((child) => typeof child !== "string" && child.type === "span")).startsWith(title), title);
+  const pickerItem = (title: string) => view.find(label("Add " + title), title);
   const add = (column: number, row: number, title: string) => {
     view.find(cellButton(column, row), "cell").props.onClick();
     pickerItem(title).props.onClick();
@@ -56,6 +55,9 @@ test("starts empty with clickable cells on an eight-column grid", () => {
 test("an empty cell opens the Charts, Cards and Blocks picker, previewing the real components", () => {
   const { view } = editor();
   view.find(cellButton(1, 1), "cell").props.onClick();
+  const sidebar = view.find(label("Whiteboard sidebar"), "sidebar");
+  expect(sidebar.props.className).toContain("overflow-y-auto");
+  expect(sidebar.props.className).toContain("overscroll-contain");
   const picker = view.find(label("Add a piece"), "picker");
   // The picker's own tabs (a Tabbed Overview preview inside it has tabs of its own).
   const families = findAll(picker, byType("TabsList"))[0];
@@ -64,6 +66,14 @@ test("an empty cell opens the Charts, Cards and Blocks picker, previewing the re
   expect(textOf(tab("charts"))).toContain("Line chart3 variants");
   expect(textOf(tab("charts"))).toContain("Pie chart2 variants");
   expect(textOf(tab("cards"))).toContain("Metric card");
+  const minimum = (family: string, title: string) => {
+    const item = findAll(tab(family), (e) => e.type === "div" && textOf(e).startsWith(title))[0];
+    return textOf(item.children[item.children.length - 1]);
+  };
+  expect(minimum("charts", "Pie chart")).toBe("Minimum: 2 columns × 3 rows");
+  expect(minimum("cards", "Trend card")).toBe("Minimum: 1 column × 2 rows");
+  expect(minimum("cards", "Metric card")).toBe("Minimum: 1 column × 1 row");
+  expect(minimum("blocks", "Chart and breakdown")).toBe("Minimum: 4 columns × 5 rows");
   for (const block of ["Metrics and trend3 variants", "Chart and breakdown3 variants", "Chart and activity2 variants", "Chart and table2 variants", "Tabbed overview1 variant"]) {
     expect(textOf(tab("blocks"))).toContain(block);
   }
@@ -72,13 +82,35 @@ test("an empty cell opens the Charts, Cards and Blocks picker, previewing the re
   expect(textOf(tab("cards"))).toContain("Total Students1,284");
 });
 
+test("previews variants inline, inserts the chosen variant and still allows changes in the inspector", () => {
+  const { view, grid, placed } = editor();
+  view.find(cellButton(0, 0), "cell").props.onClick();
+  const toggle = () => view.find(label("Pie chart variants"), "variants");
+  expect(toggle().props["aria-expanded"]).toBe(false);
+  toggle().props.onClick();
+  expect(toggle().props["aria-expanded"]).toBe(true);
+  const previews = view.find((e) => e.props.id === toggle().props["aria-controls"], "previews");
+  expect(findAll(previews, byType("Pie")).map((pie) => pie.props.innerRadius)).toEqual([0, "62%"]);
+  expect(placed()).toHaveLength(0);
+  toggle().props.onClick();
+  expect(view.findAll(label("Add Pie chart — Donut"))).toHaveLength(0);
+  toggle().props.onClick();
+  view.find(label("Add Pie chart — Donut"), "donut").props.onClick();
+  expect(placed()).toHaveLength(1);
+  expect(findAll(grid(), byType("Pie"))[0].props.innerRadius).toBe("62%");
+  const select = view.find(byType("Select"), "variant");
+  expect(select.props.value).toBe("donut");
+  select.props.onValueChange("pie");
+  expect(findAll(grid(), byType("Pie"))[0].props.innerRadius).toBe(0);
+});
+
 test("composes the school pieces, edits their text, variant and note, and keeps notes off the preview", () => {
   const { view, grid, add, placed } = editor();
   add(1, 1, "Metric card");
   add(3, 1, "Pie chart");
   add(1, 4, "Trend card");
   expect(placed().map((piece) => [piece.props["aria-label"], piece.props.style])).toEqual([
-    ["Edit Total Students", { gridColumn: "2 / span 2", gridRow: "2 / span 2" }],
+    ["Edit Total Students", { gridColumn: "2 / span 2", gridRow: "2 / span 1" }],
     ["Edit Students by Subject", { gridColumn: "4 / span 4", gridRow: "2 / span 3" }],
     ["Edit Enrollment Trend", { gridColumn: "2 / span 4", gridRow: "5 / span 3" }],
   ]);
@@ -102,14 +134,69 @@ test("composes the school pieces, edits their text, variant and note, and keeps 
   expect(textOf(inspector())).toContain("npx acaraje component add pie-chart");
 });
 
+test("compact cards fit the last column and the maximized page keeps their positions", () => {
+  const { view, add, placed } = editor();
+  add(7, 0, "Metric card");
+  add(7, 1, "Trend card");
+  placed()[1].props.onKeyDown({ key: "ArrowUp", shiftKey: true, preventDefault() {} });
+  const maximize = view.find((e) => e.type === "button" && textOf(e) === "Maximize", "maximize");
+  maximize.props.onClick();
+  const page = view.find(label("Dashboard layout"), "page");
+  expect(findAll(page, byType("section")).map((e) => e.props.style)).toEqual([
+    { gridColumn: "8 / span 1", gridRow: "1 / span 1", height: 96 },
+    { gridColumn: "8 / span 1", gridRow: "2 / span 2", height: 208 },
+  ]);
+  expect(findAll(page, byType("Line"))).toHaveLength(1);
+  expect(findAll(page, byType("XAxis"))).toHaveLength(0);
+  expect(findAll(page, byType("button"))).toHaveLength(0);
+  view.find(label("Dashboard preview"), "dialog").props.onClose();
+  expect(view.findAll(label("Dashboard layout"))).toHaveLength(0);
+  expect(placed()).toHaveLength(2);
+});
+
 test("rejects a piece that has no room, keeping the board as it was", () => {
   const { view, add, placed } = editor();
   add(3, 0, "Pie chart");
-  add(7, 0, "Trend card");
+  add(7, 0, "Pie chart");
   expect(view.find((e) => e.props.role === "alert", "alert").children.join("")).toBe(
-    "Trend card needs at least 3 columns by 3 rows of free space from this cell.",
+    "Pie chart needs at least 2 columns by 3 rows of free space from this cell.",
   );
   expect(placed()).toHaveLength(1);
+});
+
+test("Delete removes only the selected piece and respects editing and mobile preview", () => {
+  const browser = new EventTarget();
+  class Target {
+    constructor(public tag: string, public isContentEditable = false) {}
+    closest(selector: string) { return selector.split(", ").includes(this.tag); }
+  }
+  const globals = globalThis as any;
+  const previous = { window: globals.window, HTMLElement: globals.HTMLElement };
+  Object.assign(globals, { window: browser, HTMLElement: Target });
+  try {
+    const { view, add, placed } = editor();
+    const press = (target = new Target("div"), key = "Delete") => {
+      const event = Object.assign(new Event("keydown", { cancelable: true }), { key });
+      Object.defineProperty(event, "target", { value: target });
+      browser.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    add(0, 0, "Metric card");
+    add(3, 0, "Pie chart");
+    placed()[0].props.onClick();
+    for (const tag of ["input", "textarea", "select"]) expect(press(new Target(tag))).toBe(false);
+    expect(press(new Target("div", true))).toBe(false);
+    expect(press(undefined, "Backspace")).toBe(false);
+    view.find((e) => e.type === "button" && textOf(e) === "mobile", "Mobile").props.onClick();
+    expect(press()).toBe(false);
+    view.find((e) => e.type === "button" && textOf(e) === "desktop", "Desktop").props.onClick();
+    expect(placed()).toHaveLength(2);
+    expect(press()).toBe(true);
+    expect(placed().map((piece) => piece.props["aria-label"])).toEqual(["Edit Students by Subject"]);
+    expect(press()).toBe(false);
+  } finally {
+    Object.assign(globals, previous);
+  }
 });
 
 test("removes a piece, freeing its cells", () => {
@@ -134,7 +221,7 @@ describe("the eight-column layout", () => {
 
   function composed() {
     const view = editor();
-    view.add(0, 0, "Metric card"); // columns 1-2, rows 1-2
+    view.add(0, 0, "Metric card"); // columns 1-2, row 1
     view.add(2, 0, "Pie chart"); // columns 3-6, rows 1-3
     view.add(0, 3, "Trend card"); // columns 1-4, rows 4-6
     return view;
@@ -195,7 +282,7 @@ describe("the eight-column layout", () => {
     handle(view, "Move Total Students").props.onPointerDown(pointer(0, 0));
     handle(view, "Move Total Students").props.onPointerMove(pointer(6, 5));
     handle(view, "Move Total Students").props.onPointerCancel();
-    expect(areaOf(view, "Total Students")).toEqual({ gridColumn: "1 / span 2", gridRow: "1 / span 2" });
+    expect(areaOf(view, "Total Students")).toEqual({ gridColumn: "1 / span 2", gridRow: "1 / span 1" });
     expect(view.view.findAll(label("Drop here"))).toHaveLength(0);
   });
 
@@ -210,7 +297,7 @@ describe("the eight-column layout", () => {
     expect(areaOf(view, "Enrollment Trend")).toEqual({ gridColumn: "1 / span 5", gridRow: "5 / span 3" });
     key("Total Students", "ArrowRight");
     expect(alert(view)).toBe("That space is taken by another piece, so it went back to where it was.");
-    expect(areaOf(view, "Total Students")).toEqual({ gridColumn: "1 / span 2", gridRow: "1 / span 2" });
+    expect(areaOf(view, "Total Students")).toEqual({ gridColumn: "1 / span 2", gridRow: "1 / span 1" });
     key("Total Students", "ArrowLeft");
     expect(alert(view)).toBe("Pieces must stay inside the grid's 8 columns.");
   });
@@ -225,7 +312,7 @@ describe("the eight-column layout", () => {
 
     const preview = view.view.find(label("Mobile preview"), "mobile preview");
     const stacked = findAll(preview, (e) => e.props.style?.height !== undefined);
-    expect(stacked.map((e) => e.props.style.height)).toEqual([320, 208, 208, 320]);
+    expect(stacked.map((e) => e.props.style.height)).toEqual([320, 96, 96, 320]);
     expect(stacked.map((e) => textOf(e).slice(0, 19))).toEqual([
       "Students by Subject",
       "Total Students1,284",

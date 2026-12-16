@@ -67,7 +67,7 @@ export type PlaceResult = { ok: true; board: Board; placement: Placement } | { o
  * Places a new piece with its top-left corner at \`cell\`: at its default size when that fits,
  * otherwise at the largest size down to its minimum that does.
  */
-export function placePiece(board: Board, piece: PieceDefinition, cell: Cell): PlaceResult {
+export function placePiece(board: Board, piece: PieceDefinition, cell: Cell, variantId = piece.variants[0].id): PlaceResult {
   const widest = Math.min(piece.size.columns, GRID_COLUMNS - cell.column);
   for (let columns = widest; columns >= piece.minSize.columns; columns--) {
     for (let rows = piece.size.rows; rows >= piece.minSize.rows; rows--) {
@@ -76,7 +76,7 @@ export function placePiece(board: Board, piece: PieceDefinition, cell: Cell): Pl
       const placement: Placement = {
         key: nextKey(board),
         pieceId: piece.id,
-        variantId: piece.variants[0].id,
+        variantId,
         ...rect,
         fields: { ...piece.defaults },
         note: "",
@@ -86,8 +86,13 @@ export function placePiece(board: Board, piece: PieceDefinition, cell: Cell): Pl
   }
   return {
     ok: false,
-    reason: piece.title + " needs at least " + piece.minSize.columns + " columns by " + piece.minSize.rows + " rows of free space from this cell.",
+    reason: piece.title + " needs at least " + minimumSize(piece) + " of free space from this cell.",
   };
+}
+
+export function minimumSize(piece: PieceDefinition, separator = " by "): string {
+  const { columns, rows } = piece.minSize;
+  return columns + (columns === 1 ? " column" : " columns") + separator + rows + (rows === 1 ? " row" : " rows");
 }
 
 export type MoveResult = { ok: true; board: Board } | { ok: false; reason: string };
@@ -98,7 +103,7 @@ export type MoveResult = { ok: true; board: Board } | { ok: false; reason: strin
  */
 export function placeAt(board: Board, piece: PieceDefinition, key: string, rect: Rect): MoveResult {
   if (rect.columns < piece.minSize.columns || rect.rows < piece.minSize.rows) {
-    return { ok: false, reason: piece.title + " can't be smaller than " + piece.minSize.columns + " columns by " + piece.minSize.rows + " rows." };
+    return { ok: false, reason: piece.title + " can't be smaller than " + minimumSize(piece) + "." };
   }
   if (rect.row < 0) return { ok: false, reason: "Pieces can't go above the grid's first row." };
   if (rect.column < 0 || rect.column + rect.columns > GRID_COLUMNS) {
@@ -143,9 +148,13 @@ export function removePlacement(board: Board, key: string): Board {
  * The props a placed piece renders with: its samples, then its variant's props, then its edited
  * text. The note is never a prop.
  */
-export function propsFor(piece: PieceDefinition, placement: Pick<Placement, "variantId" | "fields">): Record<string, JsonValue> {
+export function propsFor(piece: PieceDefinition, placement: Pick<Placement, "variantId" | "fields"> & Partial<Pick<Placement, "columns" | "rows">>): Record<string, JsonValue> {
   const variant = piece.variants.find((candidate) => candidate.id === placement.variantId) ?? piece.variants[0];
-  return { ...piece.samples, ...variant.props, ...placement.fields };
+  const columns = placement.columns ?? piece.size.columns;
+  const rows = placement.rows ?? piece.size.rows;
+  const compact = (piece.id === "metric-card" && (columns === 1 || rows === 1)) ||
+    (piece.id === "trend-card" && (columns < 3 || rows < 3));
+  return { ...piece.samples, ...variant.props, ...placement.fields, ...(compact ? { compact: true } : {}) };
 }
 `);
 
