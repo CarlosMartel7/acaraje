@@ -5,12 +5,14 @@ import { registrySource } from "../source";
 export const writeChartTableBlock = registrySource(`
 import type { ChartRow, ChartSeries } from "../charts/cartesian";
 import { formatValue } from "../lib/format";
+import { MetricStrip, type OverviewMetric } from "./metric-strip";
 import { DashboardCard, type DashboardCardState } from "../shared/dashboard-card";
 import { SeriesChart, type SeriesChartKind } from "./series-chart";
 
 export interface ChartTableBlockProps extends DashboardCardState {
   title: string;
   description?: string;
+  metrics?: OverviewMetric[];
   data: ChartRow[];
   series: ChartSeries[];
   chart?: SeriesChartKind;
@@ -22,6 +24,7 @@ export interface ChartTableBlockProps extends DashboardCardState {
 export function ChartTableBlock({
   title,
   description,
+  metrics,
   data,
   series,
   chart = "bar",
@@ -31,7 +34,8 @@ export function ChartTableBlock({
   ...state
 }: ChartTableBlockProps) {
   return (
-    <DashboardCard title={title} description={description} className={className} contentClassName="gap-4" empty={empty ?? data.length === 0} {...state}>
+    <DashboardCard title={title} description={description} className={className} contentClassName="gap-4" empty={empty ?? (data.length === 0 && !metrics?.length)} {...state}>
+      {metrics?.length ? <MetricStrip metrics={metrics} /> : null}
       <div className="min-h-32 flex-1">
         <SeriesChart kind={chart} data={data} series={series} ariaLabel={title} />
       </div>

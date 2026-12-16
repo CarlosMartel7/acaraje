@@ -205,7 +205,7 @@ describe("the bundled chart catalog", () => {
       "pie-chart": ["Students by Subject", ["Pie", "Donut"]],
       "funnel-chart": ["Admissions Funnel", ["Stages"]],
       "treemap-chart": ["Enrollment by Department", ["Proportions"]],
-      "calendar-heatmap": ["Daily Attendance", ["School days"]],
+      "calendar-heatmap": ["Daily Attendance", ["Full year", "School days"]],
       "radar-chart": ["Skills Assessment", ["Categories"]],
     });
   });

@@ -29,6 +29,8 @@ export interface LineChartProps {
   /** Fixed height in pixels; fills the parent's height when omitted. */
   height?: number;
   showGrid?: boolean;
+  /** A small trend line without axes, grid or legend. */
+  sparkline?: boolean;
   /** Shown when there is more than one series unless set. */
   showLegend?: boolean;
   /** Smooth curves instead of straight segments. */
@@ -47,6 +49,7 @@ export function LineChart({
   series,
   height,
   showGrid = true,
+  sparkline = false,
   showLegend,
   curved = true,
   highlightPoints = false,
@@ -68,9 +71,9 @@ export function LineChart({
       }
     >
       <ResponsiveContainer width="100%" height="100%">
-        <Rechart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-          {cartesianAxes({ showGrid })}
-          {legend ? <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} /> : null}
+        <Rechart data={data} margin={sparkline ? { top: 4, right: 2, bottom: 4, left: 2 } : { top: 8, right: 12, bottom: 0, left: 0 }}>
+          {sparkline ? null : cartesianAxes({ showGrid })}
+          {!sparkline && legend ? <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} /> : null}
           {referenceLines(marks)}
           {series.map((s, index) => {
             const color = seriesColor(s, index);

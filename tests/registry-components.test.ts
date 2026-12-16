@@ -311,19 +311,31 @@ describe("the Enrollment Overview starter pieces", () => {
     expect(props(small, "rect")[0]).toMatchObject({ stroke: "hsl(var(--card))", strokeWidth: 2 });
   });
 
+  test("the calendar shows a full year, including weekends and missing days in leap years", () => {
+    const { CalendarHeatmapCard, CalendarHeatmap } = load("charts/calendar-heatmap.tsx");
+    const tree = render(CalendarHeatmapCard, variantProps("calendar-heatmap", "full-year"));
+    const dates = findAll(tree, e => e.props["data-date"] !== undefined).map(e => e.props["data-date"]);
+    expect(dates).toHaveLength(365);
+    expect(dates[0]).toBe("2026-01-01");
+    expect(dates[364]).toBe("2026-12-31");
+    expect(textOf(tree)).toContain("JanFebMarAprMayJunJulAugSepOctNovDec");
+    const leap = render(CalendarHeatmap, { year: 2024, days: [{ date: "2024-02-29", value: 1 }] });
+    expect(findAll(leap, e => e.props["data-date"] !== undefined)).toHaveLength(366);
+  });
+
   test("Daily Attendance lays school days out by week, shades them in one hue and lists every value", () => {
     const { CalendarHeatmapCard } = load("charts/calendar-heatmap.tsx");
     const tree = render(CalendarHeatmapCard, variantProps("calendar-heatmap", "school-days"));
     const cells = findAll(tree, (e) => e.props["data-date"] !== undefined);
-    // Ten weeks of Monday to Friday.
-    expect(cells).toHaveLength(50);
-    expect(cells.slice(0, 6).map((e) => e.props["data-date"])).toEqual(["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-12"]);
-    expect(cells[0].props.title).toBe("Mon, Jan 5, 2026: Attendance 82");
+    // Weekdays from January through December, without adjacent years.
+    expect(cells).toHaveLength(261);
+    expect(cells.slice(0, 6).map((e) => e.props["data-date"])).toEqual(["2026-01-01", "2026-01-02", "2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08"]);
+    expect(cells[0].props.title).toBe("Thu, Jan 1, 2026: Attendance 82");
     const shades = new Set(cells.map((e) => e.props.style.background));
     expect([...shades].every((shade) => /^hsl\(var\(--chart-1\) \/ [0-9.]+\)$/.test(shade))).toBe(true);
     expect(shades.size).toBe(4);
-    expect(findAll(tree, byType("li"))).toHaveLength(50);
-    expect(textOf(findAll(tree, byType("li"))[1])).toBe("Tue, Jan 6, 2026: Attendance 89");
+    expect(findAll(tree, byType("li"))).toHaveLength(261);
+    expect(textOf(findAll(tree, byType("li"))[1])).toBe("Fri, Jan 2, 2026: Attendance 89");
     // The scale's ends are labelled with the lowest and highest values.
     expect(textOf(tree)).toContain("8298");
 
@@ -406,6 +418,16 @@ describe("the Enrollment Overview starter pieces", () => {
     const donut = render(ChartBreakdownBlock, variantProps("chart-breakdown-block", "donut"));
     expect(chartTypes(donut)).toEqual(["PieChart"]);
     expect(props(donut, "Pie")[0].innerRadius).toBe("62%");
+    expect(findAll(donut, byType("dt")).map(textOf)).toEqual(["New enrollments", "Withdrawals", "Open seats"]);
+    expect(findAll(donut, byType("dd")).map(textOf)).toEqual(["86", "+7.5%", "14", "-12.5%", "150"]);
+    expect(textOf(donut)).toContain("12 applications need review before Friday.");
+    const records = findAll(donut, byType("table"))[0];
+    expect(records.props["aria-label"]).toBe("Recent enrollment changes");
+    expect(findAll(records, byType("tr")).slice(1).map(textOf)).toEqual([
+      "Mar 26New enrollmentsEntry 1+8",
+      "Mar 25Transfers inEntry 3+3",
+      "Mar 24WithdrawalsEntry 2-2",
+    ]);
     const breakdown = findAll(donut, (e) => e.type === "ul" && e.props["aria-label"] === "Enrollment Breakdown breakdown")[0];
     expect(findAll(breakdown, byType("li")).map((e) => textOf(e))).toEqual([
       "Entry 1420 · 40%",
@@ -425,6 +447,8 @@ describe("the Enrollment Overview starter pieces", () => {
 
     const funnel = render(ChartBreakdownBlock, variantProps("chart-breakdown-block", "conversion-stages"));
     expect(chartTypes(funnel)).toEqual([]);
+    expect(findAll(funnel, byType("dd")).map(textOf)).toEqual(["1,200", "210", "17.5%"]);
+    expect(findAll(funnel, byType("table"))).toHaveLength(1);
     expect(findAll(funnel, byType("ol"))[0].props["aria-label"]).toBe("Enrollment Breakdown");
     expect(textOf(funnel)).toContain("Stage 2860 · 71.7%71.7% of the previous stage");
   });
@@ -433,6 +457,7 @@ describe("the Enrollment Overview starter pieces", () => {
     const { ChartActivityBlock } = load("blocks/chart-activity-block.tsx");
     const tree = render(ChartActivityBlock, variantProps("chart-activity-block", "line-and-feed"));
     expect(chartTypes(tree)).toEqual(["LineChart"]);
+    expect(findAll(tree, byType("dt")).map(textOf)).toEqual(["Enrolled", "New this week", "Pending review"]);
     const feed = findAll(tree, (e) => e.type === "section" && e.props["aria-label"] === "Recent Activity")[0];
     expect(findAll(feed, byType("li"))).toHaveLength(8);
     expect(findAll(feed, (e) => String(e.props.className).includes("overflow-y-auto"))).toHaveLength(1);
@@ -443,7 +468,8 @@ describe("the Enrollment Overview starter pieces", () => {
     const { ChartTableBlock } = load("blocks/chart-table-block.tsx");
     const tree = render(ChartTableBlock, variantProps("chart-table-block", "bars-and-table"));
     expect(chartTypes(tree)).toEqual(["BarChart"]);
-    expect(findAll(tree, byType("th")).slice(0, 3).map((e) => textOf(e))).toEqual(["Entry", "Series 1", "Series 2"]);
+    expect(findAll(tree, byType("dd")).map(textOf)).toEqual(["89.3%", "90%", "3 of 6"]);
+    expect(findAll(tree, byType("th")).slice(0, 3).map((e) => textOf(e))).toEqual(["Entry", "This term (%)", "Last term (%)"]);
     expect(findAll(tree, byType("tr")).slice(1, 3).map((e) => textOf(e))).toEqual(["Entry 19289", "Entry 28891"]);
     expect(findAll(tree, byType("thead"))[0].props.className).toContain("sticky");
     expect(chartTypes(render(ChartTableBlock, variantProps("chart-table-block", "lines-and-table")))).toEqual(["LineChart"]);

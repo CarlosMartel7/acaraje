@@ -4,12 +4,14 @@ import { registrySource } from "../source";
 export const writeChartActivityBlock = registrySource(`
 import { ActivityFeed, type ActivityItem } from "../cards/activity-feed";
 import type { ChartRow, ChartSeries } from "../charts/cartesian";
+import { MetricStrip, type OverviewMetric } from "./metric-strip";
 import { DashboardCard, type DashboardCardState } from "../shared/dashboard-card";
 import { SeriesChart, type SeriesChartKind } from "./series-chart";
 
 export interface ChartActivityBlockProps extends DashboardCardState {
   title: string;
   description?: string;
+  metrics?: OverviewMetric[];
   data: ChartRow[];
   series: ChartSeries[];
   chart?: SeriesChartKind;
@@ -22,6 +24,7 @@ export interface ChartActivityBlockProps extends DashboardCardState {
 export function ChartActivityBlock({
   title,
   description,
+  metrics,
   data,
   series,
   chart = "line",
@@ -36,10 +39,12 @@ export function ChartActivityBlock({
       title={title}
       description={description}
       className={className}
-      empty={empty ?? (data.length === 0 && items.length === 0)}
+      contentClassName="gap-4"
+      empty={empty ?? (data.length === 0 && items.length === 0 && !metrics?.length)}
       {...state}
     >
-      <div className="grid min-h-0 flex-1 gap-4 sm:grid-cols-5">
+      {metrics?.length ? <MetricStrip metrics={metrics} /> : null}
+      <div className="grid min-h-40 flex-1 gap-4 sm:grid-cols-5">
         <div className="min-h-40 sm:col-span-3">
           <SeriesChart kind={chart} data={data} series={series} ariaLabel={title} />
         </div>

@@ -517,14 +517,13 @@ export function Example() {
   },
 };
 
-/** Ten school weeks of weekday values from Monday 5 January 2026. */
-function schoolDays(): JsonObject[] {
+/** A full year of daily attendance, including weekend activity. */
+function attendanceDays(year: number): JsonObject[] {
   const days: JsonObject[] = [];
-  const start = Date.UTC(2026, 0, 5);
-  for (let index = 0; index < 70; index++) {
-    const date = new Date(start + index * 24 * 60 * 60 * 1000);
-    if (date.getUTCDay() === 0 || date.getUTCDay() === 6) continue;
-    days.push({ date: date.toISOString().slice(0, 10), value: 82 + ((days.length * 7) % 17) });
+  for (let time = Date.UTC(year, 0, 1); time < Date.UTC(year + 1, 0, 1); time += 86400000) {
+    const date = new Date(time);
+    const weekend = date.getUTCDay() === 0 || date.getUTCDay() === 6;
+    days.push({ date: date.toISOString().slice(0, 10), value: 82 + ((days.length * 7) % 17) - (weekend ? 8 : 0) });
   }
   return days;
 }
@@ -545,7 +544,7 @@ export function Example() {
     <CalendarHeatmapCard
       title="Daily Attendance"
       valueLabel="Attendance"
-      hideWeekends
+      year={2026}
       days={[
         { date: "2026-01-05", value: 92 },
         { date: "2026-01-06", value: 88 },
@@ -560,11 +559,14 @@ export function Example() {
     component: "CalendarHeatmapCard",
     file: "charts/calendar-heatmap.tsx",
     fields: [TITLE, DESCRIPTION, { prop: "valueLabel", label: "Value label" }],
-    defaults: { title: "Daily Attendance", description: "Students present per school day", valueLabel: "Attendance" },
-    variants: [{ id: "school-days", label: "School days", props: { hideWeekends: true } }],
-    samples: { days: schoolDays() },
-    size: { columns: 6, rows: 2 },
-    minSize: { columns: 4, rows: 2 },
+    defaults: { title: "Daily Attendance", description: "Students present per day in 2026", valueLabel: "Attendance" },
+    variants: [
+      { id: "full-year", label: "Full year", props: { year: 2026 } },
+      { id: "school-days", label: "School days", props: { year: 2026, hideWeekends: true } },
+    ],
+    samples: { days: attendanceDays(2026) },
+    size: { columns: 8, rows: 3 },
+    minSize: { columns: 4, rows: 3 },
   },
 };
 
@@ -636,8 +638,8 @@ export function Example() {
     defaults: { title: "Total Students", description: "Enrolled across all programs", changeLabel: "vs. last term" },
     variants: [{ id: "number", label: "Number", props: {} }],
     samples: { value: 1284, change: 4.2 },
-    size: { columns: 2, rows: 2 },
-    minSize: { columns: 2, rows: 2 },
+    size: { columns: 2, rows: 1 },
+    minSize: { columns: 1, rows: 1 },
   },
 };
 
@@ -648,7 +650,7 @@ export const trendCard: CatalogEntry = {
   files: [{ path: "cards/trend-card.tsx", write: writeTrendCard }],
   registryDependencies: ["dashboard-foundation", "line-chart"],
   dependencies: {},
-  compatibility: { projectFiles: [] },
+  compatibility: { projectFiles: [...BASE_PROJECT_FILES] },
   ownership: "project",
   example: `import { TrendCard } from "@/components/acaraje/cards/trend-card";
 
@@ -678,7 +680,7 @@ export function Example() {
     variants: [{ id: "total-and-line", label: "Total and line", props: {} }],
     samples: { total: 586, change: 8.5, ...SERIES_SAMPLE },
     size: { columns: 4, rows: 3 },
-    minSize: { columns: 3, rows: 3 },
+    minSize: { columns: 1, rows: 2 },
   },
 };
 
@@ -879,12 +881,18 @@ export function Example() {
   },
 };
 
+const ENROLLMENT_METRICS: JsonObject[] = [
+  { label: "New enrollments", value: 86, change: 7.5 },
+  { label: "Withdrawals", value: 14, change: -12.5, invertChange: true },
+  { label: "Open seats", value: 150 },
+];
+
 export const chartBreakdownBlock: CatalogEntry = {
   id: "chart-breakdown-block",
   title: "Chart and breakdown",
-  description: "Items as a donut or a ranking beside their values and shares, or as conversion stages in a funnel.",
+  description: "Headline metrics, a distribution or conversion funnel, a notice and a table of recent changes.",
   files: [{ path: "blocks/chart-breakdown-block.tsx", write: writeChartBreakdownBlock }],
-  registryDependencies: ["dashboard-foundation", "list-foundation", "pie-chart", "bar-chart", "funnel-chart"],
+  registryDependencies: ["overview-foundation", "list-foundation", "pie-chart", "funnel-chart"],
   dependencies: {},
   compatibility: { projectFiles: [] },
   ownership: "project",
@@ -895,6 +903,9 @@ export function Example() {
     <ChartBreakdownBlock
       title="Enrollment Breakdown"
       valueLabel="Students"
+      notice="12 applications need review this week."
+      recordsTitle="Recent enrollment changes"
+      records={[{ id: "1", date: "Mar 26", description: "New enrollments", category: "Entry 1", change: 8 }]}
       items={[
         { label: "Entry 1", value: 420 },
         { label: "Entry 2", value: 260 },
@@ -908,27 +919,45 @@ export function Example() {
     family: "blocks",
     component: "ChartBreakdownBlock",
     file: "blocks/chart-breakdown-block.tsx",
-    fields: [TITLE, DESCRIPTION, { prop: "valueLabel", label: "Value label" }],
-    defaults: { title: "Enrollment Breakdown", description: "Students per program", valueLabel: "Students" },
+    fields: [
+      TITLE, DESCRIPTION,
+      { prop: "valueLabel", label: "Value label" },
+      { prop: "notice", label: "Notice" },
+      { prop: "recordsTitle", label: "Records title" },
+    ],
+    defaults: {
+      title: "Enrollment Breakdown",
+      description: "Admissions and enrollment this term",
+      valueLabel: "Students",
+      notice: "12 applications need review before Friday.",
+      recordsTitle: "Recent enrollment changes",
+    },
     variants: [
-      { id: "donut", label: "Donut", props: {} },
-      { id: "ranking", label: "Ranking", props: { chart: "bar" } },
+      { id: "donut", label: "Donut", props: { metrics: ENROLLMENT_METRICS } },
+      { id: "ranking", label: "Ranking", props: { chart: "bar", metrics: ENROLLMENT_METRICS } },
       {
         id: "conversion-stages",
         label: "Conversion stages",
-        props: { chart: "funnel", items: [1200, 860, 540, 320, 210].map((value, index) => ({ label: `Stage ${index + 1}`, value })) },
+        props: { chart: "funnel", items: [1200, 860, 540, 210].map((value, index) => ({ label: `Stage ${index + 1}`, value })) },
       },
     ],
-    samples: { items: [420, 260, 180, 120, 70].map((value, index) => ({ label: `Entry ${index + 1}`, value })) },
-    size: { columns: 6, rows: 3 },
-    minSize: { columns: 4, rows: 3 },
+    samples: {
+      items: [420, 260, 180, 120, 70].map((value, index) => ({ label: `Entry ${index + 1}`, value })),
+      records: [
+        { id: "1", date: "Mar 26", description: "New enrollments", category: "Entry 1", change: 8 },
+        { id: "2", date: "Mar 25", description: "Transfers in", category: "Entry 3", change: 3 },
+        { id: "3", date: "Mar 24", description: "Withdrawals", category: "Entry 2", change: -2 },
+      ],
+    },
+    size: { columns: 6, rows: 6 },
+    minSize: { columns: 4, rows: 5 },
   },
 };
 
 export const chartActivityBlock: CatalogEntry = {
   id: "chart-activity-block",
   title: "Chart and activity",
-  description: "A trend beside the recent events behind it, with the feed scrolling on its own.",
+  description: "Key metrics above a trend and a scrolling feed of the events behind it.",
   files: [{ path: "blocks/chart-activity-block.tsx", write: writeChartActivityBlock }],
   registryDependencies: ["overview-foundation", "activity-feed"],
   dependencies: {},
@@ -940,6 +969,7 @@ export function Example() {
   return (
     <ChartActivityBlock
       title="Enrollment Activity"
+      metrics={[{ label: "Enrolled", value: 420 }, { label: "Pending", value: 18 }]}
       data={[{ label: "Entry 1", series1: 420 }]}
       series={[{ key: "series1", label: "Series 1" }]}
       items={[{ title: "Entry 1", description: "Stage 1", time: "2 min ago" }]}
@@ -958,16 +988,24 @@ export function Example() {
       { id: "line-and-feed", label: "Line and feed", props: {} },
       { id: "bars-and-feed", label: "Bars and feed", props: { chart: "bar" } },
     ],
-    samples: { ...SERIES_SAMPLE, items: ACTIVITY_SAMPLE },
+    samples: {
+      ...SERIES_SAMPLE,
+      metrics: [
+        { label: "Enrolled", value: 586, change: 8.5 },
+        { label: "New this week", value: 52 },
+        { label: "Pending review", value: 18, change: -10, invertChange: true },
+      ],
+      items: ACTIVITY_SAMPLE,
+    },
     size: { columns: 6, rows: 4 },
-    minSize: { columns: 4, rows: 3 },
+    minSize: { columns: 4, rows: 4 },
   },
 };
 
 export const chartTableBlock: CatalogEntry = {
   id: "chart-table-block",
   title: "Chart and table",
-  description: "The chart of a few series above the table of the same rows, with exact values and a header kept in view.",
+  description: "Summary metrics, a comparison chart and a scrollable table of exact values.",
   files: [{ path: "blocks/chart-table-block.tsx", write: writeChartTableBlock }],
   registryDependencies: ["overview-foundation"],
   dependencies: {},
@@ -980,6 +1018,7 @@ export function Example() {
     <ChartTableBlock
       title="Attendance Summary"
       labelHeader="Grade"
+      metrics={[{ label: "Attendance", value: "92%" }, { label: "Target", value: "90%" }]}
       data={[{ label: "Entry 1", series1: 92, series2: 89 }]}
       series={[
         { key: "series1", label: "Series 1" },
@@ -1000,7 +1039,15 @@ export function Example() {
       { id: "bars-and-table", label: "Bars and table", props: {} },
       { id: "lines-and-table", label: "Lines and table", props: { chart: "line" } },
     ],
-    samples: { data: seriesRows({ series1: [92, 88, 95, 84, 90, 87], series2: [89, 91, 93, 86, 87, 90] }), series: seriesList(2) },
+    samples: {
+      metrics: [
+        { label: "Average attendance", value: "89.3%" },
+        { label: "Target", value: "90%" },
+        { label: "Grades below target", value: "3 of 6" },
+      ],
+      data: seriesRows({ series1: [92, 88, 95, 84, 90, 87], series2: [89, 91, 93, 86, 87, 90] }),
+      series: [{ key: "series1", label: "This term (%)" }, { key: "series2", label: "Last term (%)" }],
+    },
     size: { columns: 6, rows: 5 },
     minSize: { columns: 4, rows: 4 },
   },
