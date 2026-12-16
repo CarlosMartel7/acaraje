@@ -21,6 +21,7 @@ export interface TreemapChartProps {
   data: TreemapItem[];
   /** Fixed height in pixels; fills the parent's height when omitted. */
   height?: number;
+  intensity?: boolean;
   /** Describes the chart to assistive technology. */
   ariaLabel?: string;
   className?: string;
@@ -32,6 +33,7 @@ export interface TreemapTileProps {
   y?: number;
   width?: number;
   height?: number;
+  intensity?: boolean;
   name?: string;
   value?: number;
   fill?: string;
@@ -61,12 +63,15 @@ export function TreemapTile({ x = 0, y = 0, width = 0, height = 0, name, value, 
   );
 }
 
-export function TreemapChart({ data, height, ariaLabel, className }: TreemapChartProps) {
+export function TreemapChart({ data, intensity, height, ariaLabel, className }: TreemapChartProps) {
   const total = data.reduce((sum, item) => sum + item.value, 0);
+  const maximum = Math.max(1, ...data.map(item => item.value));
   const tiles = data.map((item, index) => ({
     name: item.label,
     size: item.value,
-    fill: item.color ?? chartColor(index),
+    fill: item.color ?? (intensity
+      ? "color-mix(in srgb, " + chartColor(0) + " " + (38 + 62 * item.value / maximum) + "%, hsl(var(--foreground)))"
+      : chartColor(index)),
     share: formatShare(item.value, total),
   }));
   return (

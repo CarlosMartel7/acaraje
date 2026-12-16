@@ -5,7 +5,7 @@ export const writeWhiteboardPicker = registrySource(`
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Cell } from "./board";
-import { minimumSize, propsFor } from "./board";
+import { fieldsFor, minimumSize, propsFor } from "./board";
 import { pieceHeight } from "./geometry";
 import { PIECES, type PieceDefinition, type PieceFamily } from "./pieces";
 
@@ -106,10 +106,15 @@ function PickerItem({ piece, expanded, onExpand, onPick }: PickerItemProps) {
           <div key={variant.id} className="relative">
             <div className="pointer-events-none overflow-hidden rounded-lg" style={{ height: height * scale }} aria-hidden="true" inert>
               <div style={{ width: 100 / scale + "%", height, transform: "scale(" + scale + ")", transformOrigin: "top left" }}>
-                <Component {...propsFor(piece, { variantId: variant.id, fields: piece.defaults })} />
+                <Component {...propsFor(piece, { variantId: variant.id, fields: fieldsFor(piece, variant.id) })} />
               </div>
             </div>
-            {expanded ? <span className="flex justify-between px-1 py-1.5 text-xs font-medium">{variant.label}<span aria-hidden="true">+</span></span> : null}
+            {expanded ? (
+              <div className="px-1 py-1.5 text-xs">
+                <span className="flex justify-between font-medium">{variant.label}<span aria-hidden="true">+</span></span>
+                <span className="text-muted-foreground">Minimum: {minimumSize(piece, variant.id, " × ")}</span>
+              </div>
+            ) : null}
             <button
               type="button"
               aria-label={"Add " + piece.title + (expanded ? " — " + variant.label : "")}
@@ -119,9 +124,11 @@ function PickerItem({ piece, expanded, onExpand, onPick }: PickerItemProps) {
           </div>
         ))}
       </div>
-      <span className="block px-1 pt-2 text-xs text-muted-foreground">
-        Minimum: {minimumSize(piece, " × ")}
-      </span>
+      {!expanded ? (
+        <span className="block px-1 pt-2 text-xs text-muted-foreground">
+          Minimum: {minimumSize(piece, variants[0].id, " × ")}
+        </span>
+      ) : null}
     </div>
   );
 }

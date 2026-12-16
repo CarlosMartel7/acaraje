@@ -2,6 +2,8 @@ import { registrySource } from "../source";
 
 // Link the distribution or funnel to headline metrics, pending work and recent changes.
 export const writeChartBreakdownBlock = registrySource(`
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { ShareStrip } from "../charts/distribution-chart";
 import { chartColor } from "../lib/chart-theme";
 import { formatShare, formatValue } from "../lib/format";
 import { BarChart } from "../charts/bar-chart";
@@ -11,7 +13,7 @@ import { MetricStrip, type OverviewMetric } from "./metric-strip";
 import { DashboardCard, type DashboardCardState } from "../shared/dashboard-card";
 import { ItemList, ListItem } from "../shared/item-list";
 
-export type BreakdownChartKind = "donut" | "bar" | "funnel";
+export type BreakdownChartKind = "donut" | "bar" | "funnel" | "strip";
 
 export interface BreakdownItem {
   label: string;
@@ -24,6 +26,8 @@ export interface ChartBreakdownBlockProps extends DashboardCardState {
   metrics?: OverviewMetric[];
   items: BreakdownItem[];
   notice?: string;
+  guide?: { label: string; description: string }[];
+  contact?: { name: string; email: string; role: string };
   recordsTitle?: string;
   records?: { id: string; date: string; description: string; category: string; change: number }[];
   /** "donut": parts of a whole; "bar": a ranking; "funnel": conversion stages. */
@@ -39,6 +43,8 @@ export function ChartBreakdownBlock({
   metrics,
   items,
   notice,
+  contact,
+  guide,
   recordsTitle = "Recent changes",
   records = [],
   chart = "donut",
@@ -66,7 +72,44 @@ export function ChartBreakdownBlock({
   return (
     <DashboardCard title={title} description={description} className={className} contentClassName="gap-4" empty={empty ?? (items.length === 0 && !metrics?.length && !records.length && !notice)} {...state}>
       {metrics?.length || items.length ? <MetricStrip metrics={metrics?.length ? metrics : summary} /> : null}
-      {items.length === 0 ? null : chart === "funnel" ? (
+      {items.length === 0 ? null : chart === "strip" ? (
+        <Tabs defaultValue="summary">
+          {guide?.length ? (
+            <TabsList>
+              <TabsTrigger value="summary">Summary</TabsTrigger>
+              <TabsTrigger value="guide">Program guide</TabsTrigger>
+            </TabsList>
+          ) : null}
+          <TabsContent value="summary">
+            <div className="grid items-center gap-4 sm:grid-cols-3">
+              <div className="space-y-3 sm:col-span-2">
+                <p className="text-xs text-muted-foreground">{valueLabel}</p>
+                <strong className="text-3xl tabular-nums">{formatValue(total)}</strong>
+                <ShareStrip items={items} label={title} />
+              </div>
+              {contact ? (
+                <address className="space-y-2 rounded-lg border border-border p-3 text-sm not-italic">
+                  <p className="text-xs text-muted-foreground">{contact.role}</p>
+                  <strong>{contact.name}</strong>
+                  <a href={"mailto:" + contact.email} className="block break-all text-xs text-primary">{contact.email}</a>
+                </address>
+              ) : null}
+            </div>
+          </TabsContent>
+          {guide?.length ? (
+            <TabsContent value="guide">
+              <dl className="divide-y divide-border">
+                {guide.map(entry => (
+                  <div key={entry.label} className="flex gap-4 py-2 text-sm">
+                    <dt className="font-medium">{entry.label}</dt>
+                    <dd className="text-muted-foreground">{entry.description}</dd>
+                  </div>
+                ))}
+              </dl>
+            </TabsContent>
+          ) : null}
+        </Tabs>
+      ) : chart === "funnel" ? (
         <FunnelChart className="shrink-0" stages={items} ariaLabel={title} />
       ) : (
         <div className="grid min-h-52 flex-1 gap-4 sm:grid-cols-2">

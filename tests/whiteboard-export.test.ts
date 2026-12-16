@@ -154,16 +154,16 @@ test("every catalog piece variant exports alone, type-checks and renders its pie
       const board = {
         placements: [{
           key: "piece-1", pieceId: piece.id, variantId: variant.id, column: 0, row: 0,
-          columns: piece.size.columns, rows: piece.size.rows, fields: { ...piece.defaults }, note: "",
+          columns: piece.size.columns, rows: piece.size.rows, fields: { ...piece.defaults, ...variant.defaults }, note: "",
         }],
       };
       const file = path.join(panelDir, "whiteboard-1", route, "page.tsx");
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, exportPage(board, { routeName: route, whiteboardRoute: "/school-admin/whiteboard-1" }));
-      routes.push([route, piece.componentName, piece.defaults.title]);
+      routes.push([route, piece.componentName, variant.defaults?.title ?? piece.defaults.title]);
     }
   }
-  expect(routes.length).toBeGreaterThanOrEqual(17);
+  expect(routes.length).toBeGreaterThanOrEqual(66);
   expect(typeCheckReact(dir, ["app/school-admin/whiteboard-1/variant-*/page.tsx"])).toBe("");
   for (const [route, componentName, title] of routes) {
     const { default: Page } = loadRegistryModule(dir, `app/school-admin/whiteboard-1/${route}/page.tsx`, stubs);

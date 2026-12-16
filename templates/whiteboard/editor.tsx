@@ -19,6 +19,7 @@ import {
   type Rect,
   fits,
   gridRows,
+  minimumFor,
   movedTo,
   placeAt,
   placePiece,
@@ -407,7 +408,9 @@ function Canvas({ board, selectedKey, selectedCell, gesture, onSelectCell, onSel
 function dropRespectsMinimum(board: Board, drag: Drag): boolean {
   const placement = board.placements.find((candidate) => candidate.key === drag.key);
   const piece = placement && pieceById(placement.pieceId);
-  return !!piece && drag.rect.columns >= piece.minSize.columns && drag.rect.rows >= piece.minSize.rows;
+  if (!placement || !piece) return false;
+  const min = minimumFor(piece, placement.variantId);
+  return drag.rect.columns >= min.columns && drag.rect.rows >= min.rows;
 }
 
 /** The grid cell under a pointer event, measured on the grid element that contains its target. */

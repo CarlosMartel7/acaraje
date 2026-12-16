@@ -4,6 +4,7 @@ import { registrySource } from "../source";
 // sit next to the shape. The table scrolls inside the block, with its header kept in view.
 export const writeChartTableBlock = registrySource(`
 import type { ChartRow, ChartSeries } from "../charts/cartesian";
+import { chartColor } from "../lib/chart-theme";
 import { formatValue } from "../lib/format";
 import { MetricStrip, type OverviewMetric } from "./metric-strip";
 import { DashboardCard, type DashboardCardState } from "../shared/dashboard-card";
@@ -18,7 +19,14 @@ export interface ChartTableBlockProps extends DashboardCardState {
   chart?: SeriesChartKind;
   /** Heads the label column, e.g. "Grade". */
   labelHeader?: string;
+  /** A separate row per chart series, with additional measures keyed by series name. */
+  summary?: { columns: ChartSeries[]; rows: ChartRow[] };
   className?: string;
+}
+
+function seriesColorForRow(series: ChartSeries[], label: string) {
+  const index = series.findIndex(s => s.label === label);
+  return index < 0 ? undefined : series[index].color ?? chartColor(index);
 }
 
 export function ChartTableBlock({
@@ -29,10 +37,13 @@ export function ChartTableBlock({
   series,
   chart = "bar",
   labelHeader = "Entry",
+  summary,
   className,
   empty,
   ...state
 }: ChartTableBlockProps) {
+  const columns = summary?.columns ?? series;
+  const rows = summary?.rows ?? data;
   return (
     <DashboardCard title={title} description={description} className={className} contentClassName="gap-4" empty={empty ?? (data.length === 0 && !metrics?.length)} {...state}>
       {metrics?.length ? <MetricStrip metrics={metrics} /> : null}
@@ -47,7 +58,7 @@ export function ChartTableBlock({
               <th scope="col" className="px-3 py-2 font-medium">
                 {labelHeader}
               </th>
-              {series.map((s) => (
+              {columns.map((s) => (
                 <th key={s.key} scope="col" className="px-3 py-2 text-right font-medium">
                   {s.label}
                 </th>
@@ -55,12 +66,13 @@ export function ChartTableBlock({
             </tr>
           </thead>
           <tbody>
-            {data.map((row) => (
+            {rows.map((row) => (
               <tr key={row.label} className="border-b border-border last:border-0">
                 <th scope="row" className="px-3 py-2 text-left font-medium text-foreground">
+                  {summary ? <span className="mr-2 inline-block size-2 rounded-full" style={{ background: seriesColorForRow(series, row.label) }} /> : null}
                   {row.label}
                 </th>
-                {series.map((s) => (
+                {columns.map((s) => (
                   <td key={s.key} className="px-3 py-2 text-right tabular-nums text-foreground">
                     {row[s.key] === undefined ? "—" : formatValue(row[s.key])}
                   </td>

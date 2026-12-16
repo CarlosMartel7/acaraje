@@ -74,7 +74,7 @@ test("an empty cell opens the Charts, Cards and Blocks picker, previewing the re
   expect(minimum("cards", "Trend card")).toBe("Minimum: 1 column × 2 rows");
   expect(minimum("cards", "Metric card")).toBe("Minimum: 1 column × 1 row");
   expect(minimum("blocks", "Chart and breakdown")).toBe("Minimum: 4 columns × 5 rows");
-  for (const block of ["Metrics and trend3 variants", "Chart and breakdown3 variants", "Chart and activity2 variants", "Chart and table2 variants", "Tabbed overview1 variant"]) {
+  for (const block of ["Metrics and trend3 variants", "Chart and breakdown4 variants", "Chart and activity3 variants", "Chart and table3 variants", "Tabbed overview1 variant", "Summary report6 variants", "Performance overview5 variants"]) {
     expect(textOf(tab("blocks"))).toContain(block);
   }
   // The previews are the catalog components themselves, rendered with sample data.
@@ -102,6 +102,20 @@ test("previews variants inline, inserts the chosen variant and still allows chan
   expect(select.props.value).toBe("donut");
   select.props.onValueChange("pie");
   expect(findAll(grid(), byType("Pie"))[0].props.innerRadius).toBe(0);
+});
+
+test("variant previews and insertion use their own defaults without overwriting edited fields", () => {
+  const { view, grid } = editor();
+  view.find(cellButton(0, 0)).props.onClick();
+  view.find(label("Trend card variants")).props.onClick();
+  expect(textOf(view.find(label("Add a piece")))).toContain("Course Ratings");
+  view.find(label("Add Trend card — Rating comparison")).props.onClick();
+  expect(textOf(grid())).toContain("Course Ratings");
+  const field = (name: string) => view.find(e => e.props.id === "whiteboard-piece-1-" + name);
+  field("title").props.onChange({ target: { value: "My custom title" } });
+  view.find(byType("Select")).props.onValueChange("total-and-line");
+  expect(field("title").props.value).toBe("My custom title");
+  expect(field("description").props.value).toBe("Total enrollment over recent periods");
 });
 
 test("composes the school pieces, edits their text, variant and note, and keeps notes off the preview", () => {
@@ -152,6 +166,23 @@ test("compact cards fit the last column and the maximized page keeps their posit
   view.find(label("Dashboard preview"), "dialog").props.onClose();
   expect(view.findAll(label("Dashboard layout"))).toHaveLength(0);
   expect(placed()).toHaveLength(2);
+});
+
+test("Tapered funnel fits two columns while Stages still needs three", () => {
+  const { view, placed } = editor();
+  view.find(cellButton(6, 0)).props.onClick();
+  view.find(label("Funnel chart variants")).props.onClick();
+  const previews = view.find(e => e.props.id === "whiteboard-variants-funnel-chart");
+  expect(textOf(previews)).toContain("Minimum: 2 columns × 3 rows");
+  view.find(label("Add Funnel chart — Stages")).props.onClick();
+  expect(placed()).toHaveLength(0);
+  view.find(label("Add Funnel chart — Tapered funnel")).props.onClick();
+  expect(placed()[0].props.style).toEqual({ gridColumn: "7 / span 2", gridRow: "1 / span 3" });
+  expect(view.find(e => e.type === "SelectItem" && e.props.value === "stages").props.disabled).toBe(true);
+  for (const key of ["ArrowLeft", "ArrowUp"]) {
+    placed()[0].props.onKeyDown({ key, shiftKey: true, preventDefault() {} });
+    expect(placed()[0].props.style).toEqual({ gridColumn: "7 / span 2", gridRow: "1 / span 3" });
+  }
 });
 
 test("rejects a piece that has no room, keeping the board as it was", () => {

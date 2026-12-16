@@ -13,6 +13,13 @@ import writeFunnelChart from "../../templates/registry/charts/funnel-chart";
 import writeTreemapChart from "../../templates/registry/charts/treemap-chart";
 import writeCalendarHeatmap from "../../templates/registry/charts/calendar-heatmap";
 import writeRadarChart from "../../templates/registry/charts/radar-chart";
+import writeDistributionChart from "../../templates/registry/charts/distribution-chart";
+import writeProgressChart from "../../templates/registry/charts/progress-chart";
+import writeSummaryReportBlock from "../../templates/registry/blocks/summary-report-block";
+import writePerformanceBlock from "../../templates/registry/blocks/performance-block";
+import writeComposedChart from "../../templates/registry/charts/composed-chart";
+import writeTargetCard from "../../templates/registry/cards/target-card";
+import writeMiniGauge from "../../templates/registry/cards/mini-gauge";
 import writeMetricCard from "../../templates/registry/cards/metric-card";
 import writeTrendCard from "../../templates/registry/cards/trend-card";
 import writeItemList from "../../templates/registry/shared/item-list";
@@ -299,7 +306,7 @@ export function Example() {
   );
 }
 `,
-  provenance: original(`${SHADCN_STUDIO}63`, `${SHADCN_STUDIO}45`, `${SHADCN_STUDIO}61`, `${SHADCN_STUDIO}51`, `${SHADCN_STUDIO}06`),
+  provenance: original("https://apexcharts.com/javascript-chart-demos/bar-charts/bar-with-markers/", `${SHADCN_STUDIO}63`, `${SHADCN_STUDIO}45`, `${SHADCN_STUDIO}61`, `${SHADCN_STUDIO}51`, `${SHADCN_STUDIO}06`),
   piece: {
     family: "charts",
     component: "BarChartCard",
@@ -308,6 +315,16 @@ export function Example() {
     defaults: { title: "Attendance by Grade", description: "Average attendance per grade" },
     variants: [
       { id: "vertical", label: "Vertical", props: {} },
+      {
+        id: "target-markers", label: "Target markers",
+        defaults: { title: "Enrollment Targets", description: "Actual enrollment and target by program" },
+        props: {
+          orientation: "horizontal",
+          data: seriesRows({ actual: [85, 128, 98, 145, 106], target: [100, 120, 115, 135, 125] }),
+          series: [{ key: "actual", label: "Enrolled" }],
+          target: { key: "target", label: "Target" },
+        },
+      },
       { id: "horizontal-ranking", label: "Horizontal ranking", props: { orientation: "horizontal", sort: "descending" } },
       {
         id: "grouped",
@@ -319,6 +336,11 @@ export function Example() {
         id: "diverging",
         label: "Diverging",
         props: { data: seriesRows({ series1: [4.2, -1.8, 2.6, -3.1, 0.9, -0.6] }), series: seriesList(1), diverging: true },
+      },
+      { id: "composition", defaults: { title: "Enrollment by Term", description: "Hover over a bar to see the program mix" }, label: "Totals with pie tooltip", props: { ...THREE_SERIES, composition: true } },
+      {
+        id: "percentage-ranking", defaults: { title: "Attendance Ranking", description: "Attendance rate by grade" }, label: "Percentage ranking",
+        props: { percentages: true, sort: "descending", data: seriesRows({ series1: [99, 94, 80, 68, 52, 45] }) },
       },
     ],
     samples: { data: seriesRows({ series1: [92, 88, 95, 84, 90] }), series: seriesList(1) },
@@ -380,6 +402,13 @@ export function Example() {
             { label: "Series 2", points: SCATTER_GROUP_2 },
             { label: "Series 3", points: SCATTER_GROUP_3 },
           ],
+        },
+      },
+      {
+        id: "grouped-bubbles", defaults: { title: "Study Groups", description: "Study hours and scores by group, sized by projects" }, label: "Grouped bubbles",
+        props: {
+          groups: [SCATTER_GROUP_1, SCATTER_GROUP_2, SCATTER_GROUP_3].map((points, i) => ({ label: "Series " + (i + 1), points })),
+          bubble: true, sizeLabel: "Projects",
         },
       },
       { id: "bubble", label: "Bubble", props: { bubble: true, sizeLabel: "Size" } },
@@ -469,7 +498,10 @@ export function Example() {
     file: "charts/funnel-chart.tsx",
     fields: [TITLE, DESCRIPTION],
     defaults: { title: "Admissions Funnel", description: "Applicants through each admissions stage" },
-    variants: [{ id: "stages", label: "Stages", props: {} }],
+    variants: [
+      { id: "stages", label: "Stages", props: {} },
+      { id: "tapered", label: "Tapered funnel", minSize: { columns: 2, rows: 3 }, props: { tapered: true } },
+    ],
     samples: {
       stages: [1200, 860, 540, 320, 210].map((value, index) => ({ label: `Stage ${index + 1}`, value })),
     },
@@ -508,7 +540,13 @@ export function Example() {
     file: "charts/treemap-chart.tsx",
     fields: [TITLE, DESCRIPTION],
     defaults: { title: "Enrollment by Department", description: "Students per department" },
-    variants: [{ id: "proportions", label: "Proportions", props: {} }],
+    variants: [
+      { id: "proportions", label: "Proportions", props: {} },
+      {
+        id: "intensity", label: "Size and intensity",
+        props: { intensity: true, data: [500, 215, 180, 140, 104, 93, 84, 48].map((value, i) => ({ label: "Entry " + (i + 1), value })) },
+      },
+    ],
     samples: {
       data: [420, 260, 180, 120, 70].map((value, index) => ({ label: `Entry ${index + 1}`, value })),
     },
@@ -562,6 +600,7 @@ export function Example() {
     defaults: { title: "Daily Attendance", description: "Students present per day in 2026", valueLabel: "Attendance" },
     variants: [
       { id: "full-year", label: "Full year", props: { year: 2026 } },
+      { id: "semester", defaults: { title: "Semester Attendance", description: "Students present over 180 days" }, label: "180-day dot calendar", props: { days: attendanceDays(2026).slice(4, 184), dots: true } },
       { id: "school-days", label: "School days", props: { year: 2026, hideWeekends: true } },
     ],
     samples: { days: attendanceDays(2026) },
@@ -602,7 +641,10 @@ export function Example() {
     file: "charts/radar-chart.tsx",
     fields: [TITLE, DESCRIPTION],
     defaults: { title: "Skills Assessment", description: "Average score per skill" },
-    variants: [{ id: "categories", label: "Categories", props: {} }],
+    variants: [
+      { id: "categories", label: "Categories", props: {} },
+      { id: "single-profile", defaults: { title: "Student Skill Profile", description: "Scores across five skills" }, label: "Single profile", props: { series: seriesList(1), data: seriesRows({ series1: [96, 48, 58, 39, 62] }) } },
+    ],
     samples: {
       data: seriesRows({ series1: [78, 64, 85, 72, 69, 81], series2: [70, 75, 79, 66, 74, 72] }),
       series: seriesList(2),
@@ -677,7 +719,17 @@ export function Example() {
     file: "cards/trend-card.tsx",
     fields: [TITLE, DESCRIPTION, { prop: "changeLabel", label: "Change label" }],
     defaults: { title: "Enrollment Trend", description: "Total enrollment over recent periods", changeLabel: "vs. last period" },
-    variants: [{ id: "total-and-line", label: "Total and line", props: {} }],
+    variants: [
+      { id: "total-and-line", label: "Total and line", props: {} },
+      {
+        id: "rating", defaults: { title: "Course Ratings", description: "Average student feedback out of five" }, label: "Rating comparison",
+        props: {
+          total: 4.5, rating: 4.5, change: 5,
+          data: seriesRows({ current: [3, 3.7, 3.4, 4.5, 4, 3.5, 4.5], previous: [3, 4, 3.6, 4.2, 3.1, 3.2, 3] }),
+          series: [{ key: "current", label: "Current" }, { key: "previous", label: "Previous" }],
+        },
+      },
+    ],
     samples: { total: 586, change: 8.5, ...SERIES_SAMPLE },
     size: { columns: 4, rows: 3 },
     minSize: { columns: 1, rows: 2 },
@@ -778,7 +830,7 @@ export function Example() {
   );
 }
 `,
-  provenance: original(`${SHADCN_STUDIO}19`),
+  provenance: original(`${SHADCN_STUDIO}13`),
   piece: {
     family: "cards",
     component: "ProfileCard",
@@ -804,8 +856,6 @@ export function Example() {
 };
 
 // ---- Overview blocks ----------------------------------------------------------------------------
-
-const OVERVIEW_REFERENCES = [1, 2, 3, 4, 5, 13, 21, 48, 49].map((n) => `${SHADCN_STUDIO}${String(n).padStart(2, "0")}`);
 
 const OVERVIEW_METRICS: JsonObject[] = [
   { label: "Entry 1", value: 1284, change: 4.2 },
@@ -863,7 +913,7 @@ export function Example() {
   );
 }
 `,
-  provenance: original(...OVERVIEW_REFERENCES),
+  provenance: original(...["02", "39", "40"].map(id => SHADCN_STUDIO + id)),
   piece: {
     family: "blocks",
     component: "MetricsTrendBlock",
@@ -892,9 +942,9 @@ export const chartBreakdownBlock: CatalogEntry = {
   title: "Chart and breakdown",
   description: "Headline metrics, a distribution or conversion funnel, a notice and a table of recent changes.",
   files: [{ path: "blocks/chart-breakdown-block.tsx", write: writeChartBreakdownBlock }],
-  registryDependencies: ["overview-foundation", "list-foundation", "pie-chart", "funnel-chart"],
+  registryDependencies: ["overview-foundation", "list-foundation", "distribution-chart", "funnel-chart"],
   dependencies: {},
-  compatibility: { projectFiles: [] },
+  compatibility: { projectFiles: ["components/ui/tabs.tsx"] },
   ownership: "project",
   example: `import { ChartBreakdownBlock } from "@/components/acaraje/blocks/chart-breakdown-block";
 
@@ -914,7 +964,7 @@ export function Example() {
   );
 }
 `,
-  provenance: original(...OVERVIEW_REFERENCES),
+  provenance: original(...["42", "49"].map(id => SHADCN_STUDIO + id)),
   piece: {
     family: "blocks",
     component: "ChartBreakdownBlock",
@@ -934,6 +984,14 @@ export function Example() {
     },
     variants: [
       { id: "donut", label: "Donut", props: { metrics: ENROLLMENT_METRICS } },
+      {
+        id: "advisory", label: "Distribution and contact",
+        props: {
+          chart: "strip", metrics: ENROLLMENT_METRICS,
+          contact: { name: "Alex Morgan", role: "Academic advisor", email: "advisor@example.com" },
+          guide: ["Foundation", "Intermediate", "Advanced", "Independent study", "Exchange"].map((description, i) => ({ label: "Entry " + (i + 1), description })),
+        },
+      },
       { id: "ranking", label: "Ranking", props: { chart: "bar", metrics: ENROLLMENT_METRICS } },
       {
         id: "conversion-stages",
@@ -959,9 +1017,9 @@ export const chartActivityBlock: CatalogEntry = {
   title: "Chart and activity",
   description: "Key metrics above a trend and a scrolling feed of the events behind it.",
   files: [{ path: "blocks/chart-activity-block.tsx", write: writeChartActivityBlock }],
-  registryDependencies: ["overview-foundation", "activity-feed"],
+  registryDependencies: ["overview-foundation", "activity-feed", "distribution-chart"],
   dependencies: {},
-  compatibility: { projectFiles: [] },
+  compatibility: { projectFiles: ["components/ui/tabs.tsx"] },
   ownership: "project",
   example: `import { ChartActivityBlock } from "@/components/acaraje/blocks/chart-activity-block";
 
@@ -977,7 +1035,7 @@ export function Example() {
   );
 }
 `,
-  provenance: original(...OVERVIEW_REFERENCES),
+  provenance: original(...["48"].map(id => SHADCN_STUDIO + id)),
   piece: {
     family: "blocks",
     component: "ChartActivityBlock",
@@ -986,6 +1044,21 @@ export function Example() {
     defaults: { title: "Enrollment Activity", description: "New enrollments and the latest changes", activityTitle: "Recent Activity" },
     variants: [
       { id: "line-and-feed", label: "Line and feed", props: {} },
+      {
+        id: "split-and-feed", label: "Split, activity and bars",
+        props: {
+          chart: "bar",
+          comparison: {
+            currentLabel: "This term", label: "Last term",
+            data: seriesRows({ series1: [355, 380, 442, 481, 510, 540] }),
+            items: ACTIVITY_SAMPLE.slice(3),
+            segments: [{ label: "New", value: 65 }, { label: "Returning", value: 475 }],
+            metrics: [{ label: "Students", value: 540 }, { label: "Avg. wait", value: "4 days" }, { label: "Transfers", value: 12 }, { label: "Classes", value: 22 }],
+          },
+          segments: [{ label: "New", value: 52 }, { label: "Returning", value: 534 }],
+          metrics: [{ label: "Students", value: 586 }, { label: "Avg. wait", value: "3 days" }, { label: "Transfers", value: 17 }, { label: "Classes", value: 24 }],
+        },
+      },
       { id: "bars-and-feed", label: "Bars and feed", props: { chart: "bar" } },
     ],
     samples: {
@@ -997,7 +1070,7 @@ export function Example() {
       ],
       items: ACTIVITY_SAMPLE,
     },
-    size: { columns: 6, rows: 4 },
+    size: { columns: 6, rows: 5 },
     minSize: { columns: 4, rows: 4 },
   },
 };
@@ -1028,7 +1101,7 @@ export function Example() {
   );
 }
 `,
-  provenance: original(...OVERVIEW_REFERENCES),
+  provenance: original(...["47"].map(id => SHADCN_STUDIO + id)),
   piece: {
     family: "blocks",
     component: "ChartTableBlock",
@@ -1037,6 +1110,23 @@ export function Example() {
     defaults: { title: "Attendance Summary", description: "Average attendance per grade and term", labelHeader: "Entry" },
     variants: [
       { id: "bars-and-table", label: "Bars and table", props: {} },
+      {
+        id: "series-summary", defaults: { title: "Attendance by Grade", description: "Compare trends and results for each grade" }, label: "Trend and series summary",
+        props: {
+          chart: "line",
+          data: seriesRows({ a: [70, 72, 78, 80, 81, 86, 85], b: [85, 79, 84, 76, 84, 90, 92], c: [89, 86, 91, 90, 89, 94, 96] }),
+          series: ["a", "b", "c"].map((key, i) => ({ key, label: "Entry " + (i + 1) })),
+          metrics: [{ label: "Attendance", value: "91%", change: 3.2 }, { label: "Classes", value: 18 }],
+          summary: {
+            columns: [{ key: "students", label: "Students" }, { key: "average", label: "Average" }, { key: "peak", label: "Peak" }, { key: "latest", label: "Latest" }],
+            rows: [
+              { label: "Entry 1", students: 214, average: "78.9%", peak: "86%", latest: "85%" },
+              { label: "Entry 2", students: 185, average: "84.3%", peak: "92%", latest: "92%" },
+              { label: "Entry 3", students: 240, average: "90.7%", peak: "96%", latest: "96%" },
+            ],
+          },
+        },
+      },
       { id: "lines-and-table", label: "Lines and table", props: { chart: "line" } },
     ],
     samples: {
@@ -1076,7 +1166,7 @@ export function Example() {
   );
 }
 `,
-  provenance: original(...OVERVIEW_REFERENCES),
+  provenance: original(...["13"].map(id => SHADCN_STUDIO + id)),
   piece: {
     family: "blocks",
     component: "TabbedOverviewBlock",
@@ -1093,5 +1183,323 @@ export function Example() {
     },
     size: { columns: 6, rows: 4 },
     minSize: { columns: 4, rows: 3 },
+  },
+};
+
+const PROGRAM_SHARE = [350, 265, 225, 160].map((value, i) => ({ label: "Entry " + (i + 1), value }));
+const TAB_FILES = ["components/ui/tabs.tsx"];
+
+export const distributionChart: CatalogEntry = {
+  id: "distribution-chart",
+  title: "Distribution chart",
+  description: "Compare parts of a whole in a segmented strip or switch between donut breakdowns.",
+  files: [{ path: "charts/distribution-chart.tsx", write: writeDistributionChart }],
+  registryDependencies: ["dashboard-foundation", "pie-chart"],
+  dependencies: {},
+  compatibility: { projectFiles: TAB_FILES },
+  ownership: "project",
+  provenance: original(`${SHADCN_STUDIO}19`, `${SHADCN_STUDIO}42`),
+  example: `import { DistributionChartCard } from "@/components/acaraje/charts/distribution-chart";
+
+export function Example() {
+  return <DistributionChartCard title="Students by Program" groups={[{ label: "Program", items: [{ label: "Entry 1", value: 28 }, { label: "Entry 2", value: 42 }] }]} />;
+}
+`,
+  piece: {
+    family: "charts", component: "DistributionChartCard", file: "charts/distribution-chart.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Enrollment Share", description: "Where students are enrolled this term" },
+    samples: { groups: [{ label: "Program", items: PROGRAM_SHARE }] },
+    variants: [
+      { id: "segments", label: "Segmented strip", props: {} },
+      {
+        id: "tabbed-donut", label: "Tabbed donut",
+        props: {
+          donut: true,
+          groups: [
+            { label: "Program", items: PROGRAM_SHARE },
+            { label: "Campus", items: [{ label: "Entry 1", value: 540 }, { label: "Entry 2", value: 310 }, { label: "Entry 3", value: 150 }] },
+          ],
+        },
+      },
+    ],
+    size: { columns: 4, rows: 5 }, minSize: { columns: 3, rows: 3 },
+  },
+};
+
+const REPORT_ROWS = [
+  { label: "Entry 1", detail: "First year", value: 215, change: 8.6 },
+  { label: "Entry 2", detail: "Second year", value: 194, change: -2.1 },
+  { label: "Entry 3", detail: "Third year", value: 177, change: 6.2 },
+];
+const REPORT_GROUPS = [
+  { label: "Year", rows: REPORT_ROWS },
+  { label: "Campus", rows: [{ label: "Entry 1", value: 391, change: 8 }, { label: "Entry 2", value: 195, change: -2 }] },
+];
+const BALANCE = {
+  data: seriesRows({ incoming: [18, 24, 19, 12, 21, 14, 25, 13], outgoing: [-9, -15, -12, -6, -9, -5, -11, -8] }),
+  series: [{ key: "incoming", label: "Joined" }, { key: "outgoing", label: "Left" }],
+};
+
+export const summaryReportBlock: CatalogEntry = {
+  id: "summary-report-block",
+  title: "Summary report",
+  description: "A headline with detailed rows, a progress ring, a trend, a balance or a student profile.",
+  files: [{ path: "blocks/summary-report-block.tsx", write: writeSummaryReportBlock }],
+  registryDependencies: ["overview-foundation", "list-foundation", "progress-chart"],
+  dependencies: {},
+  compatibility: { projectFiles: TAB_FILES },
+  ownership: "project",
+  provenance: original(...["02", "03", "04", "05", "13", "25"].map(id => SHADCN_STUDIO + id)),
+  example: `import { SummaryReportBlock } from "@/components/acaraje/blocks/summary-report-block";
+
+export function Example() {
+  return <SummaryReportBlock title="Term Summary" layout="completion" percent={72} headline={{ label: "Students", value: 586 }}
+    groups={[{ label: "Year", rows: [{ label: "Entry 1", value: 215, change: 8.6 }] }]} />;
+}
+`,
+  piece: {
+    family: "blocks", component: "SummaryReportBlock", file: "blocks/summary-report-block.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Term Report", description: "Student performance and participation" },
+    samples: { headline: { label: "Students", value: 586, change: 8.5 }, groups: [REPORT_GROUPS[0]] },
+    variants: [
+      {
+        id: "weekly", label: "Weekly activity",
+        props: {
+          layout: "weekly", series: seriesList(1),
+          data: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label, i) => ({ label, series1: [22, 76, 48, 92, 38, 31, 68][i] })),
+        },
+      },
+      { id: "completion", label: "Completion ring", props: { layout: "completion", percent: 72 } },
+      {
+        id: "conversion", defaults: { title: "Application Conversion", description: "Completion rate and stage totals" }, label: "Conversion trend",
+        props: {
+          layout: "conversion", headline: { label: "Applications completed", value: "72%", change: 6.3 },
+          data: seriesRows({ series1: [51, 68, 59, 66, 80, 72] }), series: seriesList(1),
+          groups: [{ label: "Steps", rows: [
+            { label: "Started", value: 500, change: 12 },
+            { label: "Submitted", value: 420, change: 7 },
+            { label: "Verified", value: 360, change: 4 },
+          ] }],
+        },
+      },
+      {
+        id: "balance", defaults: { title: "Enrollment Balance", description: "New enrollments and withdrawals by week" }, label: "Inflow and outflow",
+        props: {
+          layout: "balance", ...BALANCE, headline: { label: "Net enrollment", value: "+71" },
+          groups: [{ label: "Changes", rows: [{ label: "Joined", value: "+146" }, { label: "Left", value: "-75" }] }],
+        },
+      },
+      { id: "portfolio", label: "Area and tabbed list", props: { layout: "portfolio", ...SERIES_SAMPLE, groups: REPORT_GROUPS } },
+      {
+        id: "profile", defaults: { title: "Student Performance", description: "Course scores and assignments" }, label: "Profile and results",
+        props: {
+          layout: "profile", profile: { name: "Alex Morgan", role: "Student", note: "Two assignments are due this week." },
+          headline: { label: "Term score", value: "86%", change: 4.3 },
+          groups: [
+            { label: "Courses", rows: [{ label: "Entry 1", value: "90%" }, { label: "Entry 2", value: "82%" }] },
+            { label: "Work", rows: [{ label: "Submitted", value: 18 }, { label: "Pending", value: 2 }] },
+          ],
+        },
+      },
+    ],
+    size: { columns: 4, rows: 5 }, minSize: { columns: 3, rows: 4 },
+  },
+};
+
+function termPeriod(label: string, first: number[], second: number[]) {
+  const latest = first[first.length - 1];
+  const previous = second[second.length - 1];
+  return {
+    label, data: seriesRows({ series1: first, series2: second }),
+    headline: { label: "vs. previous", value: latest, change: (latest - previous) / previous * 100 },
+    metrics: [
+      { label: "Current", value: latest }, { label: "Previous", value: previous },
+      { label: "Peak", value: Math.max(...first) }, { label: "Low", value: Math.min(...first) },
+      { label: "Average", value: Math.round(first.reduce((a, b) => a + b, 0) / first.length) },
+      { label: "Net change", value: latest - first[0] },
+    ],
+  };
+}
+
+export const performanceBlock: CatalogEntry = {
+  id: "performance-block",
+  title: "Performance overview",
+  description: "Compare periods, monitor status, track goals and review growth.",
+  files: [{ path: "blocks/performance-block.tsx", write: writePerformanceBlock }],
+  registryDependencies: ["overview-foundation", "list-foundation", "progress-chart"],
+  dependencies: {},
+  compatibility: { projectFiles: TAB_FILES },
+  ownership: "project",
+  provenance: original(...["01", "21", "39", "40", "51"].map(id => SHADCN_STUDIO + id)),
+  example: `import { PerformanceBlock } from "@/components/acaraje/blocks/performance-block";
+
+export function Example() {
+  return <PerformanceBlock title="Graduation Goal" layout="goal" goal={{ label: "Graduated", percent: 78 }}
+    series={[]} periods={[{ label: "Term", data: [], metrics: [{ label: "Students", value: 586 }] }]} />;
+}
+`,
+  piece: {
+    family: "blocks", component: "PerformanceBlock", file: "blocks/performance-block.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "School Performance", description: "Track enrollment and progress across the school" },
+    samples: { series: seriesList(2) },
+    variants: [
+      {
+        id: "periods", defaults: { title: "Enrollment Performance", description: "Current and previous enrollment by period" }, label: "Period comparison",
+        props: { layout: "periods", periods: [
+          termPeriod("7 days", [440, 475, 499, 532, 514, 550, 586], [398, 432, 428, 480, 498, 510, 540]),
+          termPeriod("30 days", [360, 401, 467, 495, 532, 586], [310, 386, 409, 438, 502, 540]),
+          termPeriod("Year", [210, 265, 318, 416, 532, 586], [160, 255, 260, 392, 456, 540]),
+        ] },
+      },
+      {
+        id: "snapshot", label: "Trend with side metrics",
+        props: { layout: "snapshot", series: seriesList(4), periods: [{
+          label: "Week", data: seriesRows({
+            series1: [180, 202, 184, 222, 245, 270, 218], series2: [56, 68, 62, 59, 75, 60, 85],
+            series3: [32, 48, 37, 52, 71, 92, 63], series4: [74, 52, 49, 56, 62, 70, 41],
+          }),
+          metrics: [218, 85, 63, 41].map((value, i) => ({ label: "Series " + (i + 1), value, change: [12, 7, -6, -4][i] })),
+        }] },
+      },
+      {
+        id: "status", defaults: { title: "Attendance Monitor", description: "Daily attendance in the selected week" }, label: "Status and stacked history",
+        props: { layout: "status", status: "Attendance synced", periods: [
+          {
+            label: "This week", data: seriesRows({ series1: [85, 90, 95, 92, 80, 89, 94], series2: [15, 10, 5, 8, 20, 11, 6] }),
+            metrics: [{ label: "Class size", value: 100 }, { label: "Present today", value: 94 }, { label: "Absent today", value: 6 }],
+          },
+          { label: "Last week", data: seriesRows({ series1: [90, 83, 88, 92, 91, 94, 96], series2: [10, 17, 12, 8, 9, 6, 4] }), metrics: [] },
+        ], series: [{ key: "series1", label: "Present" }, { key: "series2", label: "Absent" }] },
+      },
+      {
+        id: "goal", defaults: { title: "Admissions Goals", description: "Application progress this term" }, label: "Goal and progress meters",
+        props: {
+          layout: "goal", goal: { label: "Enrolled", percent: 78 }, owner: { name: "Alex Morgan", detail: "Admissions lead" },
+          indicators: [{ label: "Applications reviewed", percent: 84 }, { label: "Interviews completed", percent: 56 }],
+          periods: [{ label: "Term", data: [], metrics: [
+            { label: "Applied", value: 800 }, { label: "Accepted", value: 680 }, { label: "Enrolled", value: 624 }, { label: "Waitlisted", value: 42 },
+          ] }],
+        },
+      },
+      {
+        id: "growth", defaults: { title: "Enrollment Growth", description: "New enrollments and withdrawals" }, label: "Growth and target",
+        props: { layout: "growth", goal: { label: "Target", percent: 71 }, series: BALANCE.series,
+          periods: [{ label: "Term", data: BALANCE.data, metrics: [{ label: "Joined", value: 146 }, { label: "Left", value: 75 }] }] },
+      },
+    ],
+    size: { columns: 6, rows: 5 }, minSize: { columns: 4, rows: 4 },
+  },
+};
+
+export const progressChart: CatalogEntry = {
+  id: "progress-chart",
+  title: "Progress chart",
+  description: "Track completion against a target with a progress ring or a segmented gauge.",
+  files: [{ path: "charts/progress-chart.tsx", write: writeProgressChart }],
+  registryDependencies: ["dashboard-foundation"],
+  dependencies: {},
+  compatibility: { projectFiles: [] },
+  ownership: "project",
+  provenance: original(...["01", "03", "21"].map(id => SHADCN_STUDIO + id)),
+  example: `import { ProgressChartCard } from "@/components/acaraje/charts/progress-chart";
+
+export function Example() {
+  return <ProgressChartCard title="Enrollment Target" value={624} target={800} gauge />;
+}
+`,
+  piece: {
+    family: "charts", component: "ProgressChartCard", file: "charts/progress-chart.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Enrollment Target", description: "Students enrolled this term" },
+    samples: { value: 624, target: 800 },
+    variants: [
+      { id: "ring", label: "Progress ring", props: {} },
+      { id: "gauge", label: "Segmented gauge", props: { gauge: true } },
+    ],
+    size: { columns: 2, rows: 3 }, minSize: { columns: 2, rows: 3 },
+  },
+};
+
+export const composedChart: CatalogEntry = {
+  id: "composed-chart",
+  title: "Composed chart",
+  description: "Compare columns and a line on a shared scale or a separate right axis.",
+  files: [{ path: "charts/composed-chart.tsx", write: writeComposedChart }],
+  registryDependencies: ["dashboard-foundation", "cartesian-foundation"],
+  dependencies: RECHARTS,
+  compatibility: { projectFiles: [] },
+  ownership: "project",
+  provenance: original("https://www.highcharts.com/demo/highcharts/combo-dual-axes"),
+  example: `import { ComposedChartCard } from "@/components/acaraje/charts/composed-chart";
+
+export function Example() {
+  return <ComposedChartCard title="Course Completion" secondaryAxis lineUnit="%"
+    data={[{ label: "Entry 1", students: 100, rate: 75 }, { label: "Entry 2", students: 150, rate: 80 }]}
+    bars={[{ key: "students", label: "Students" }]} line={{ key: "rate", label: "Completion" }} />;
+}
+`,
+  piece: {
+    family: "charts", component: "ComposedChartCard", file: "charts/composed-chart.tsx",
+    fields: [TITLE, DESCRIPTION],
+    defaults: { title: "Course Completion", description: "Enrollment and completion rate by term" },
+    variants: [{ id: "bars-and-line", label: "Bars and line", props: { secondaryAxis: true, lineUnit: "%" } }],
+    samples: {
+      data: seriesRows({ students: [210, 265, 240, 315, 294, 380], rate: [65, 72, 89, 74, 82, 91] }),
+      bars: [{ key: "students", label: "Students" }], line: { key: "rate", label: "Completion" },
+    },
+    size: { columns: 5, rows: 3 }, minSize: { columns: 3, rows: 3 },
+  },
+};
+
+export const targetCard: CatalogEntry = {
+  id: "target-card",
+  title: "Target card",
+  description: "A current value, target and percentage with a progress bar.",
+  files: [{ path: "cards/target-card.tsx", write: writeTargetCard }],
+  registryDependencies: ["dashboard-foundation"],
+  dependencies: {},
+  compatibility: { projectFiles: [...BASE_PROJECT_FILES, "components/ui/skeleton.tsx"] },
+  ownership: "project",
+  provenance: original("https://ui.mantine.dev/component/progress-card/"),
+  example: `import { TargetCard } from "@/components/acaraje/cards/target-card";
+
+export function Example() {
+  return <TargetCard title="Enrollment Goal" value={624} target={800} />;
+}
+`,
+  piece: {
+    family: "cards", component: "TargetCard", file: "cards/target-card.tsx",
+    fields: [TITLE], defaults: { title: "Enrollment Goal" },
+    variants: [{ id: "progress", label: "Progress bar", props: {} }],
+    samples: { value: 624, target: 800 },
+    size: { columns: 2, rows: 1 }, minSize: { columns: 2, rows: 1 },
+  },
+};
+
+export const miniGauge: CatalogEntry = {
+  id: "mini-gauge",
+  title: "Mini gauge",
+  description: "A compact circular percentage indicator for a single grid cell.",
+  files: [{ path: "cards/mini-gauge.tsx", write: writeMiniGauge }],
+  registryDependencies: ["progress-chart"],
+  dependencies: {},
+  compatibility: { projectFiles: [...BASE_PROJECT_FILES, "components/ui/skeleton.tsx"] },
+  ownership: "project",
+  provenance: original("https://ui.mantine.dev/component/stats-ring/"),
+  example: `import { MiniGauge } from "@/components/acaraje/cards/mini-gauge";
+
+export function Example() {
+  return <MiniGauge title="Attendance" percent={92} />;
+}
+`,
+  piece: {
+    family: "cards", component: "MiniGauge", file: "cards/mini-gauge.tsx",
+    fields: [TITLE], defaults: { title: "Attendance" },
+    variants: [{ id: "compact-ring", label: "Compact ring", props: {} }],
+    samples: { percent: 92 },
+    size: { columns: 1, rows: 1 }, minSize: { columns: 1, rows: 1 },
   },
 };

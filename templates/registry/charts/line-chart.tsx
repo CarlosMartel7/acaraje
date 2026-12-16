@@ -31,6 +31,7 @@ export interface LineChartProps {
   showGrid?: boolean;
   /** A small trend line without axes, grid or legend. */
   sparkline?: boolean;
+  comparePrevious?: boolean;
   /** Shown when there is more than one series unless set. */
   showLegend?: boolean;
   /** Smooth curves instead of straight segments. */
@@ -50,6 +51,7 @@ export function LineChart({
   height,
   showGrid = true,
   sparkline = false,
+  comparePrevious,
   showLegend,
   curved = true,
   highlightPoints = false,
@@ -84,6 +86,8 @@ export function LineChart({
                 name={s.label}
                 type={curved ? "monotone" : "linear"}
                 stroke={color}
+                strokeDasharray={comparePrevious && index > 0 ? "6 5" : undefined}
+                strokeOpacity={comparePrevious && index > 0 ? 0.55 : 1}
                 strokeWidth={2}
                 dot={highlightPoints ? { r: 4, fill: color, stroke: surfaceStroke, strokeWidth: 2 } : false}
                 activeDot={{ r: 5, stroke: surfaceStroke, strokeWidth: 2 }}

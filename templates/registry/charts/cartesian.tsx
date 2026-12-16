@@ -77,10 +77,11 @@ export interface AxesOptions {
   layout?: "horizontal" | "vertical";
   /** Width reserved for category labels on a vertical layout. */
   categoryWidth?: number;
+  tooltip?: ReactNode;
 }
 
 /** Grid, axes and tooltip for a chart of ChartRows. */
-export function cartesianAxes({ showGrid = true, layout = "horizontal", categoryWidth = 88 }: AxesOptions = {}): ReactNode[] {
+export function cartesianAxes({ tooltip, showGrid = true, layout = "horizontal", categoryWidth = 88 }: AxesOptions = {}): ReactNode[] {
   const valueAxis = { tick: axisTick, tickLine: false, axisLine: false, tickFormatter: formatCompact } as const;
   const categoryAxis = { dataKey: "label", tick: axisTick, tickLine: false, axisLine: false } as const;
   return [
@@ -97,7 +98,7 @@ export function cartesianAxes({ showGrid = true, layout = "horizontal", category
     ) : (
       <YAxis key="y" type="category" {...categoryAxis} width={categoryWidth} />
     ),
-    <Tooltip
+    tooltip ?? <Tooltip
       key="tooltip"
       contentStyle={tooltipStyle}
       labelStyle={tooltipLabelStyle}

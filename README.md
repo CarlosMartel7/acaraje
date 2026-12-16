@@ -801,6 +801,9 @@ delete.
 
 ### Component Registry
 
+Use the [Whiteboard chart guide](docs/whiteboard-chart-guide.md) to match a visual reference
+to its component ID and variant.
+
 The CLI bundles a catalog of dashboard components (charts, cards and blocks) as editable React
 source. `npx acaraje component list` shows the components this CLI version ships, and
 `npx acaraje component add <id...>` copies the ones you name, with the shared files they need,

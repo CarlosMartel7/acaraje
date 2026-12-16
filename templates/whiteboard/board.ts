@@ -68,9 +68,10 @@ export type PlaceResult = { ok: true; board: Board; placement: Placement } | { o
  * otherwise at the largest size down to its minimum that does.
  */
 export function placePiece(board: Board, piece: PieceDefinition, cell: Cell, variantId = piece.variants[0].id): PlaceResult {
+  const min = minimumFor(piece, variantId);
   const widest = Math.min(piece.size.columns, GRID_COLUMNS - cell.column);
-  for (let columns = widest; columns >= piece.minSize.columns; columns--) {
-    for (let rows = piece.size.rows; rows >= piece.minSize.rows; rows--) {
+  for (let columns = widest; columns >= min.columns; columns--) {
+    for (let rows = piece.size.rows; rows >= min.rows; rows--) {
       const rect = { ...cell, columns, rows };
       if (!fits(board, rect)) continue;
       const placement: Placement = {
@@ -78,7 +79,7 @@ export function placePiece(board: Board, piece: PieceDefinition, cell: Cell, var
         pieceId: piece.id,
         variantId,
         ...rect,
-        fields: { ...piece.defaults },
+        fields: fieldsFor(piece, variantId),
         note: "",
       };
       return { ok: true, board: { placements: [...board.placements, placement] }, placement };
@@ -86,12 +87,16 @@ export function placePiece(board: Board, piece: PieceDefinition, cell: Cell, var
   }
   return {
     ok: false,
-    reason: piece.title + " needs at least " + minimumSize(piece) + " of free space from this cell.",
+    reason: piece.title + " needs at least " + minimumSize(piece, variantId) + " of free space from this cell.",
   };
 }
 
-export function minimumSize(piece: PieceDefinition, separator = " by "): string {
-  const { columns, rows } = piece.minSize;
+export function minimumFor(piece: PieceDefinition, variantId = piece.variants[0].id) {
+  return piece.variants.find(variant => variant.id === variantId)?.minSize ?? piece.minSize;
+}
+
+export function minimumSize(piece: PieceDefinition, variantId?: string, separator = " by "): string {
+  const { columns, rows } = minimumFor(piece, variantId);
   return columns + (columns === 1 ? " column" : " columns") + separator + rows + (rows === 1 ? " row" : " rows");
 }
 
@@ -102,8 +107,10 @@ export type MoveResult = { ok: true; board: Board } | { ok: false; reason: strin
  * minimum size or over another piece is rejected, and the board stays as it was.
  */
 export function placeAt(board: Board, piece: PieceDefinition, key: string, rect: Rect): MoveResult {
-  if (rect.columns < piece.minSize.columns || rect.rows < piece.minSize.rows) {
-    return { ok: false, reason: piece.title + " can't be smaller than " + minimumSize(piece) + "." };
+  const variantId = board.placements.find(placement => placement.key === key)?.variantId;
+  const min = minimumFor(piece, variantId);
+  if (rect.columns < min.columns || rect.rows < min.rows) {
+    return { ok: false, reason: piece.title + " can't be smaller than " + minimumSize(piece, variantId) + "." };
   }
   if (rect.row < 0) return { ok: false, reason: "Pieces can't go above the grid's first row." };
   if (rect.column < 0 || rect.column + rect.columns > GRID_COLUMNS) {
@@ -134,6 +141,19 @@ export function resizedTo(placement: Rect, cell: Cell): Rect {
  */
 export function readingOrder<T extends Cell>(placements: T[]): T[] {
   return [...placements].sort((a, b) => a.row - b.row || a.column - b.column);
+}
+
+/** Preserve edited text when switching between layouts with different starter copy. */
+export function fieldsFor(piece: PieceDefinition, variantId: string, previous?: Placement): Record<string, string> {
+  const defaults = (id: string) => ({ ...piece.defaults, ...piece.variants.find(v => v.id === id)?.defaults });
+  const fields = defaults(variantId);
+  if (previous) {
+    const before = defaults(previous.variantId);
+    for (const [name, value] of Object.entries(previous.fields)) {
+      if (value !== before[name]) fields[name] = value;
+    }
+  }
+  return fields;
 }
 
 export function updatePlacement(board: Board, key: string, patch: Partial<Omit<Placement, "key" | "pieceId">>): Board {

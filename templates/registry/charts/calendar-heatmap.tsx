@@ -18,6 +18,7 @@ export interface CalendarHeatmapProps {
   days: CalendarDay[];
   /** Show January through December even when some dates have no data. */
   year?: number;
+  dots?: boolean;
   /** Names the value in tooltips and the accessible list, e.g. "Attendance". */
   valueLabel?: string;
   /** Leave Saturday and Sunday out, as for school days. */
@@ -50,7 +51,7 @@ function visibleDay(day: CalendarDay, year?: number, hideWeekends?: boolean) {
   return (year === undefined || new Date(time).getUTCFullYear() === year) && (!hideWeekends || weekday(time) < 5);
 }
 
-export function CalendarHeatmap({ days, year, valueLabel = "Value", hideWeekends = false, steps = 4, ariaLabel, className }: CalendarHeatmapProps) {
+export function CalendarHeatmap({ days, year, dots, valueLabel = "Value", hideWeekends = false, steps = 4, ariaLabel, className }: CalendarHeatmapProps) {
   const sorted = days.filter(day => visibleDay(day, year, hideWeekends)).sort((a, b) => a.date.localeCompare(b.date));
   if (sorted.length === 0) return null;
   const values = new Map(sorted.map((day) => [toTime(day.date), day.value]));
@@ -101,7 +102,7 @@ export function CalendarHeatmap({ days, year, valueLabel = "Value", hideWeekends
                   <div
                     key={date}
                     data-date={date}
-                    className="aspect-square w-full rounded-[3px]"
+                    className={cn("aspect-square w-full", dots ? "rounded-full" : "rounded-[3px]")}
                     style={{ background: value === undefined ? NO_DATA : calendarShade(stepOf(value), steps) }}
                     title={LONG_DATE.format(time) + ": " + (value === undefined ? "no data" : valueLabel + " " + formatValue(value))}
                   />

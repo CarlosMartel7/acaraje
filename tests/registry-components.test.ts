@@ -38,7 +38,7 @@ function pieceRenders(entries: CatalogEntry[]): Record<string, string> {
     if (!piece) continue;
     const module = `@/${REGISTRY_DIR}/${piece.file.replace(/\.tsx?$/, "")}`;
     for (const variant of piece.variants) {
-      const props = { ...piece.samples, ...variant.props, ...piece.defaults };
+      const props = { ...piece.samples, ...variant.props, ...piece.defaults, ...variant.defaults };
       files[`pieces/${entry.id}-${variant.id}.tsx`] =
         `import { ${piece.component} } from "${module}";\n\n` +
         `export function Piece() {\n  return <${piece.component} ${Object.entries(props).map(([k, v]) => attribute(k, v)).join(" ")} />;\n}\n`;
@@ -164,7 +164,8 @@ describe("the Enrollment Overview starter pieces", () => {
 
   const variantProps = (id: string, variantId: string) => {
     const { defaults, samples, variants } = piece(id);
-    return { ...samples, ...variants.find((variant) => variant.id === variantId)!.props, ...defaults };
+    const variant = variants.find((candidate) => candidate.id === variantId)!;
+    return { ...samples, ...variant.props, ...defaults, ...variant.defaults };
   };
   const props = (tree: any, type: string) => findAll(tree, byType(type)).map((e) => e.props);
 
@@ -489,6 +490,81 @@ describe("the Enrollment Overview starter pieces", () => {
     expect(chartTypes(panels[0])).toEqual(["AreaChart"]);
     expect(findAll(panels[1], byType("dt")).map((e) => textOf(e))).toEqual(["Entry 1", "Entry 2", "Entry 3"]);
     expect(findAll(panels[2], byType("li"))).toHaveLength(5);
+  });
+
+  test("composed charts share categories and target markers read a goal from each row", () => {
+    const { ComposedChartCard } = load("charts/composed-chart.tsx");
+    const input = variantProps("composed-chart", "bars-and-line");
+    const chart = render(ComposedChartCard, input);
+    expect(props(chart, "Bar")[0].dataKey).toBe("students");
+    expect(props(chart, "Line")[0]).toMatchObject({ dataKey: "rate", yAxisId: "line", unit: "%" });
+    expect(props(chart, "YAxis")[1].tickFormatter(75)).toBe("75%");
+    expect(props(render(ComposedChartCard, { ...input, secondaryAxis: false }), "YAxis")).toHaveLength(1);
+    const { BarChartCard } = load("charts/bar-chart.tsx");
+    const targets = render(BarChartCard, variantProps("bar-chart", "target-markers"));
+    expect(props(targets, "ComposedChart")[0].layout).toBe("vertical");
+    expect(props(targets, "Line")[0]).toMatchObject({ dataKey: "target", strokeWidth: 0 });
+    expect(textOf(targets)).toContain("Enrolled 85, Target 100");
+  });
+
+  test("compact targets retain overachievement and mini gauges fit a single cell", () => {
+    const { TargetCard } = load("cards/target-card.tsx");
+    expect(piece("target-card").minSize).toEqual({ columns: 2, rows: 1 });
+    const target = render(TargetCard, { title: "Goal", value: 125, target: 100 });
+    expect(textOf(target)).toContain("125%");
+    expect(findAll(target, e => e.props.role === "progressbar")[0].props["aria-valuenow"]).toBe(100);
+    expect(textOf(render(TargetCard, { title: "Goal", value: 4, target: 0 }))).toContain("No target set");
+    const { MiniGauge } = load("cards/mini-gauge.tsx");
+    expect(piece("mini-gauge").minSize).toEqual({ columns: 1, rows: 1 });
+    const mini = render(MiniGauge, variantProps("mini-gauge", "compact-ring"));
+    expect(props(mini, "circle")[1].strokeDasharray).toBe("92 100");
+  });
+
+  test("bar totals and their pie tooltip use the same contributions", () => {
+    const { BarChartCard, CompositionTooltip } = load("charts/bar-chart.tsx");
+    const input = variantProps("bar-chart", "composition");
+    const chart = render(BarChartCard, input);
+    const row = props(chart, "BarChart")[0].data[0];
+    expect(row.__total).toBe(420);
+    expect(props(chart, "Bar")).toHaveLength(1);
+    const tip = render(CompositionTooltip, { row, series: input.series });
+    expect(textOf(tip)).toContain("42.9%");
+    expect(textOf(tip)).toContain("33.3%");
+    expect(textOf(render(BarChartCard, variantProps("bar-chart", "percentage-ranking")))).toContain("99%");
+  });
+
+  test("distribution tabs and funnel stages show shares of the correct totals", () => {
+    const { DistributionChartCard } = load("charts/distribution-chart.tsx");
+    const chart = render(DistributionChartCard, variantProps("distribution-chart", "tabbed-donut"));
+    expect(props(chart, "TabsTrigger").map(p => p.value)).toEqual(["Program", "Campus"]);
+    expect(findAll(chart, byType("table")).map(textOf)).toEqual([expect.stringContaining("35%"), expect.stringContaining("54%")]);
+    const { FunnelChartCard } = load("charts/funnel-chart.tsx");
+    const funnel = render(FunnelChartCard, variantProps("funnel-chart", "tapered"));
+    expect(textOf(funnel)).toContain("Stage 5 · 17.5%");
+    expect(findAll(funnel, e => e.props.style?.clipPath?.startsWith("polygon"))).toHaveLength(5);
+  });
+
+  test("gauge and ring use the same goal and handle missing and exceeded targets", () => {
+    const { ProgressChartCard } = load("charts/progress-chart.tsx");
+    const input = variantProps("progress-chart", "gauge");
+    const gauge = render(ProgressChartCard, input);
+    expect(props(gauge, "line")).toHaveLength(36);
+    expect(textOf(gauge)).toContain("78%");
+    expect(textOf(render(ProgressChartCard, { ...input, target: 0 }))).toContain("No data");
+    expect(textOf(render(ProgressChartCard, { ...input, target: 600 }))).toContain("24 above target");
+  });
+
+  test("reports include the period, goal and series summaries", () => {
+    const { PerformanceBlock } = load("blocks/performance-block.tsx");
+    const periods = render(PerformanceBlock, variantProps("performance-block", "periods"));
+    expect(props(periods, "TabsTrigger").map(p => p.value)).toEqual(["7 days", "30 days", "Year"]);
+    expect(props(periods, "LineChart").map(p => p.data[0].series1)).toEqual([440, 360, 210]);
+    const goal = render(PerformanceBlock, variantProps("performance-block", "goal"));
+    expect(props(goal, "circle")[1].strokeDasharray).toBe("78 100");
+    const { ChartTableBlock } = load("blocks/chart-table-block.tsx");
+    const table = render(ChartTableBlock, variantProps("chart-table-block", "series-summary"));
+    expect(props(table, "tr")).toHaveLength(4);
+    expect(props(table, "Line")).toHaveLength(3);
   });
 
   test("a sixth series gets the neutral Other color instead of reusing the first", () => {
