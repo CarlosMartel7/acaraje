@@ -9,6 +9,7 @@ const GraphDefinition = imp("t:GraphDefinition@@/lib/graph/contract");
 const GraphRequest = imp("t:GraphRequest@@/lib/graph/contract");
 const GraphResult = imp("t:GraphResult@@/lib/graph/contract");
 const GraphPage = imp("t:GraphPage@@/lib/graph/contract");
+const GraphConnection = imp("t:GraphConnection@@/lib/graph/contract");
 const GraphNode = imp("t:GraphNode@@/lib/graph/contract");
 const GraphEdge = imp("t:GraphEdge@@/lib/graph/contract");
 const GraphLink = imp("t:GraphLink@@/lib/graph/contract");
@@ -77,6 +78,18 @@ async function graphEdges(graph: ${GraphDefinition}, loaded: ${GraphNode}[]): Pr
   return { edges: [...found.values()], partial: false };
 }
 
+async function addDialPositions(graph: ${GraphDefinition}, scope: ${Scope}, list: ${GraphNode}[]) {
+  if (graph.dial?.enabled && list.length) {
+    const loaded = new Map(list.map(node => [node.id, node]));
+    const positions = await db.overview(graph, scope, { ids: list.map((node) => node.id) });
+    for (const row of positions) {
+      const key = ${idText}(row.id);
+      const node = key === null ? undefined : loaded.get(key);
+      if (node) Object.assign(node, dialPosition(row));
+    }
+  }
+}
+
 async function expand(graph: ${GraphDefinition}, id: ${GraphId}, scope: ${Scope}): Promise<${GraphPage}> {
   const fields = ${nodeFields}(graph);
   const [record] = await db.list(graph, fields, scope, 1, undefined, id);
@@ -117,21 +130,36 @@ async function expand(graph: ${GraphDefinition}, id: ${GraphId}, scope: ${Scope}
     }
   }
   const list = [...loaded.values()];
-  if (graph.dial?.enabled) {
-    const positions = await db.overview(graph, scope, { ids: list.map((node) => node.id) });
-    for (const row of positions) {
-      const key = ${idText}(row.id);
-      const node = key === null ? undefined : loaded.get(key);
-      if (node) Object.assign(node, dialPosition(row));
-    }
-  }
+  await addDialPositions(graph, scope, list);
   const connected = await graphEdges(graph, list);
   return { nodes: list, edges: connected.edges, links, groups: [], partial: partial || connected.partial };
 }
 
+export async function connectGraph(input: ${GraphConnection}) {
+  const graph = graphs.find(candidate => candidate.id === input.graph);
+  const edge = graph?.edges[input.relation];
+  if (!graph || !edge) throw new ${GraphRequestError}(400, "Choose a configured relationship.");
+  const source = ${toId}(input.source, graph.idKind);
+  const target = ${toId}(input.target, graph.idKind);
+  if (source === null || target === null || source === target) throw new ${GraphRequestError}(400, "Choose two different records.");
+  const group = ${groupId}(graph, input.group);
+  const scope = { group: group === undefined ? undefined : ${toId}(group, graph.group!.idKind)! };
+  const [from, to] = edge.direction === "outgoing" ? [source, target] : [target, source];
+  for (const id of [from, to]) {
+    if (!(await db.list(graph, ["id"], scope, 1, undefined, id)).length)
+      throw new ${GraphRequestError}(404, "A record is unavailable in this group.");
+  }
+  try {
+    await db.connect(graph, edge.relation, from, to);
+  } catch {
+    throw new ${GraphRequestError}(400, "Cannot add this link. Check for an existing relationship or required fields on the join table.");
+  }
+  return { linked: true };
+}
+
 export async function readGraph(request: ${GraphRequest}): Promise<${GraphResult}> {
   if (request.action === "list") return { action: "list", graphs: graphs.map((graph) => ({
-    id: graph.id, label: graph.label, model: graph.model, grouped: !!graph.group, columnField: graph.layout?.columnField,
+    id: graph.id, label: graph.label, model: graph.model, grouped: !!graph.group, relations: graph.edges.map(edge => edge.outgoingLabel), columnField: graph.layout?.columnField,
     sectors: graph.dial?.enabled ? graph.dial.sectors : undefined,
     limits: { nodes: graph.limits.nodes, edges: graph.limits.edges, depth: graph.limits.depth },
   })) };
@@ -167,6 +195,7 @@ export async function readGraph(request: ${GraphRequest}): Promise<${GraphResult
       ...dialPosition(row),
     }];
   }) : nodes(graph, rows.slice(0, take));
+  if (!overview) await addDialPositions(graph, scope, loaded);
   const connected = await graphEdges(graph, loaded);
   const groups = graph.group ? await db.groups(graph, graph.limits.groups + 1) : [];
   const available = graph.group ? choices(groups.slice(0, graph.limits.groups), graph.group.labelField) : [];

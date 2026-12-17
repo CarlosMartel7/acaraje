@@ -117,12 +117,7 @@ describe("the Export panel", () => {
   }
   const addMetric = (view: any) => {
     view.find(label("Add a piece at column 1, row 1"), "cell").props.onClick();
-    view
-      .find(
-        (e: Element) => e.type === "button" && textOf(e.children.find((child) => typeof child !== "string" && child.type === "span")).startsWith("Metric card"),
-        "metric",
-      )
-      .props.onClick();
+    view.find(label("Add Metric card"), "metric").props.onClick();
   };
 
   test("suggests page-1, shows the target path, and waits for a piece", () => {

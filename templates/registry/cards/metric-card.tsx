@@ -20,6 +20,7 @@ export interface MetricCardProps {
   changeLabel?: string;
   /** Set when a decrease is the good outcome. */
   invertChange?: boolean;
+  compact?: boolean;
   icon?: LucideIcon;
   loading?: boolean;
   error?: string;
@@ -33,11 +34,28 @@ export function MetricCard({
   change,
   changeLabel,
   invertChange,
+  compact = false,
   icon: Icon,
   loading = false,
   error,
   className,
 }: MetricCardProps) {
+  if (compact) {
+    return (
+      <Card className={cn("flex h-full min-h-0 flex-col justify-center gap-0.5 overflow-hidden px-2", className)} aria-busy={loading || undefined}>
+        <p className="truncate text-xs font-medium text-muted-foreground" title={title}>{title}</p>
+        {loading ? <Skeleton className="h-6 w-2/3" /> : error ? (
+          <p role="alert" className="truncate text-xs text-destructive" title={error}>{error}</p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-x-2" title={[description, changeLabel].filter(Boolean).join(" · ")}>
+            <p className="max-w-full truncate text-xl font-semibold tracking-tight tabular-nums" title={formatValue(value)}>{formatValue(value)}</p>
+            {change !== undefined ? <ChangeIndicator change={change} invert={invertChange} /> : null}
+            <span className="sr-only">{changeLabel} {description}</span>
+          </div>
+        )}
+      </Card>
+    );
+  }
   return (
     <Card className={cn("flex h-full min-h-0 flex-col justify-between gap-3 p-5", className)} aria-busy={loading || undefined}>
       <div className="flex items-start justify-between gap-3">

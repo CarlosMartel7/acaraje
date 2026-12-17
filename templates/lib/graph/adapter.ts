@@ -15,6 +15,7 @@ export type Related = { source: GraphId; target: GraphId };
 export type DialRows = { limit: number; sector?: string } | { ids: string[] };
 
 export interface Adapter {
+  connect(graph: ${GraphDefinition}, relation: ${Relation}, source: GraphId, target: GraphId): Promise<void>;
   overview(graph: ${GraphDefinition}, scope: Scope, selection: DialRows): Promise<Row[]>;
   list(graph: ${GraphDefinition}, fields: string[], scope: Scope, limit: number, search?: string, id?: GraphId): Promise<Row[]>;
   groups(graph: ${GraphDefinition}, limit: number, id?: GraphId): Promise<Row[]>;

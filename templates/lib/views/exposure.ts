@@ -23,7 +23,7 @@ export const DEFAULT_VIEW_EXPOSURE = `${JSON.stringify({ removed: [] }, null, 2)
 export const writeViewExposure = () => code`
 /** Whether this server may manage the panel's views: only one started with next dev. */
 export function localPanel(): boolean {
-  return process.env.NODE_ENV === "development";
+  return process.env.NODE_ENV === "development" && (process.env.ACARAJE_DEV_TOOLS ?? "true") === "true";
 }
 
 function filePath(): string {

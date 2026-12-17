@@ -5,7 +5,7 @@ export const writeWhiteboardInspector = registrySource(`
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { Placement } from "./board";
+import { fieldsFor, minimumFor, minimumSize, type Placement } from "./board";
 import type { PieceDefinition } from "./pieces";
 
 export interface InspectorProps {
@@ -40,16 +40,20 @@ export function Inspector({ placement, piece, onChange, onRemove, onClose }: Ins
           <label htmlFor={id("variant")} className="text-xs font-medium">
             Variant
           </label>
-          <Select value={placement.variantId} onValueChange={(variantId: string) => onChange({ variantId })}>
+          <Select value={placement.variantId} onValueChange={(variantId: string) => onChange({ variantId, fields: fieldsFor(piece, variantId, placement) })}>
             <SelectTrigger id={id("variant")}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {piece.variants.map((variant) => (
-                <SelectItem key={variant.id} value={variant.id}>
-                  {variant.label}
-                </SelectItem>
-              ))}
+              {piece.variants.map((variant) => {
+                const min = minimumFor(piece, variant.id);
+                const tooSmall = placement.columns < min.columns || placement.rows < min.rows;
+                return (
+                  <SelectItem key={variant.id} value={variant.id} disabled={tooSmall}>
+                    {variant.label}{tooSmall ? " · Needs " + minimumSize(piece, variant.id, " × ") : ""}
+                  </SelectItem>
+                );
+              })}
             </SelectContent>
           </Select>
         </div>

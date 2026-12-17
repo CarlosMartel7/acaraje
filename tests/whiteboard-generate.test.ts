@@ -81,16 +81,24 @@ describe("a generated Whiteboard instance", () => {
     });
     const { default: Layout } = loadRegistryModule(dir, "app/school-admin/whiteboard/layout.tsx", { "next/navigation": { notFound } });
     const env = process.env as Record<string, string | undefined>;
+    const tools = env.ACARAJE_DEV_TOOLS;
     const original = env.NODE_ENV;
     try {
+      env.ACARAJE_DEV_TOOLS = "true";
       env.NODE_ENV = "production";
       expect(() => render(Layout, { children: "Exported page" })).toThrow("NEXT_NOT_FOUND");
       env.NODE_ENV = "development";
+      delete env.ACARAJE_DEV_TOOLS;
+      expect(textOf(render(Layout, { children: "Exported page" }))).toBe("Exported page");
+      env.ACARAJE_DEV_TOOLS = "false";
+      expect(() => render(Layout, { children: "Exported page" })).toThrow("NEXT_NOT_FOUND");
+      env.ACARAJE_DEV_TOOLS = "true";
       expect(textOf(render(Layout, { children: "Exported page" }))).toBe("Exported page");
     } finally {
+      if (tools === undefined) delete env.ACARAJE_DEV_TOOLS; else env.ACARAJE_DEV_TOOLS = tools;
       env.NODE_ENV = original;
     }
-    expect(notFound).toHaveBeenCalledTimes(1);
+    expect(notFound).toHaveBeenCalledTimes(2);
   });
 
   test("is never written over an existing folder", () => {

@@ -47,6 +47,9 @@ export interface PieceField {
 
 /** A selectable variant: props that change how the same component encodes or composes its data. */
 export interface PieceVariant {
+  minSize?: PieceSize;
+  /** Initial copy for this layout, used only while a field still has its default value. */
+  defaults?: Record<string, string>;
   id: string;
   label: string;
   props: JsonObject;
@@ -229,6 +232,16 @@ function validatePiece(entry: CatalogEntry, piece: WhiteboardPiece): string[] {
     if (!ENTRY_ID_PATTERN.test(variant.id)) issues.push(`${where}.variants: "${variant.id}" must use lowercase letters, digits and hyphens`);
     if (variantIds.has(variant.id)) issues.push(`${where}.variants repeats "${variant.id}"`);
     variantIds.add(variant.id);
+    if (variant.minSize) {
+      const path = `${where}.variants.${variant.id}.minSize`;
+      issues.push(...validateSize(variant.minSize, path));
+      if (variant.minSize.columns > piece.size.columns || variant.minSize.rows > piece.size.rows) {
+        issues.push(`${path} must not exceed size`);
+      }
+    }
+    for (const [prop, value] of Object.entries(variant.defaults ?? {})) {
+      if (!props.has(prop) || typeof value !== "string") issues.push(`${where}.variants: "${variant.id}" has invalid default "${prop}"`);
+    }
     for (const prop of Object.keys(variant.props)) {
       if (props.has(prop)) issues.push(`${where}.variants: "${variant.id}" overrides the editable field "${prop}"`);
     }

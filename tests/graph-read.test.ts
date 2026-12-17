@@ -123,6 +123,8 @@ function graphRequest(dir: string, api: "rest" | "trpc", database: Record<string
 
 async function checkGraph(request: ReturnType<typeof graphRequest>) {
   const graph = "subjects";
+  const tree = await request({ action: "initial", graph: "dial", group: "1" });
+  expect(tree.page.nodes[0]).toMatchObject({ id: "1", category: "1", sectorKey: "1" });
   const overview = await request({ action: "overview", graph: "dial", group: "1" });
   expect(overview.page.nodes.map((n: { id: string }) => n.id)).toEqual(["1", "2", "3"]);
   expect(overview.page.nodes[0]).toEqual({ id: "1", title: "Foundations", fields: [], sectorKey: "1", category: "1", level: "1" });
@@ -205,6 +207,61 @@ describe("generated bounded graph queries", () => {
     }
   });
 
+  test("SQL direct and reverse links preserve an existing parent", async () => {
+    const dir = generate("rest", "pure-sql");
+    const { db } = createSqliteKysely(graphSql + fixtures + "ALTER TABLE Subject ADD COLUMN parentId INTEGER REFERENCES Subject(id);");
+    try {
+      const graph = loadGeneratedModule(dir, "lib/graph/config.json")[0];
+      const adapter = loadGeneratedModule(dir, "lib/graph/database.ts", { "@/lib/db": { db } }).graphAdapter;
+      const parent = { kind: "sql", target: "Subject", pairs: [{ from: "parentId", to: "id" }] };
+      await adapter.connect(graph, parent, 1, 2);
+      await adapter.connect(graph, { ...parent, reverse: true, pairs: [{ from: "id", to: "parentId" }] }, 1, 3);
+      await expect(adapter.connect(graph, parent, 1, 3)).rejects.toThrow();
+      const rows = await db.selectFrom("Subject").select(["id", "parentId"]).orderBy("id").execute();
+      expect(rows.slice(0, 3)).toEqual([{ id: 1, parentId: 2 }, { id: 2, parentId: null }, { id: 3, parentId: 1 }]);
+    } finally { await db.destroy(); }
+  });
+
+  test("Prisma connects the configured inverse without replacing a singular link", async () => {
+    const dir = generate("trpc", "prisma");
+    const update = jest.fn();
+    const prisma = { subject: { update } };
+    const adapter = loadGeneratedModule(dir, "lib/graph/database.ts", { "@/lib/prisma": { prisma } }).graphAdapter;
+    const graph = loadGeneratedModule(dir, "lib/graph/config.json")[0];
+    await adapter.connect(graph, graph.edges[0].relation, 1, 2);
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 1, needs: { none: { id: 2 } } }, data: { needs: { connect: { id: 2 } } }, select: { id: true },
+    });
+    await adapter.connect(graph, { kind: "prisma", field: "children", inverse: "parent", many: true, inverseMany: false }, 2, 3);
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 3, parent: null }, data: { parent: { connect: { id: 2 } } }, select: { id: true },
+    });
+  });
+
+  test.each(["rest", "trpc"] as const)("%s saves only valid graph links inside the chosen group", async api => {
+    const dir = generate(api, "pure-sql");
+    const { db } = createSqliteKysely(graphSql + fixtures);
+    try {
+      const stubs = { "@/lib/db": { db }, "@/lib/auth/require-auth": auth(true), "next/server": nextServerStub,
+        "@trpc/server": { TRPCError: TRPCErrorStub }, "@/server/trpc/init": trpcRouterStub() };
+      const input = { graph: "subjects", group: "1", source: "2", target: "1", relation: 0 };
+      const connect = api === "trpc" ? loadGeneratedModule(dir, "server/trpc/routers/graph.ts", stubs).graphRouter.connect.call
+        : async (data: typeof input) => {
+          const result = await loadGeneratedModule(dir, "app/api/graph/route.ts", stubs).POST({ json: async () => data });
+          if (result.status !== 200) throw Error(result.body.error);
+          return result.body;
+        };
+      await expect(connect(input)).resolves.toEqual({ linked: true });
+      await expect(connect(input)).rejects.toThrow();
+      await expect(connect({ ...input, target: "5" })).rejects.toThrow();
+      await expect(connect({ ...input, target: "2" })).rejects.toThrow();
+      await expect(connect({ ...input, relation: 8 })).rejects.toThrow();
+      const rows = await db.selectFrom("Prerequisite").selectAll().execute();
+      expect(rows).toHaveLength(7);
+      expect(rows).toContainEqual({ subjectId: 2, neededId: 1 });
+    } finally { await db.destroy(); }
+  });
+
   test.each(["rest", "trpc"] as const)("%s preserves cycles, honors groups and finds records beyond the first page", async (api) => {
     const dir = generate(api, "pure-sql");
     const { db } = createSqliteKysely(graphSql + fixtures);
@@ -271,6 +328,7 @@ describe("generated bounded graph queries", () => {
     const route = loadGeneratedModule(dir, "app/api/graph/route.ts", {
       "@/lib/db": {}, "@/lib/auth/require-auth": auth(false), "next/server": nextServerStub,
     });
+    expect(await route.POST({})).toEqual({ status: 401 });
     expect(await route.GET({ url: "invalid" })).toEqual({ status: 401 });
     for (const action of ["overview", "expand"]) {
       expect(await route.GET({ url: "http://localhost/api/graph?graph=dial&action=" + action })).toEqual({ status: 401 });
@@ -319,8 +377,9 @@ describe("generated bounded graph queries", () => {
     const raw = jest.fn(async () => [{ id: 1, title: "Foundations" }]);
     const connection = { subject: { findMany: read }, $queryRawUnsafe: raw };
     const prisma = { ...connection, $transaction: (readSnapshot: (tx: typeof connection) => unknown) => readSnapshot(connection) };
-    const excluded = { router: (procedures: unknown) => procedures, protectedProcedure: { input: () => ({ query: () => ({ call: () => { throw Error("unauthorized"); } }) }) } };
+    const excluded = { router: (procedures: unknown) => procedures, protectedProcedure: { input: () => ({ mutation: () => ({ call: () => { throw Error("unauthorized"); } }), query: () => ({ call: () => { throw Error("unauthorized"); } }) }) } };
     const router = loadGeneratedModule(dir, "server/trpc/routers/graph.ts", { "@/lib/prisma": { prisma }, "@/server/trpc/init": excluded, "@trpc/server": { TRPCError: TRPCErrorStub } });
+    expect(() => router.graphRouter.connect.call({})).toThrow("unauthorized");
     expect(() => router.graphRouter.read.call({ action: "initial", graph: "subjects" })).toThrow("unauthorized");
     expect(() => router.graphRouter.read.call({ action: "overview", graph: "dial" })).toThrow("unauthorized");
     expect(read).not.toHaveBeenCalled();
@@ -388,6 +447,11 @@ prismaTest.each(["rest", "trpc"] as const)("Prisma SQLite exercises the generate
     await prisma.formation.create({ data: { id: 3, name: longText, subjects: { connect: [{ id: 7 }] } } });
     await prisma.subject.update({ where: { id: 2 }, data: { needs: { connect: [{ id: 7 }] } } });
     await checkDatabaseExcerpts(dir, { "@/lib/prisma": { prisma } });
+    const { connectGraph } = loadGeneratedModule(dir, "lib/graph/read.ts", { "@/lib/prisma": { prisma } });
+    const link = { graph: "subjects", source: "2", target: "1", relation: 0 };
+    await expect(connectGraph(link)).resolves.toEqual({ linked: true });
+    await expect(connectGraph(link)).rejects.toThrow();
+    expect(await prisma.subject.count({ where: { id: 2, needs: { some: { id: 1 } } } })).toBe(1);
   } finally {
     await prisma.$disconnect();
   }

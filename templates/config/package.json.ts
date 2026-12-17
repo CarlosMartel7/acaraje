@@ -42,8 +42,6 @@ const packageJson = {
   dependencies: {
     "@base-ui/react": "^1.9.0",
     // Lays out the Models diagram (lib/schema-diagram-layout.ts); ships its own types.
-    "sigma": "^3.0.3",
-    "graphology": "^0.26.0",
     "@dagrejs/dagre": "^3.1.4",
     "@faker-js/faker": "^10.3.0",
     "@google-cloud/storage": "^7.21.0",

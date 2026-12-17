@@ -23,8 +23,9 @@ export function hasGraphDialSupport(baseDir: string, api: ApiLayer): boolean {
       && fs.existsSync(file(api === "rest" ? "app/api/graph/route.ts" : "server/trpc/routers/graph.ts"))
       && fs.existsSync(file("components/routes/graph/dial.tsx"))
       && fs.existsSync(file("lib/graph/dial.ts"))
-      && typeof dependencies?.sigma === "string"
-      && typeof dependencies?.graphology === "string";
+      && typeof dependencies?.["@xyflow/react"] === "string"
+      && (!fs.readFileSync(file("components/routes/graph/dial.tsx"), "utf8").includes('from "sigma"')
+        || (typeof dependencies?.sigma === "string" && typeof dependencies?.graphology === "string"));
   } catch {
     return false;
   }
