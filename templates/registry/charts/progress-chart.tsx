@@ -39,10 +39,10 @@ export interface ProgressChartCardProps extends DashboardCardState {
   className?: string;
 }
 
-export function ProgressChartCard({ value, target, gauge, ...card }: ProgressChartCardProps) {
+export function ProgressChartCard({ value, target, gauge, loading, ...card }: ProgressChartCardProps) {
   const percent = target > 0 ? Math.round(value / target * 100) : 0;
   return (
-    <DashboardCard {...card} empty={card.empty ?? target <= 0}>
+    <DashboardCard {...card} loading={loading} empty={card.empty ?? target <= 0}>
       <div className="my-auto space-y-2 text-center">
         <ProgressRing label="Complete" percent={percent} gauge={gauge} />
         <p className="text-sm tabular-nums">{formatValue(value)} of {formatValue(target)}</p>

@@ -54,9 +54,9 @@ export interface ComposedChartCardProps extends Omit<ComposedChartProps, "height
   description?: string;
 }
 
-export function ComposedChartCard({ data, bars, line, secondaryAxis, lineUnit, ...card }: ComposedChartCardProps) {
+export function ComposedChartCard({ data, bars, line, secondaryAxis, lineUnit, loading, ...card }: ComposedChartCardProps) {
   return (
-    <DashboardCard {...card} empty={card.empty ?? !data.length}>
+    <DashboardCard {...card} loading={loading} empty={card.empty ?? !data.length}>
       <ComposedChart ariaLabel={card.title} {...{ data, bars, line, secondaryAxis, lineUnit }} />
     </DashboardCard>
   );

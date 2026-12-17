@@ -67,9 +67,9 @@ function Distribution({ items, label, donut }: { items: Segment[]; label: string
   );
 }
 
-export function DistributionChartCard({ groups, donut, ...card }: DistributionChartCardProps) {
+export function DistributionChartCard({ groups, donut, loading, ...card }: DistributionChartCardProps) {
   return (
-    <DashboardCard {...card} empty={card.empty ?? !groups.some(group => group.items.length)}>
+    <DashboardCard {...card} loading={loading} empty={card.empty ?? !groups.some(group => group.items.length)}>
       {groups.length > 1 ? (
         <Tabs defaultValue={groups[0].label}>
           <TabsList>{groups.map(group => <TabsTrigger key={group.label} value={group.label}>{group.label}</TabsTrigger>)}</TabsList>
