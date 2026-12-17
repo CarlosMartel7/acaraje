@@ -23,7 +23,9 @@ export function useStorageConfig() {
 
 export function useDriveFolders() {
   const trpc = ${useTRPC}();
-  return ${useQuery}(trpc.drive.folders.queryOptions());
+  // A storage failure is reported once, with the route's message (e.g. start the emulator);
+  // retrying an unreachable store only keeps the page loading for longer.
+  return ${useQuery}(trpc.drive.folders.queryOptions(undefined, { retry: false }));
 }
 
 export function useCreateDriveFolder() {
@@ -56,7 +58,7 @@ export function useDriveContents(prefix: string) {
   // Same typing as the REST hook: lastModified is declared a Date in Storage.FileEntry, though it
   // arrives as an ISO string over JSON in both flavors.
   return ${useQuery}(
-    trpc.drive.contents.queryOptions({ prefix }, { select: (data) => data as unknown as Storage.FolderContentsResult }),
+    trpc.drive.contents.queryOptions({ prefix }, { select: (data) => data as unknown as Storage.FolderContentsResult, retry: false }),
   );
 }
 

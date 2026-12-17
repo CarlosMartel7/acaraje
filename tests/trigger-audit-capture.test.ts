@@ -469,7 +469,7 @@ describe("server", () => {
     const { prepareTriggerProposal, proposalRequestSchema } = store(dir, database);
     const request = proposalRequestSchema.parse({ input: { operation: "audit", table: "Product", capture: DETAILED }, save: true });
 
-    const saved = await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal(request, { projectDir: dir }));
+    const saved = await withEnv({ NODE_ENV: "development", ACARAJE_DEV_TOOLS: "true", DATABASE_URL }, () => prepareTriggerProposal(request, { projectDir: dir }));
     expect(saved.ok).toBe(true);
     expect(saved.review.proposal).toMatchObject({ kind: "audit", operation: "enable", target: { dialect: "sqlite", database: "dev.db" } });
     const file = JSON.parse(fs.readFileSync(path.join(dir, saved.review.saved.file), "utf-8"));
@@ -485,7 +485,7 @@ describe("server", () => {
     const noTable = auditDatabaseStub([]);
     const { prepareTriggerProposal } = store(dir, noTable);
     const run = (capture: Triggers.AuditCaptureSettings | null) =>
-      withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal({ input: { operation: "audit", table: "Product", capture }, save: false }, { projectDir: dir }));
+      withEnv({ NODE_ENV: "development", ACARAJE_DEV_TOOLS: "true", DATABASE_URL }, () => prepareTriggerProposal({ input: { operation: "audit", table: "Product", capture }, save: false }, { projectDir: dir }));
 
     const refused = await run({ ...DETAILED, mode: "Summary" });
     expect(refused).toMatchObject({ ok: false, status: 400 });

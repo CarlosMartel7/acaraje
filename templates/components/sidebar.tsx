@@ -29,7 +29,7 @@ const useViews = imp("useViews@@/query/hooks/use-views")
 const viewHref = imp("viewHref@@/lib/views/paths")
 const viewLabel = imp("viewLabel@@/lib/views/paths")
 
-export const writeSidebarComponent = () => code`
+export const writeSidebarComponent = (accounts = false) => code`
 const navItemClassName = (isActive: boolean) =>
   ${cn}(
     "group flex h-[38px] items-center gap-3 rounded-lg px-3 text-[13px] transition-colors",
@@ -60,39 +60,60 @@ function NavLink({ href, label, icon: Icon, count, pathname }: { href: string; l
   );
 }
 
-/** A top-level nav item whose children (CRUD models, Drive pages) expand underneath it. */
+/**
+ * A top-level nav item whose children (CRUD models, Drive pages, Audit pages) expand underneath it.
+ * With \`href\` its label links to that page; without it the whole row only expands and collapses.
+ * It counts as active, and starts open, on its own page or on any of \`paths\`.
+ */
 function NavGroup({
   href,
+  paths = [],
   label,
   icon: Icon,
   pathname,
   children,
 }: {
-  href: string;
+  href?: string;
+  paths?: string[];
   label: string;
   icon: ${LucideIcon};
   pathname: string;
   children: React.ReactNode;
 }) {
-  const isActive = isWithin(pathname, href);
+  const isActive = [...(href ? [href] : []), ...paths].some((path) => isWithin(pathname, path));
   const [open, setOpen] = ${useState}(isActive);
+  const toggleLabel = \`\${open ? "Collapse" : "Expand"} \${label}\`;
+  const chevron = <${ChevronDown} className={${cn}("h-3.5 w-3.5 transition-transform duration-200", open && "rotate-180")} />;
   return (
     <div>
-      <div className={${cn}(navItemClassName(isActive), "pr-1")}>
-        <${Link} href={href} className="flex h-full flex-1 items-center gap-3" aria-current={pathname === href ? "page" : undefined}>
-          <Icon className="h-4 w-4 flex-shrink-0" />
-          <span className="flex-1 truncate">{label}</span>
-        </${Link}>
+      {href ? (
+        <div className={${cn}(navItemClassName(isActive), "pr-1")}>
+          <${Link} href={href} className="flex h-full flex-1 items-center gap-3" aria-current={pathname === href ? "page" : undefined}>
+            <Icon className="h-4 w-4 flex-shrink-0" />
+            <span className="flex-1 truncate">{label}</span>
+          </${Link}>
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            aria-label={toggleLabel}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+          >
+            {chevron}
+          </button>
+        </div>
+      ) : (
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          aria-label={\`\${open ? "Collapse" : "Expand"} \${label}\`}
-          className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+          className={${cn}(navItemClassName(isActive), "w-full pr-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50")}
         >
-          <${ChevronDown} className={${cn}("h-3.5 w-3.5 transition-transform duration-200", open && "rotate-180")} />
+          <Icon className="h-4 w-4 flex-shrink-0" />
+          <span className="flex-1 truncate">{label}</span>
+          <span className="flex h-8 w-8 items-center justify-center text-muted-foreground">{chevron}</span>
         </button>
-      </div>
+      )}
       {open && <div className="my-1 ml-[22px] space-y-0.5 border-l border-sidebar-border pl-3">{children}</div>}
     </div>
   );
@@ -154,6 +175,8 @@ export function Sidebar() {
   const provider = schemaData?.datasource?.provider ?? "postgresql";
   const driveHref = ${acarajePath}("/drive");
   const driveViewHref = ${acarajePath}("/drive/view");
+  const auditLogsHref = ${acarajePath}("/audit");
+  const auditTriggersHref = ${acarajePath}("/audit-triggers");
 
   return (
     <aside className="flex min-h-0 w-64 flex-shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-3.5 py-4 text-sidebar-foreground">
@@ -165,21 +188,9 @@ export function Sidebar() {
       </${Link}>
 
       <nav className="sidebar-scroll -mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-1 pb-4" aria-label="Main">
+        <p className="mx-3 mb-2 mt-1 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground">DATA</p>
         <div className="space-y-0.5">
-          <NavLink href={${acarajePath}("/dashboard")} label="Overview" icon={${LayoutDashboard}} pathname={pathname} />
-        </div>
-
-        <p className="mx-3 mb-2 mt-[18px] text-[10px] font-semibold tracking-[0.14em] text-muted-foreground">SCHEMA</p>
-        <div className="space-y-0.5">
-          <NavLink href={${acarajePath}("/schemas")} label="Models" icon={${Table2}} count={schemaData?.models?.length} pathname={pathname} />
-          <NavLink href={${acarajePath}("/relations")} label="Relations" icon={${GitBranch}} count={relationsData?.relations?.length} pathname={pathname} />
-          <NavLink href={${acarajePath}("/routines")} label="Functions & Procedures" icon={${Braces}} pathname={pathname} />
-          <NavLink href={${acarajePath}("/triggers")} label="Triggers" icon={${Zap}} pathname={pathname} />
-          <NavLink href={${acarajePath}("/audit-triggers")} label="Audit Triggers" icon={${ShieldCheck}} pathname={pathname} />
-        </div>
-
-        <p className="mx-3 mb-2 mt-[18px] text-[10px] font-semibold tracking-[0.14em] text-muted-foreground">DATA</p>
-        <div className="space-y-0.5">
+          ${accounts ? code`<NavLink href={${acarajePath}("/accounts")} label="Accounts" icon={${imp("Users@lucide-react")}} pathname={pathname} />` : ""}
           <NavGroup href={${acarajePath}("/crud")} label="CRUD" icon={${Wrench}} pathname={pathname}>
             {models.map((model) => {
               const href = ${acarajePath}(\`/crud/\${model}\`);
@@ -198,7 +209,19 @@ export function Sidebar() {
             <SubLink href={driveHref} label="Upload" icon={${Upload}} isActive={pathname === driveHref} />
             <SubLink href={driveViewHref} label="View" icon={${FolderOpen}} isActive={isWithin(pathname, driveViewHref)} />
           </NavGroup>
-          <NavLink href={${acarajePath}("/audit")} label="Audit Logs" icon={${ScrollText}} pathname={pathname} />
+          <NavGroup paths={[auditLogsHref, auditTriggersHref]} label="Audit" icon={${ShieldCheck}} pathname={pathname}>
+            <SubLink href={auditLogsHref} label="Logs" icon={${ScrollText}} isActive={isWithin(pathname, auditLogsHref)} />
+            <SubLink href={auditTriggersHref} label="Triggers" icon={${Zap}} isActive={isWithin(pathname, auditTriggersHref)} />
+          </NavGroup>
+        </div>
+
+        <p className="mx-3 mb-2 mt-[18px] text-[10px] font-semibold tracking-[0.14em] text-muted-foreground">SCHEMA</p>
+        <div className="space-y-0.5">
+          <NavLink href={${acarajePath}("/dashboard")} label="Overview" icon={${LayoutDashboard}} pathname={pathname} />
+          <NavLink href={${acarajePath}("/schemas")} label="Models" icon={${Table2}} count={schemaData?.models?.length} pathname={pathname} />
+          <NavLink href={${acarajePath}("/relations")} label="Relations" icon={${GitBranch}} count={relationsData?.relations?.length} pathname={pathname} />
+          <NavLink href={${acarajePath}("/routines")} label="Functions & Procedures" icon={${Braces}} pathname={pathname} />
+          <NavLink href={${acarajePath}("/triggers")} label="Triggers" icon={${Zap}} pathname={pathname} />
         </div>
       </nav>
 

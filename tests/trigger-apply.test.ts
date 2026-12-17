@@ -163,8 +163,8 @@ function syncCatalog(p: Project): void {
 async function save(p: Project, input: Triggers.ProposalInput): Promise<string> {
   syncCatalog(p);
   const { prepareTriggerProposal } = loadGeneratedModule(p.dir, "lib/triggers/proposal-store.ts", { "@/lib/audit/database": auditDatabaseStub(AUDIT_LOG_COLUMNS) });
-  const previous = { NODE_ENV: process.env.NODE_ENV, DATABASE_URL: process.env.DATABASE_URL };
-  Object.assign(process.env, { NODE_ENV: "development", DATABASE_URL });
+  const previous = { ACARAJE_DEV_TOOLS: process.env.ACARAJE_DEV_TOOLS, NODE_ENV: process.env.NODE_ENV, DATABASE_URL: process.env.DATABASE_URL };
+  Object.assign(process.env, { NODE_ENV: "development", ACARAJE_DEV_TOOLS: "true", DATABASE_URL });
   try {
     const outcome = await prepareTriggerProposal({ input, save: true }, { projectDir: p.dir });
     if (!outcome.ok) throw new Error(outcome.errors.join(" "));

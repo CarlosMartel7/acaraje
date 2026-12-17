@@ -47,8 +47,10 @@ describe.each(["rest", "trpc"] as ApiLayer[])("a %s panel", (api) => {
     expect(() => transformSync(source, { filename: file, jsc: { parser: { syntax: "typescript", tsx: file.endsWith(".tsx") } } })).not.toThrow();
   });
 
-  test("links Audit Logs from the sidebar", () => {
-    expect(read("components/sidebar.tsx")).toContain('<NavLink href={acarajePath("/audit")} label="Audit Logs"');
+  test("links Audit Logs from the sidebar's Audit group", () => {
+    const sidebar = read("components/sidebar.tsx");
+    expect(sidebar).toContain('const auditLogsHref = acarajePath("/audit");');
+    expect(sidebar).toMatch(/<SubLink\s+href=\{auditLogsHref\}\s+label="Logs"/);
   });
 
   test("reads the log through this API layer's endpoints", () => {

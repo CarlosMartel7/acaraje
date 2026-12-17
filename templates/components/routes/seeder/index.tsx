@@ -47,9 +47,12 @@ function CountStepper({ modelName, value, onChange }: { modelName: string; value
 }
 
 export function SeederContent() {
-  const { models, blocked, schema, seederConfig, setSeederConfig, counts, states, seedingAll, loading, updateState, seedModel, seedAll } =
+  const { models, blocked, schema, seederConfig, setSeederConfig, counts, states, batch, busy, loading, updateState, setAllCounts, seedModel, seedAll, seedInOrder } =
     ${AcarajeCalls_seeder}();
 
+  const [editing, setEditing] = ${imp("useState@react")}<string | null>(null);
+  const firstCount = states[models[0]?.name]?.count;
+  const sharedCount = models.every(model => states[model.name]?.count === firstCount) ? firstCount : undefined;
   const totalRecords = Object.values(counts).reduce((a, b) => a + b, 0);
 
   if (loading) {
@@ -65,10 +68,34 @@ export function SeederContent() {
     <div className="space-y-5 p-6 animate-in">
       <${SeederHeader}
         actions={
-          <${Button} size="lg" onClick={seedAll} disabled={seedingAll || blocked.length > 0 || models.length === 0} className="h-10 px-5 text-xs">
-            {seedingAll ? <${Loader2} className="h-4 w-4 animate-spin" /> : <${Sprout} className="h-4 w-4" />}
-            Seed All Models
-          </${Button}>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 text-xs font-medium">
+              Records per model
+              <input
+                type="number" min={MIN_COUNT} max={MAX_COUNT} step={1}
+                disabled={busy || !models.length}
+                placeholder="Mixed"
+                value={editing ?? sharedCount ?? ""}
+                onChange={(event) => {
+                  const { value, valueAsNumber } = event.currentTarget;
+                  setEditing(value);
+                  if (Number.isFinite(valueAsNumber)) setAllCounts(clampCount(Math.trunc(valueAsNumber)));
+                }}
+                onBlur={() => setEditing(null)}
+                onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                className="h-10 w-20 rounded-lg border border-input bg-background px-2 text-center disabled:opacity-50"
+              />
+            </label>
+            <${Button} size="lg" variant="outline" onClick={seedInOrder} disabled={busy || !models.length}
+              title="Seed parents first and skip models with missing required records." className="h-10 px-4 text-xs">
+              {batch === "ordered" ? <${Loader2} className="h-4 w-4 animate-spin" /> : <${imp("ListOrdered@lucide-react")} className="h-4 w-4" />}
+              Seed in order
+            </${Button}>
+            <${Button} size="lg" onClick={seedAll} disabled={busy || blocked.length > 0 || !models.length} className="h-10 px-5 text-xs">
+              {batch === "all" ? <${Loader2} className="h-4 w-4 animate-spin" /> : <${Sprout} className="h-4 w-4" />}
+              Seed All Models
+            </${Button}>
+          </div>
         }
       />
 
@@ -82,7 +109,7 @@ export function SeederContent() {
             <${AlertTriangle} className="h-4 w-4 flex-shrink-0" />
             <p>
               {blocked.length > 0
-                ? \`A cycle in required relations blocks automatic seeding for \${blocked.join(", ")}. Prepare the referenced records manually, then seed individual models.\`
+                ? \`A required dependency cycle affects \${blocked.join(", ")}. Seed in order will skip models whose required records are missing.\`
                 : \`Seed order — \${models.map((model) => model.name).join(" → ")}\`}
             </p>
           </div>
@@ -116,11 +143,13 @@ export function SeederContent() {
                   </p>
                 </div>
 
-                <CountStepper modelName={model.name} value={state.count} onChange={(count) => updateState(model.name, { count })} />
+                <fieldset disabled={!!batch || state.loading}>
+                  <CountStepper modelName={model.name} value={state.count} onChange={(count) => updateState(model.name, { count })} />
+                </fieldset>
 
                 <${SeederModelConfigButton} modelName={model.name} schema={schema} config={seederConfig} onConfigChange={setSeederConfig} />
 
-                <${Button} size="sm" onClick={() => seedModel(model.name)} disabled={state.loading}>
+                <${Button} size="sm" onClick={() => seedModel(model.name)} disabled={!!batch || state.loading}>
                   {state.loading && <${Loader2} className="h-3.5 w-3.5 animate-spin" />}
                   Seed
                 </${Button}>

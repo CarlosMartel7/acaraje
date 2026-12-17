@@ -120,7 +120,7 @@ function tmp(label: string): string {
   return dir;
 }
 
-const env = { ...process.env, NEXT_TELEMETRY_DISABLED: "1", CI: "1" };
+const env = { ...process.env, ACARAJE_DEV_TOOLS: "true", NEXT_TELEMETRY_DISABLED: "1", CI: "1" };
 
 // Runs a command in the panel. A failure carries the end of the command's output, so a failed
 // `next build` shows its compiler diagnostics.
@@ -136,6 +136,7 @@ function run(file: string, args: string[], cwd: string, input?: string): string 
 // Runs `acaraje init` in `dir` with the given prompt answers and the real child processes.
 // Returns what it printed through cancel/outro and whether it exited.
 async function init(dir: string, answers: Record<string, unknown>): Promise<{ exitCodes: (number | undefined)[]; messages: string[] }> {
+  process.env.ACARAJE_DEV_TOOLS = "true";
   jest.resetModules();
   const messages: string[] = [];
   const record = (message: unknown) => messages.push(String(message));

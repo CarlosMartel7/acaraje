@@ -28,6 +28,9 @@ export function useDriveFolders() {
   return ${useQuery}({
     queryKey: ${queryKeys}.drive.folders,
     queryFn: () => ${apiGet}<{ folders: RawDriveFolder[] }>("/api/drive/folders"),
+    // A storage failure is reported once, with the route's message (e.g. start the emulator);
+    // retrying an unreachable store only keeps the page loading for longer.
+    retry: false,
   });
 }
 
@@ -61,6 +64,8 @@ export function useDriveContents(prefix: string) {
   return ${useQuery}({
     queryKey: ${queryKeys}.drive.contents(prefix),
     queryFn: () => ${apiGet}<Storage.FolderContentsResult>(\`/api/drive/contents?prefix=\${encodeURIComponent(prefix)}\`),
+    // See useDriveFolders.
+    retry: false,
   });
 }
 

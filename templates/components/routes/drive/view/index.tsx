@@ -10,6 +10,7 @@ const parseFolderBreadcrumb = imp("parseFolderBreadcrumb@./folder-breadcrumbs")
 const DriveViewHeader = imp("DriveViewHeader@@/components/routes/skeletons")
 const DriveViewBodySkeleton = imp("DriveViewBodySkeleton@@/components/routes/skeletons")
 const ConfirmDialog = imp("ConfirmDialog@@/components/ui/confirm-dialog")
+const DriveStorageError = imp("DriveStorageError@@/components/routes/drive/storage-error")
 
 export const writeDriveFolderBrowser = () => code`
 export function DriveFolderBrowser() {
@@ -20,6 +21,9 @@ export function DriveFolderBrowser() {
     folders,
     files,
     hasLoaded,
+    loadError,
+    retryLoad,
+    retrying,
     deleting,
     selectedItems,
     setSelectedItems,
@@ -41,6 +45,8 @@ export function DriveFolderBrowser() {
 
         {!hasLoaded ? (
           <${DriveViewBodySkeleton} />
+        ) : loadError ? (
+          <${DriveStorageError} error={loadError} onRetry={retryLoad} retrying={retrying} />
         ) : folders.length === 0 && files.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border/50 p-8 text-center text-muted-foreground text-sm">
             <${FolderOpen} className="w-10 h-10 mx-auto mb-2 opacity-50" />

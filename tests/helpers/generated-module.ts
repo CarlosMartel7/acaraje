@@ -7,9 +7,15 @@ import { transformSync } from "@swc/core";
  * generated code instead of only matching its text. `@/...` imports resolve inside `appDir` (the
  * generated app's tsconfig alias) and relative imports next to the importing file; any module
  * named in `stubs` is replaced by the given object (e.g. "next/server", "@/lib/prisma");
- * everything else goes through Node's `require`.
+ * everything else goes through Node's `require`. With `jsx: "automatic"`, .tsx files compile against
+ * "react/jsx-runtime", as Next compiles them, so a stub of that module renders their elements.
  */
-export function loadGeneratedModule(appDir: string, file: string, givenStubs: Record<string, unknown> = {}): any {
+export function loadGeneratedModule(
+  appDir: string,
+  file: string,
+  givenStubs: Record<string, unknown> = {},
+  options: { jsx?: "automatic" } = {},
+): any {
   const stubs: Record<string, unknown> = { "@/lib/audit/actor": auditActorStub, ...givenStubs };
   const cache = new Map<string, { exports: any }>();
 
@@ -32,7 +38,11 @@ export function loadGeneratedModule(appDir: string, file: string, givenStubs: Re
 
     const { code } = transformSync(fs.readFileSync(filePath, "utf-8"), {
       filename: filePath,
-      jsc: { parser: { syntax: "typescript", tsx: filePath.endsWith(".tsx") }, target: "es2022" },
+      jsc: {
+        parser: { syntax: "typescript", tsx: filePath.endsWith(".tsx") },
+        target: "es2022",
+        ...(options.jsx ? { transform: { react: { runtime: options.jsx } } } : {}),
+      },
       module: { type: "commonjs" },
     });
 

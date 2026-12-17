@@ -228,7 +228,7 @@ describe("prepareTriggerProposal", () => {
 
   test("refuses to review against an unavailable catalog", async () => {
     const dir = project({ status: "unavailable", reason: "Access denied" });
-    const outcome = await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => store(dir).prepareTriggerProposal(request, { projectDir: dir }));
+    const outcome = await withEnv({ NODE_ENV: "development", ACARAJE_DEV_TOOLS: "true", DATABASE_URL }, () => store(dir).prepareTriggerProposal(request, { projectDir: dir }));
     expect(outcome).toMatchObject({ ok: false, status: 409 });
   });
 
@@ -237,13 +237,13 @@ describe("prepareTriggerProposal", () => {
     const { prepareTriggerProposal, proposalRequestSchema } = store(dir);
     const parsed = proposalRequestSchema.parse(request);
 
-    const reviewed = await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal(parsed, { projectDir: dir }));
+    const reviewed = await withEnv({ NODE_ENV: "development", ACARAJE_DEV_TOOLS: "true", DATABASE_URL }, () => prepareTriggerProposal(parsed, { projectDir: dir }));
     expect(reviewed.ok).toBe(true);
     expect(reviewed.review.saved).toBeNull();
     expect(fs.existsSync(path.join(dir, ".acaraje"))).toBe(false);
 
-    const saved = await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal({ ...parsed, save: true }, { projectDir: dir }));
-    const again = await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal({ ...parsed, save: true }, { projectDir: dir }));
+    const saved = await withEnv({ NODE_ENV: "development", ACARAJE_DEV_TOOLS: "true", DATABASE_URL }, () => prepareTriggerProposal({ ...parsed, save: true }, { projectDir: dir }));
+    const again = await withEnv({ NODE_ENV: "development", ACARAJE_DEV_TOOLS: "true", DATABASE_URL }, () => prepareTriggerProposal({ ...parsed, save: true }, { projectDir: dir }));
     const { id } = saved.review.proposal;
     expect(id).toMatch(/^[0-9a-f]{16}$/);
     expect(again.review.proposal.id).toBe(id);
@@ -264,7 +264,7 @@ describe("prepareTriggerProposal", () => {
     execFileSync("git", ["init", "-q"], { cwd: dir });
     fs.writeFileSync(path.join(dir, ".gitignore"), "node_modules\n");
     const { prepareTriggerProposal, proposalRequestSchema } = store(dir);
-    const saved = await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal(proposalRequestSchema.parse({ ...request, save: true }), { projectDir: dir }));
+    const saved = await withEnv({ NODE_ENV: "development", ACARAJE_DEV_TOOLS: "true", DATABASE_URL }, () => prepareTriggerProposal(proposalRequestSchema.parse({ ...request, save: true }), { projectDir: dir }));
     const file = saved.review.saved.file;
 
     const ignored = (target: string) => spawnSync("git", ["check-ignore", "-q", target], { cwd: dir }).status === 0;
@@ -276,7 +276,7 @@ describe("prepareTriggerProposal", () => {
     // A .gitignore of the developer's own in the folder is left as it is.
     const own = path.join(dir, ".acaraje", "trigger-proposals", ".gitignore");
     fs.writeFileSync(own, "# mine\n");
-    await withEnv({ NODE_ENV: "development", DATABASE_URL }, () => prepareTriggerProposal(proposalRequestSchema.parse({ input: { operation: "remove", id: "public/User/touch_user_again" }, save: true }), { projectDir: dir }));
+    await withEnv({ NODE_ENV: "development", ACARAJE_DEV_TOOLS: "true", DATABASE_URL }, () => prepareTriggerProposal(proposalRequestSchema.parse({ input: { operation: "remove", id: "public/User/touch_user_again" }, save: true }), { projectDir: dir }));
     expect(fs.readFileSync(own, "utf-8")).toBe("# mine\n");
   });
 
@@ -321,7 +321,7 @@ describe("endpoints", () => {
   test("REST: reviews in local development and reports refusals with their reasons", async () => {
     const dir = panel("rest");
     const post = (body: unknown) =>
-      withEnv({ NODE_ENV: "development", DATABASE_URL: "postgresql://u:p@localhost/app" }, () => route(dir, authorized).POST({ json: async () => body }));
+      withEnv({ NODE_ENV: "development", ACARAJE_DEV_TOOLS: "true", DATABASE_URL: "postgresql://u:p@localhost/app" }, () => route(dir, authorized).POST({ json: async () => body }));
 
     const ok = await post({ input: { operation: "remove", id: "public/User/touch_user" } });
     expect(ok.status).toBe(200);
@@ -347,7 +347,7 @@ describe("endpoints", () => {
     const input = triggersRouter.propose.schema.parse({ input: { operation: "remove", id: "public/User/touch_user" } });
 
     await expect(withEnv({ NODE_ENV: "production" }, () => triggersRouter.propose.handler({ input }))).rejects.toEqual(expect.objectContaining({ code: "FORBIDDEN" }));
-    const review = await withEnv({ NODE_ENV: "development", DATABASE_URL: "postgresql://u:p@localhost/app" }, () => triggersRouter.propose.handler({ input }));
+    const review = await withEnv({ NODE_ENV: "development", ACARAJE_DEV_TOOLS: "true", DATABASE_URL: "postgresql://u:p@localhost/app" }, () => triggersRouter.propose.handler({ input }));
     expect(review.proposal.operation).toBe("remove");
   });
 

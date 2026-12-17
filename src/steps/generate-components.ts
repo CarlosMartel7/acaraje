@@ -47,6 +47,7 @@ import writeFilesToUpload from '../../templates/components/routes/drive/files-to
 import writeFolderTree from '../../templates/components/routes/drive/folder-tree'
 import writeDrivePage from '../../templates/components/routes/drive/index'
 import writeSelectDriveComponent from '../../templates/components/routes/drive/select-drive'
+import writeDriveStorageError from '../../templates/components/routes/drive/storage-error'
 import writeTargetFolderComponent from '../../templates/components/routes/drive/target-folder'
 import writeDriveViewApiCalls from '../../templates/components/routes/drive/view/[[api-calls]]'
 import writeFolderBreadcrumbs from '../../templates/components/routes/drive/view/folder-breadcrumbs'
@@ -109,6 +110,7 @@ import writeSelectComponent from '../../templates/components/ui/select'
 import writeSkeletonComponent from '../../templates/components/ui/skeleton'
 import writeTableComponent from '../../templates/components/ui/table'
 import writeTabsComponent from '../../templates/components/ui/tabs'
+import writeTextareaComponent from '../../templates/components/ui/textarea'
 import writeToastComponent from '../../templates/components/ui/toast'
 import writeTooltipComponent from '../../templates/components/ui/tooltip'
 import writeFileField from '../../templates/components/routes/crud/fields/file-field'
@@ -171,6 +173,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/drive/folder-tree.tsx': writeFolderTree,
   'routes/drive/index.tsx': writeDrivePage,
   'routes/drive/select-drive.tsx': writeSelectDriveComponent,
+  'routes/drive/storage-error.tsx': writeDriveStorageError,
   'routes/drive/target-folder.tsx': writeTargetFolderComponent,
   'routes/drive/view/[[api-calls]].tsx': writeDriveViewApiCalls,
   'routes/drive/view/folder-breadcrumbs.tsx': writeFolderBreadcrumbs,
@@ -227,6 +230,7 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'ui/skeleton.tsx': writeSkeletonComponent,
   'ui/table.tsx': writeTableComponent,
   'ui/tabs.tsx': writeTabsComponent,
+  'ui/textarea.tsx': writeTextareaComponent,
   'ui/toast.tsx': writeToastComponent,
   'ui/tooltip.tsx': writeTooltipComponent,
 }
@@ -249,6 +253,8 @@ export function generateComponents(
 
   const componentFiles = {
     ...COMPONENT_FILES,
+    'sidebar.tsx': () => writeSidebarComponent(!!loginField),
+    'routes/crud/dynamic-form.tsx': () => writeDynamicForm(!!loginField),
     'providers/query-provider.tsx': QUERY_PROVIDER_FILES[api],
     'routes/login/login-form.tsx': () => writeLoginForm(loginField),
   }

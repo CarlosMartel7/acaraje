@@ -13,6 +13,7 @@ const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 // What the form asks for: the .env admin's username, or the identifiers a Better Auth panel signs
 // in with. The field keeps the name `username` in both, and is posted as the API expects it.
 export type LoginField = {
+  registration?: boolean;
   // The JSON key /api/auth/login reads.
   key: "username" | "identifier";
   label: string;
@@ -147,7 +148,7 @@ export function LoginForm() {
         )}
       </form.Subscribe>
 
-      <p className="mt-[18px] text-center font-mono text-[11px] text-muted-foreground/80">prisma/schema.prisma</p>
+      ${field.registration ? '<a className="mt-4 block text-center text-sm underline" href="/register">Create account</a>' : ""}
     </form>
   );
 }
