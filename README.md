@@ -91,6 +91,13 @@ your schemas in place run:
 npx acaraje init
 ```
 
+Development tools are enabled by default. Set `ACARAJE_DEV_TOOLS=false` in your shell to
+disable CLI commands, generated maintenance scripts, Whiteboard, trigger proposals and view
+management. Production mode always disables these tools, even with `ACARAJE_DEV_TOOLS=true`.
+Deploy the built application without the CLI, local scripts or development credentials. Next's
+standalone tracing excludes the CLI, design and maintenance scripts. A shell flag cannot restrict
+someone who controls the server or has direct database access.
+
 The package installs the `acaraje` command; `create-acaraje` remains as an alias of the same CLI.
 
 The first question is whether to use your `acaraje-design.json` (see

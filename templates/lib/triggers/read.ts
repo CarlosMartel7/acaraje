@@ -14,7 +14,7 @@ export function isTriggerScope(value: unknown): value is Triggers.Scope {
 
 /** Trigger changes are prepared only by a server started with next dev, never by a deployed panel. */
 export function triggerChangesAllowed(): boolean {
-  return process.env.NODE_ENV === "development";
+  return process.env.NODE_ENV === "development" && (process.env.ACARAJE_DEV_TOOLS ?? "true") === "true";
 }
 
 /** Managed audit triggers are recognised by their ownership marker, never by their name. */
