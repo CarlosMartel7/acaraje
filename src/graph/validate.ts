@@ -14,7 +14,7 @@ type PrismaLookup = { table: PrismaTable; title: string; dial?: { category: stri
 
 export type GraphRelation =
   | { kind: "prisma"; target: string; field: string; many: boolean; inverse: string; inverseMany: boolean }
-  | { kind: "sql"; target: string; pairs: Pair[] }
+  | { kind: "sql"; reverse?: boolean; target: string; pairs: Pair[] }
   | { kind: "join"; target: string; table: string; sourcePairs: Pair[]; targetPairs: Pair[] };
 
 export type GraphDefinition = Omit<GraphInput, "edges" | "group"> & {
@@ -118,7 +118,7 @@ function sqlRelation(model: string, reference: string, schema: PrismaSchema.Pars
   );
   if (matching.length !== 1) return;
   const r = matching[0];
-  return { kind: "sql", target: incoming ? r.from : r.to, pairs: incoming ? r.columnPairs!.map((pair) => ({ from: pair.to, to: pair.from })) : r.columnPairs! };
+  return { kind: "sql", reverse: incoming, target: incoming ? r.from : r.to, pairs: incoming ? r.columnPairs!.map((pair) => ({ from: pair.to, to: pair.from })) : r.columnPairs! };
 }
 
 export function resolveGraphs(

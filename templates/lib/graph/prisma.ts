@@ -21,10 +21,14 @@ const Prisma = imp("t:Prisma@@prisma/client");
 
 export default function writePrismaGraph(dialect: Triggers.Dialect) {
   return code`
+type ModelDelegate = {
+  update(args: Record<string, unknown>): Promise<unknown>;
+  findMany: FindMany;
+};
 type FindMany = (args: Record<string, unknown>) => Promise<${Row}[]>;
-function delegate(model: string, database: ${Prisma}.TransactionClient | typeof ${prisma} = ${prisma}): { findMany: FindMany } {
+function delegate(model: string, database: ${Prisma}.TransactionClient | typeof ${prisma} = ${prisma}): ModelDelegate {
   const key = model.charAt(0).toLowerCase() + model.slice(1);
-  const client = database as unknown as Record<string, { findMany: FindMany }>;
+  const client = database as unknown as Record<string, ModelDelegate>;
   return client[key];
 }
 
@@ -98,6 +102,20 @@ function searchRows(graph: ${GraphDefinition}, scope: ${Scope}, limit: number, s
 }
 
 export const graphAdapter: ${Adapter} = {
+  async connect(graph, descriptor, source, target) {
+    const relation = prismaRelation(descriptor);
+    // Update from the singular end when possible. Both predicates guard against reparenting.
+    const reverse = relation.many && !relation.inverseMany;
+    const field = reverse ? relation.inverse : relation.field;
+    const inverse = reverse ? relation.field : relation.inverse;
+    const [id, peer] = reverse ? [target, source] : [source, target];
+    const model = delegate(graph.model);
+    await model.update({
+      where: { id, [field]: relation.many && relation.inverseMany ? { none: { id: peer } } : null },
+      data: { [field]: { connect: { id: peer, ...(!relation.inverseMany && !reverse ? { [inverse]: null } : {}) } } },
+      select: { id: true },
+    });
+  },
   overview(graph, scope, selection) {
     const { table, title, dial, group } = graph.prismaLookup!;
     if (!dial) throw new Error("Missing Dial columns");

@@ -48,6 +48,45 @@ function columns(alias: string, fields: string[], text: string[]) {
 }
 
 export const graphAdapter: ${Adapter} = {
+  async connect(graph, relation, source, target) {
+    if (relation.kind === "prisma") throw new Error("Expected a SQL relationship.");
+    await ${db}.transaction().execute(async (tx) => {
+      const table = ident(graph.model);
+      const id = ident("id");
+      const keys = relation.kind === "join"
+        ? [...relation.sourcePairs, ...relation.targetPairs].map(pair => pair.to)
+        : relation.pairs.flatMap(pair => [pair.from, pair.to]);
+      const projection = ${sql}.join([...new Set(["id", ...keys])].map(name => ident(name)));
+      const lock = ${sql}.raw("${dialect === "sqlite" ? "" : " FOR UPDATE"}");
+      const { rows } = await ${sql}<${Row}>\`SELECT \${projection} FROM \${table} WHERE \${id} IN (\${source}, \${target}) ORDER BY \${id}\${lock}\`.execute(tx);
+      const sourceRow = rows.find(row => String(row.id) === String(source));
+      const targetRow = rows.find(row => String(row.id) === String(target));
+      if (!sourceRow || !targetRow) throw new Error("Missing endpoint.");
+      const join = ${sql}.join;
+      if (relation.kind === "join") {
+        const bridge = ident(relation.table);
+        const values = [
+          ...relation.sourcePairs.map(pair => ({ key: pair.from, value: sourceRow[pair.to] })),
+          ...relation.targetPairs.map(pair => ({ key: pair.from, value: targetRow[pair.to] })),
+        ];
+        if (values.some(item => item.value == null)) throw new Error("Missing reference.");
+        const where = join(values.map(({key, value}) => ${sql}\`\${ident(key)} = \${value}\`), ${sql}\` AND \`);
+        const existing = await ${sql}\`SELECT 1 FROM \${bridge} WHERE \${where} LIMIT 1\`.execute(tx);
+        if (existing.rows.length) throw new Error("Duplicate link.");
+        const fields = join(values.map(({key}) => ident(key)));
+        await ${sql}\`INSERT INTO \${bridge} (\${fields}) VALUES (\${join(values.map(item => item.value))})\`.execute(tx);
+        return;
+      }
+      const owner = relation.reverse ? targetRow : sourceRow;
+      const peer = relation.reverse ? sourceRow : targetRow;
+      const assignments = relation.pairs.map(pair => {
+        const [field, key] = relation.reverse ? [pair.to, pair.from] : [pair.from, pair.to];
+        if (field === "id" || owner[field] != null || peer[key] == null) throw new Error("Occupied relationship.");
+        return ${sql}\`\${ident(field)} = \${peer[key]}\`;
+      });
+      await ${sql}\`UPDATE \${table} SET \${join(assignments)} WHERE \${id} = \${owner.id}\`.execute(tx);
+    });
+  },
   async overview(graph, scope, selection) {
     if (!graph.dial?.enabled) throw new Error("Dial is disabled");
     const query = ${overviewQuery}([graph.model], "id", graph.node.titleField, graph.dial.categoryField,

@@ -177,7 +177,7 @@ so a typo can't be silently ignored.
 | `AUTH` *(better-auth)* | `config.hashing.algorithm` | Password hashing. Only `scrypt`, Better Auth's default, is supported | `scrypt` |
 | `AUTH` *(better-auth, required)* | `config.access` | `{ "field": "<user field>", "allowedValues": ["…"] }`: only users whose field holds exactly one of these values can use the panel | — |
 | `FIELDS` | `config.mappings` | Fields that get a file picker or a color picker in the record forms, each named by `model` and `field`. See [Mapped form fields](#mapped-form-fields) | `[]` |
-| `GRAPH` | `config.graphs` | Read-only graphs built from model relationships. See [Graph / Tree Editor](#graph--tree-editor) | `[]` |
+| `GRAPH` | `config.graphs` | Interactive graphs built from model relationships. See [Graph / Tree Editor](#graph--tree-editor) | `[]` |
 
 #### Example `acaraje-design.json`
 
@@ -698,8 +698,19 @@ run `npx acaraje views sync` locally against that database's schema, commit and 
 
 Open **Graph** in the sidebar to explore records and their relationships. Select a graph and,
 if configured, a group. **All** shows records across groups. Search by record ID or by title
-when the title field is text. Selecting a node opens its details and highlights incoming and
-outgoing paths. Use **Expand node** to load its immediate neighbors and **Open record** to go to
+when the title field is text. Select a node to open **Edit** and use the CRUD form. Switch to
+**Links** to inspect incoming paths (solid) and outgoing paths (dashed orange).
+Use **Delete record** in the Edit tab to delete the underlying database record after confirmation.
+Expand the filter tags with the arrow on the right. In **Tree**, drag a node to move it.
+**Reset positions** restores the layout. Dial keeps its nodes fixed and supports pan and zoom.
+Positions reset when switching views or groups and never change the records.
+
+To link records in **Tree**, drag the source node’s right dot onto the target, or choose **Link** and
+select both nodes in order. Review the direction and relationship, then choose **Save link**.
+The server checks the configured relation and group and rejects duplicate links and occupied
+single references. A SQL join table needs defaults for any additional required columns.
+
+Use **Expand node** to load its immediate neighbors and **Open record** to go to
 the CRUD page. Following a link outside your current group switches to **All** and selects that
 record. Use Tab to move between controls and nodes, and Enter to select a focused node.
 
@@ -760,8 +771,9 @@ the same ORM, database provider and API layer. To keep your existing panel:
 
 1. Bring over the files under `components/routes/graph/` and `lib/graph/` from the fresh panel,
    except `lib/graph/config.json`. Merge any local changes to those files and keep the existing configuration.
-2. Add `sigma` and `graphology` using the versions in the fresh panel's `package.json`, then install
-   the dependencies with your package manager.
+2. Merge `query/hooks/use-graph.ts` and the matching endpoint, either `app/api/graph/route.ts`
+   or `server/trpc/routers/graph.ts`. Check the versions of `@xyflow/react` and `@dagrejs/dagre`
+   against the fresh panel's `package.json` and install any missing dependencies.
 3. Enable Dial in `acaraje-design.json`, run `npx acaraje update-schema`, and restart the panel.
 
 ### Whiteboard

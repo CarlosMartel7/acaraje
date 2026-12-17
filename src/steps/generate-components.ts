@@ -68,6 +68,8 @@ import writeViewRowsContent from '../../templates/components/routes/views/view-r
 import writeViewEditor from '../../templates/components/routes/views/editor'
 import writeDial from '../../templates/components/routes/graph/dial'
 import writeDialLayout from '../../templates/lib/graph/dial'
+import writeGraphSkeleton from '../../templates/components/routes/graph/skeleton'
+import writeGraphTags from '../../templates/components/routes/graph/tags'
 import writeGraphDetails from '../../templates/components/routes/graph/details'
 import writeGraphWorkspace from '../../templates/components/routes/graph/workspace'
 import writeGraphExplore from '../../templates/lib/graph/explore'
@@ -190,6 +192,8 @@ const COMPONENT_FILES: Record<string, () => { toString(): string }> = {
   'routes/views/editor.tsx': writeViewEditor,
 
   'routes/graph/dial.tsx': writeDial,
+  'routes/graph/skeleton.tsx': writeGraphSkeleton,
+  'routes/graph/tags.tsx': writeGraphTags,
   'routes/graph/details.tsx': writeGraphDetails,
   'routes/graph/workspace.tsx': writeGraphWorkspace,
   'routes/graph/index.tsx': writeGraphContent,
