@@ -44,8 +44,10 @@ The generated app comes with:
 - **Database Views** — read-only pages over the views installed in your database, with the same
   search, filters and sorting as model tables (see [Database Views](#database-views)).
 - A **seeder** panel to generate fake data per model via `@faker-js/faker`, with per-field rules.
-  **Seed All Models** follows required schema dependencies and lists the order before a run. If those
-  dependencies form a cycle, automatic seeding is disabled and individual model controls remain available.
+  Set **Records per model** (1–100) to change every card, then adjust individual counts as needed.
+  **Seed All Models** follows dependency order and stops before starting if required links form a cycle.
+  **Seed in order** checks for existing or newly created parent records before each step. It skips
+  blocked models, reports missing parents on their cards and continues with independent models.
 - A **drive** page to browse, upload, open, download and delete files in MinIO, Google Cloud
   Storage or Vercel Blob (see [Drive and file storage](#drive-and-file-storage)).
 - Single-account **auth** (env-configured username/password, signed session cookie) — no user
@@ -405,24 +407,50 @@ meant for new projects.
    missing, init lists them and stops. Create them yourself (for example with `npx prisma db push`,
    or by running your SQL), then run `npx acaraje init` again. Better Auth panels never run
    `prisma db push` for you.
-3. **Asks for the first administrator**:
-   - the email (always, since Better Auth requires one)
-   - the username, when it's a sign-in identifier
-   - a hidden password, typed twice
-   - the access value, when `allowedValues` has more than one
+3. **Offers to create an administrator** through Better Auth. Skip to reuse existing accounts or
+   run `npx acaraje auth create-admin` later. Enter an unused email, username if configured,
+   password twice and one allowed access value. This never promotes an existing user.
+4. **Generates the panel**. If generation fails after account creation, skip provisioning on retry.
 
-   It creates the account through Better Auth, which hashes the password with scrypt. The password
-   only reaches the account script on stdin; it's never written to the design file, `.env` or
-   generated code. If the email or username already belongs to an account, init stops and leaves
-   that account untouched.
-4. **Generates the panel**, leaving Better Auth's own models out of the generic record pages. If that fails, init tells you the administrator already exists. Remove
-   it, or use another email and username, before running init again.
+With local Docker, init writes Compose before checking Better Auth. For a new Compose file it
+offers to start PostgreSQL or MySQL and wait for readiness. Apply your migrations in another
+terminal before continuing. Existing Compose files are preserved. Start those yourself with
+`docker compose up -d --wait`. Check that DATABASE_URL targets the intended database.
+
+#### Accounts and registration
+
+**Data → Accounts** manages users and active sessions. All users with panel access can create,
+edit, invite and remove users and revoke sessions. You cannot delete yourself or revoke your own
+panel access by editing your role. Invitation links are single use and expire after 24 hours.
+Copy the link and send it privately. The recipient sets their own password. The inviter must
+still have panel access. A failed acceptance may require a fresh link.
+
+Optional settings inside `AUTH.config` for an application with ADMIN and LEARNER roles:
+
+```json
+{
+  "mode": "better-auth",
+  "access": { "field": "role", "allowedValues": ["ADMIN"] },
+  "registration": { "accessValue": "LEARNER" },
+  "sharedSessions": true
+}
+```
+
+Omit registration to disable public sign-up. When enabled, `/register` assigns the specified
+non-panel value server-side. Session sharing allows application users to sign in through
+Better Auth while the panel still enforces its access rule. Both features default to off.
+
+After editing Better Auth settings, run `npx acaraje auth sync` in a stopped panel. Review
+the settings and files before confirming replacement. It backs up existing files locally,
+checks the database and restores files on check failure. Apply migrations and regenerate
+Prisma Client first if needed. Run `npx acaraje update-schema` afterwards. This command
+requires an existing Better Auth installation and does not convert an environment login.
 
 #### What the panel gets
 
 - `lib/auth/better-auth.ts`, the Better Auth instance built from your design. Public sign-up is
-  disabled, and the access field is read-only to Better Auth's endpoints.
-- `lib/auth/access.ts`, the access rule. Better Auth refuses a session to any account without
+  disabled by default, and the access field is read-only to Better Auth's endpoints.
+- `lib/auth/access.ts`, the access rule. By default Better Auth refuses a session to any account without
   access, even through its own `/api/auth/sign-in/*` endpoints.
 - A login page that asks for the email, the username, or either. With both, an identifier containing
   `@` is treated as an email.
@@ -434,9 +462,6 @@ meant for new projects.
   `npx tsx scripts/acaraje-auth.ts check` re-checks the database at any time.
 - A `.env` with `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL`. Set `BETTER_AUTH_URL` to the panel's
   public URL in production.
-
-To let people register, follow [`skills/public-registration.md`](skills/public-registration.md). It
-turns sign-up on without ever granting panel access to a registrant.
 
 #### Supported setups and limits
 
@@ -450,20 +475,13 @@ turns sign-up on without ever granting panel access to a registrant.
 - New projects only: there's no migration from the `.env` account or from an existing identity system.
 - The access rule is one field and a list of exact values. Roles and permissions beyond that aren't
   managed.
-- `acaraje update-schema` can't update Better Auth's sign-in yet. Before any question or migration,
-  it checks the schema against `AUTH.config` again, and compares both with the settings the
-  sign-in was generated for. Those are recorded on the `// acaraje-auth-config:` line at the top of
-  `lib/auth/better-auth.ts`; keep that line. If a mapped model or field was renamed, removed or no
-  longer fits, or if `AUTH.config` changed (even to match a renamed column), it stops and changes
-  nothing, since the generated sign-in would keep the old settings. Changes to the rest of the
-  schema update the panel as usual. A supported way to change authentication settings will come
-  later.
+- Run `npx acaraje auth sync` before updating a changed Better Auth mapping or access rule.
 - The generic panel leaves out the four mapped Better Auth models (user, session, account and
   verification, whatever their names): no record pages, CRUD API (REST or tRPC), relation lookup,
   stats or seeding for them, at init and through `update-schema`. Session tokens, password hashes
-  and verification values stay with Better Auth. A business field that references one of them (an
-  `ownerId` pointing at the user model, say) is shown as a plain value, without a lookup. Seeding a
-  model with a required reference to the user model can't pick a user for it. If a mapped model no
+  and verification values stay with Better Auth. Single-column references to the user ID have an account picker
+  in CRUD forms. Set `ACARAJE_SEED_USER_ID` to an existing test account for required links.
+  If a mapped model no
   longer exists in the schema, `update-schema` stops before changing anything.
 
 ### Updating the panel after a schema change
@@ -1469,7 +1487,7 @@ ones would fail.
 
 ### Reading the log
 
-**Audit Logs** in the sidebar lists the events newest first. Filter them, then open one to see who
+**Audit → Logs** in the sidebar's Data section lists the events newest first. Filter them, then open one to see who
 made it, what was captured and, for events that store records, each record's values a page at a
 time (a captured `null` is shown apart from a field that wasn't captured). Unknown actors and
 sources are shown as unknown. The page only reads: retention and cleanup stay with you.
@@ -1537,8 +1555,8 @@ triggers never store) answers why (`unidentifiable`) instead of events. On MySQL
 
 ## Trigger Manager
 
-The **Triggers** page lists the triggers installed in your database, and **Audit Triggers** the
-audit capture of each table. Both show the database's trigger catalog as last read. You review a
+The **Triggers** page (sidebar, Schema) lists the triggers installed in your database, and
+**Audit Triggers** (sidebar, Data → Audit → Triggers) the audit capture of each table. Both show the database's trigger catalog as last read. You review a
 change in the panel, and the CLI applies it to the database, only after you confirm. The panel
 never changes the database itself.
 

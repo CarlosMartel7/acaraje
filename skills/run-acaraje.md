@@ -62,12 +62,12 @@ it ends with an approved design file in the project root.
 
 ### 3. Stage 2: install
 
-Before asking, tell the developer what `npx acaraje init` will do in this project:
+Use a trusted local shell. Before asking, tell the developer what `npx acaraje init` will do in this project:
 
 - It asks whether to use `acaraje-design.json`. The answer is **Yes**: the design from stage 1.
 - With the `.env` account (`AUTH.config.mode` `"env"`), it asks for the admin username and
   password and writes them to `.env`. With Better Auth, it checks the live database and asks for
-  the first administrator, whom it creates in the database.
+  optional administrator creation. Skip for existing administrators or use `npx acaraje auth create-admin` later.
 - It generates the panel in the project root and writes `package.json`, `.env`, `tsconfig.json`,
   `proxy.ts` and other configuration files over any that exist. Stage 1 listed which of them
   the project already has.
@@ -93,7 +93,7 @@ If `init` failed, report its message and pause. Common causes:
 |---|---|---|
 | Problems in `acaraje-design.json` (invalid keys, or mappings, graphs or Better Auth settings that don't fit the schema) | Nothing generated | Fix the design with the developer (stage 1), then stage 2 again |
 | Better Auth tables or columns missing | Better Auth files written (`lib/auth/better-auth.ts`, `scripts/acaraje-auth.ts`), no panel | [`configure-better-auth.md`](configure-better-auth.md), then stage 2 again |
-| The first administrator's email or username already exists | No panel | The developer removes that account or picks another email or username |
+| The first administrator's email or username already exists | No panel | Retry and skip account creation or choose unused identifiers |
 | Panel generation failed after the administrator was created | Administrator exists, panel incomplete | Same as above, before running `init` again |
 | `npm install` or a Prisma command failed | Panel files written, setup incomplete | Report the error, fix it with the developer, then stage 2 again |
 

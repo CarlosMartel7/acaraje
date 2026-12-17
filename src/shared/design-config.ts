@@ -249,6 +249,8 @@ const betterAuthConfig = z.strictObject({
     })
     .prefault({}),
   access: accessRule,
+  sharedSessions: z.boolean().optional(),
+  registration: z.strictObject({ accessValue: schemaName("Registration access value") }).optional(),
 });
 
 const authSection = z.strictObject({

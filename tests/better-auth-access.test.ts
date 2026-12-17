@@ -23,7 +23,7 @@ function panel(allowedValues = ["ADMIN", "EDITOR"]): string {
   tmpDirs.push(dir);
   const result = validateBetterAuth(authConfig({ access: { field: "role", allowedValues } }), parse(PRISMA_STANDARD, "prisma"), { orm: "prisma" });
   if (!result.ok) throw new Error(result.issues.join("\n"));
-  generateAuth(dir, { resolved: result.resolved, orm: "prisma" });
+  generateAuth(dir, { resolved: result.resolved, orm: "prisma", panelName: "Acaraje" });
   generateConfigFiles("Acaraje", "postgresql", "minio", false, "", "", "rest", dir, result.resolved);
   return dir;
 }
@@ -51,6 +51,41 @@ type User = { id: string; email: string; role?: unknown };
 // Better Auth's getSession, answering with the given user (null: no session, or an expired one).
 const authWith = (user: User | null) => ({
   auth: { api: { getSession: jest.fn(async () => (user ? { user, session: { id: `session-of-${user.id}` } } : null)) } },
+});
+
+describe("Accounts", () => {
+  test("public registration cannot grant a panel role", () => {
+    const config = authConfig({ registration: { accessValue: "ADMIN" } });
+    expect(validateBetterAuth(config, parse(PRISMA_STANDARD, "prisma"), { orm: "prisma" }).ok).toBe(false);
+  });
+
+  test("sessions expose no token and revocation is scoped to the selected user", async () => {
+    const store = {
+      listSessions: jest.fn(async () => [{ id: "a", token: "private", expiresAt: new Date(), userAgent: "Browser" }]),
+      deleteSession: jest.fn(),
+    };
+    const accounts = loadGeneratedModule(panel(), "lib/auth/accounts.ts", {
+      "./better-auth": { auth: { $context: { internalAdapter: store } } },
+      "./require-auth": { requireAuth: async () => ({ userId: "root" }) },
+    });
+    expect(await accounts.sessions("user")).toEqual([{ id: "a", expires: expect.any(String), device: "Browser" }]);
+    await accounts.revoke("user", "someone-else");
+    expect(store.deleteSession).not.toHaveBeenCalled();
+    await accounts.revoke("user", "a");
+    expect(store.deleteSession).toHaveBeenCalledWith("private");
+    await expect(accounts.remove("root")).rejects.toThrow("own account");
+  });
+
+  test("account operations reject requests without a panel session before reading data", async () => {
+    const accounts = loadGeneratedModule(panel(), "lib/auth/accounts.ts", {
+      "./better-auth": {},
+      "./require-auth": { requireAuth: async () => { throw new Error("Forbidden"); } },
+    });
+    for (const call of [() => accounts.users(""), () => accounts.save(new FormData()), () => accounts.remove("1"),
+      () => accounts.sessions("1"), () => accounts.revoke("1"), () => accounts.userLabel("1")]) {
+      await expect(call()).rejects.toThrow("Forbidden");
+    }
+  });
 });
 
 describe("lib/auth/access.ts", () => {

@@ -33,7 +33,7 @@ export function adminConflictMessage(conflicts: string[]): string {
     "acaraje never changes an existing account's password or access, so it was left untouched,",
     "no administrator was created, and the panel was not generated.",
     "Run `npx acaraje init` again with an email and username no account uses. If an earlier init run",
-    "created this account, it is already an administrator: remove it yourself to create it again.",
+    "created this account, it is already an administrator: skip administrator creation on retry.",
   ].join("\n");
 }
 
@@ -53,6 +53,6 @@ export function panelGenerationFailedMessage(error: string, admin: string): stri
     `  ${error}`,
     "",
     `The first administrator (${admin}) was already created and still exists in the database.`,
-    "Fix the problem and run `npx acaraje init` again with a different email and username, or remove that account first.",
+    "Fix the problem and run `npx acaraje init` again and skip administrator creation.",
   ].join("\n");
 }

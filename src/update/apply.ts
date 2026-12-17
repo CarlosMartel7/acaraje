@@ -3,6 +3,8 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { createFolderStructure } from "../steps/generate-folders";
+import { isBetterAuth } from "../shared/design-config";
+import { writeUserFields } from "../auth/user-fields";
 import { generateCRUD } from "../steps/generate-crud";
 import { generateTriggers } from "../steps/generate-triggers";
 import { PARSED_TRIGGERS_FILE } from "../triggers/parsed-triggers";
@@ -81,8 +83,9 @@ export function stageGeneratedState(config: UpdateConfig, plan: UpdatePlan, stag
   const schema = plan.currentSchema;
   fs.mkdirSync(stagingDir, { recursive: true });
   createFolderStructure(config.panelName, schema, config.api, stagingDir);
+  if (isBetterAuth(config.design)) writeUserFields(stagingDir, plan.parsedSchema, config.design.AUTH.config);
   generateCRUD(schema, config.orm, config.api, stagingDir, config.design.FIELDS.config.mappings, config.protectedRoutes);
-  generateSeeder(schema, config.api, stagingDir);
+  generateSeeder(schema, config.api, stagingDir, undefined, isBetterAuth(config.design));
   generateSchemaMetadata(schema, config.orm, stagingDir);
   generateTriggers(config.panelName, panelDialect(config, plan.parsedSchema), config.orm, stagingDir);
   if (plan.graphs.length || fs.existsSync(path.join(baseDir, GRAPH_CONFIG_FILE))) {

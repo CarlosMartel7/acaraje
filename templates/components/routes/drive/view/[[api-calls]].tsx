@@ -12,7 +12,7 @@ export default function AcarajeCalls_drive_view() {
   const [currentPrefix, setCurrentPrefix] = ${useState}(ROOT);
   const [selectedItems, setSelectedItems] = ${useState}<Drive.SelectedItems>({ folders: [], files: [] });
 
-  const { data, isFetched } = ${useDriveContents}(currentPrefix);
+  const { data, isFetched, isError, error, refetch, isFetching } = ${useDriveContents}(currentPrefix);
   const deleteSelection = ${useDeleteDriveSelection}(currentPrefix);
 
   const folders = data?.folders ?? [];
@@ -66,6 +66,10 @@ export default function AcarajeCalls_drive_view() {
     folders,
     files,
     hasLoaded: isFetched,
+    /** The storage read's failure, shown in place of the listing (it would otherwise look empty). */
+    loadError: isError ? error : null,
+    retryLoad: () => void refetch(),
+    retrying: isFetching,
     deleting: deleteSelection.isPending,
     selectedItems,
     setSelectedItems,

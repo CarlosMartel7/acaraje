@@ -5,7 +5,7 @@ in their own database, either on its own or when [`first-run-setup.md`](first-ru
 it. For public sign-up, use [`public-registration.md`](public-registration.md) instead.
 
 Better Auth (`AUTH.config.mode` `"better-auth"`) is set up through `acaraje-design.json` before
-`npx acaraje init`. `init` checks the design against the schema and the live database, creates
+`npx acaraje init`. `init` checks the design against the schema and the live database, offers to create
 the first administrator, and generates the sign-in. The README's "Better Auth (optional)" section
 documents every rule this guide relies on.
 
@@ -28,16 +28,16 @@ Check these before proposing anything, and say plainly when one applies:
 
 - **New projects only.** There is no supported way to move an existing panel from the `.env`
   account, or from another identity system, to Better Auth.
-- **No changes after generation yet.** Once the panel exists, `npx acaraje update-schema` stops,
-  changing nothing, when `AUTH.config` changed or a mapped model or field was renamed, removed or
-  no longer fits. Don't promise a way to change authentication settings later.
+- **Existing Better Auth panels.** Run `npx acaraje auth sync`
+  locally to review changes after editing the design. Apply any required migrations separately.
+  Review local customizations before confirming file replacement.
 - **Supported setups:** Prisma or raw SQL, on PostgreSQL, MySQL or SQLite, with REST or tRPC;
   `scrypt` password hashing only; ids of one kind (text, UUID or auto-increment) in all four
   models; Node.js 20.12 or later.
 - **Nothing is created in the database by Acaraje.** Missing tables or columns stop `init` with
   the list; the developer's own migration adds them.
 
-For an existing Better Auth panel, you can only inspect and verify (see [Verify](#verify)).
+Use Data → Accounts to manage users, invitations and sessions.
 
 ## Steps
 
@@ -96,7 +96,7 @@ After approval, add the `AUTH` section to `acaraje-design.json` (keeping everyth
 stage 2).
 
 `init` then lists every mismatch with the schema, checks the database through Better Auth, and
-asks for the first administrator: the email, the username if it is an identifier, the password
+offers to create an administrator (skip for existing users or run `npx acaraje auth create-admin` later): the email, the username if it is an identifier, the password
 twice, and the access value if there is more than one.
 
 ## Verify

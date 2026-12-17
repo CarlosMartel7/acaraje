@@ -7,8 +7,7 @@ import { ResolvedBetterAuth } from "./validate";
 // is generated from the resolved Better Auth settings: the design's AUTH section, plus the database
 // and id strategy the schema implies. lib/auth/better-auth.ts records a fingerprint of those
 // settings, so `acaraje update-schema` can tell when the design or the schema moved away from what
-// the sign-in was generated for. There is no supported way to regenerate the sign-in yet, so the
-// update stops instead.
+// the sign-in was generated for. Use auth sync to review and regenerate the sign-in before update-schema.
 
 export const AUTH_FINGERPRINT_FILE = path.join("lib", "auth", "better-auth.ts");
 export const AUTH_FINGERPRINT_PREFIX = "// acaraje-auth-config: ";

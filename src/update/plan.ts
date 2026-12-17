@@ -43,7 +43,7 @@ export function panelDialect(config: UpdateConfig, schema: PrismaSchema.ParsedSc
 }
 
 // A Better Auth panel signs in through lib/auth/better-auth.ts, which init generated for the mapped
-// models and fields. There is no supported way to update it yet, so a schema that no longer fits
+// models and fields. A schema that no longer fits
 // the mapping (a renamed, removed or retyped mapped field or model) stops the update before any
 // question or migration: migrating the database would leave sign-in on the old columns.
 function betterAuthIssues(config: UpdateConfig, schema: PrismaSchema.ParsedSchema): { issues: string[]; resolved?: ResolvedBetterAuth } {
@@ -65,8 +65,7 @@ function staleSignInMessage(config: UpdateConfig, resolved: ResolvedBetterAuth, 
     : `${AUTH_FINGERPRINT_FILE} doesn't record the Better Auth settings it was generated for (its ` +
       `"${AUTH_FINGERPRINT_PREFIX.trim()}" line is missing), so update-schema can't tell whether it still fits.`;
   return (
-    `${problem}\nupdate-schema can't regenerate the sign-in yet. Revert the changes to AUTH.config and to the ` +
-    "Better Auth models and fields, then run the update again. Nothing was changed and no migration ran."
+    `${problem}\nRun npx acaraje auth sync to review and apply the new settings before retrying. Nothing was changed and no migration ran.`
   );
 }
 
@@ -101,8 +100,8 @@ export function buildUpdatePlan(config: UpdateConfig, baseDir: string = process.
       message:
         "The schema no longer matches the Better Auth configuration in acaraje-design.json:\n" +
         authIssues.map((issue) => `  - ${issue}`).join("\n") +
-        "\nThe panel's sign-in (lib/auth/better-auth.ts) was generated for the mapped models and fields, and " +
-        "update-schema can't update it yet. Revert the change to those models and fields, then run the update " +
+        "\nThe panel's sign-in (lib/auth/better-auth.ts) was generated for the previous mappings. " +
+        "Fix the mappings and run npx acaraje auth sync, then run the update " +
         "again. Nothing was changed and no migration ran.",
     };
   }

@@ -49,7 +49,7 @@ function run(command: string, args: string[], cwd: string): { ok: boolean; outpu
       encoding: "utf-8",
       stdio: "pipe",
       maxBuffer: 64 * 1024 * 1024,
-      env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", CI: "1" },
+      env: { ...process.env, ACARAJE_DEV_TOOLS: "true", NEXT_TELEMETRY_DISABLED: "1", CI: "1" },
     });
     return { ok: true, output };
   } catch (error: any) {

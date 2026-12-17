@@ -8,6 +8,8 @@ import { API_LAYERS, ApiLayer } from "./shared/api-layer"
 import { ComponentAdd, ComponentList } from "./commands/component"
 import WhiteboardAdd from "./commands/whiteboard"
 
+import { authCommand } from "./commands/auth"
+
 const program = new Command()
 
 program
@@ -118,10 +120,16 @@ whiteboard
   .description("Add a Whiteboard at the first free app/<panel>/whiteboard, whiteboard-1, … folder and print its URL")
   .action(async () => WhiteboardAdd())
 
+const auth = program.command("auth").description("Manage Better Auth in a generated panel")
+auth.command("create-admin").description("Create a new panel administrator").action(() => authCommand("create-admin"))
+auth.command("sync").description("Review and apply the current Better Auth settings").action(() => authCommand("sync"))
+
 program.hook("preAction", () => {
   if (process.env.NODE_ENV === "production" || (process.env.ACARAJE_DEV_TOOLS ?? "true") !== "true") {
     program.error("Development tools disabled. Set ACARAJE_DEV_TOOLS=true in your local shell outside production.");
   }
 });
 
-program.parse()
+program.parseAsync().catch(error => {
+  program.error(error instanceof Error ? error.message : String(error));
+})

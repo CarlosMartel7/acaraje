@@ -19,6 +19,7 @@ export function generateSeeder(
   api: ApiLayer = "rest",
   baseDir: string = process.cwd(),
   metadata?: SchemaMetadata.Snapshot,
+  accounts = false,
 ): void {
   const libDir = path.join(baseDir, "lib")
   const seederLibDir = path.join(libDir, "seeder")
@@ -37,7 +38,7 @@ export function generateSeeder(
     "dependency-order.ts": writeSeedDependencyOrder(),
     // Shared by the REST seed route and the tRPC seed router; reaches the database through
     // "@/lib/model-store", which generate-crud writes for the project's database mode.
-    "seed-model.ts": writeSeedModel(),
+    "seed-model.ts": writeSeedModel(accounts),
   }
   for (const [fileName, code] of Object.entries(seederLibFiles)) {
     fs.writeFileSync(path.join(seederLibDir, fileName), code.toString())

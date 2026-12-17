@@ -7,6 +7,7 @@ const cn = imp("cn@@/lib/utils")
 const getEnumValues = imp("getEnumValues@@/lib/enum-values")
 const Button = imp("Button@@/components/ui/button")
 const Input = imp("Input@@/components/ui/input")
+const Textarea = imp("Textarea@@/components/ui/textarea")
 const Select = imp("Select@@/components/ui/select")
 const SelectContent = imp("SelectContent@@/components/ui/select")
 const SelectItem = imp("SelectItem@@/components/ui/select")
@@ -28,7 +29,7 @@ const ColorField = imp("ColorField@@/components/routes/crud/fields/color-field")
 const PickerUpload = imp("PickerUpload@@/components/routes/crud/fields/picker-upload")
 const FilePreview = imp("FilePreview@@/components/routes/crud/fields/file-preview")
 
-export const writeDynamicForm = () => code`
+export const writeDynamicForm = (accounts = false) => code`
 /** Radix Select requires non-empty string values; map empty selection to this sentinel. */
 const SELECT_EMPTY = "__acaraje_empty__";
 
@@ -242,6 +243,13 @@ export function DynamicForm({
     const key = ${formKey}(field);
 
     const mapping = field.isRelation ? undefined : mappings[field.name];
+    ${accounts ? code`if (useFieldMappings && ${imp("userFields@@/lib/auth/user-fields")}.includes(modelName + "." + key)) {
+      return <form.Field key={key} name={key}>{(f: any) => <div>
+        <Label required={field.isRequired}>{field.name}</Label>
+        <${imp("UserPicker@@/components/user-list")} value={f.state.value ?? ""} change={(id) => f.handleChange(id)} />
+        <FieldError errors={f.state.meta.errors} />
+      </div>}</form.Field>;
+    }` : ""}
     if (mapping?.kind === "file") {
       return (
         <form.Field key={key} name={key}>
@@ -397,7 +405,7 @@ export function DynamicForm({
                 <Label required={field.isRequired}>
                   {field.name} <span className="text-muted-foreground/50">(JSON)</span>
                 </Label>
-                <textarea
+                <${Textarea}
                   rows={3}
                   value={typeof raw === "object" && raw !== null ? JSON.stringify(raw, null, 2) : (raw ?? "")}
                   onChange={(e) => f.handleChange(e.target.value)}
@@ -418,7 +426,7 @@ export function DynamicForm({
           {(f: any) => (
             <div>
               <Label required={field.isRequired}>{field.name}</Label>
-              <textarea
+              <${Textarea}
                 rows={3}
                 value={f.state.value ?? ""}
                 onChange={(e) => f.handleChange(e.target.value)}

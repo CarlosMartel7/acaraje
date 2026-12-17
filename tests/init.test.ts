@@ -65,6 +65,8 @@ async function runInit(
   lastGroupMock = jest.fn(() => Promise.resolve(answers));
   jest.doMock("@clack/prompts", () => ({
     group: lastGroupMock,
+    confirm: jest.fn(() => false),
+    isCancel: () => false,
     select: jest.fn(() => "prompted"),
     intro: jest.fn(),
     outro: jest.fn(),
@@ -662,6 +664,34 @@ describe("design-driven installation that cannot proceed", () => {
         return entry.isDirectory() ? projectFiles(full) : [full];
       });
     }
+
+    test("Compose is available before the first live Better Auth check", async () => {
+      const outDir = betterAuthProject();
+      try {
+        const design = JSON.parse(fs.readFileSync(path.join(outDir, "acaraje-design.json"), "utf8"));
+        writeDesign(outDir, { ...design, PANEL: { config: { docker: true } } });
+        let available = false;
+        await runInit({ useDesignFile: true, provision: false }, outDir, {}, (file, args, options) => {
+          if (args.includes("check")) available = fs.existsSync(path.join(outDir, "docker-compose.yml"));
+          return checkAnswers({ ok: true })(file, args, options);
+        });
+        expect(available).toBe(true);
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
+
+    test("skipping provisioning generates Accounts without writing a new administrator", async () => {
+      const outDir = betterAuthProject();
+      try {
+        await runInit({ useDesignFile: true, provision: false }, outDir, {}, checkAnswers({ ok: true }));
+        expect(lastSpawnMock.mock.calls.some(([, args]) => args.includes("create-admin"))).toBe(false);
+        expect(fs.existsSync(path.join(outDir, "app/acaraje/accounts/page.tsx"))).toBe(true);
+        expect(fs.existsSync(path.join(outDir, "app/register/page.tsx"))).toBe(false);
+      } finally {
+        fs.rmSync(outDir, { recursive: true, force: true });
+      }
+    });
 
     test("creates the first administrator through the auth script, passing the password on stdin only", async () => {
       const outDir = betterAuthProject();

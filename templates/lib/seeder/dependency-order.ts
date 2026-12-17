@@ -4,7 +4,7 @@ export default function writeSeedDependencyOrder() {
   return code`
 /** Required foreign keys determine whether an automatic seed order exists.
  * Prefer optional targets first when they don't block that order. */
-export function seedDependencyOrder(schema: Schema.SchemaData) {
+export function seedDependencyOrder(schema: Schema.SchemaData, available = new Set<string>()) {
   const models = new Map(schema.models.map((model) => [model.name, model]));
   const dependencies = new Map(schema.models.map((model) => [
     model.name, { required: new Set<string>(), optional: new Set<string>() },
@@ -24,14 +24,18 @@ export function seedDependencyOrder(schema: Schema.SchemaData) {
   const pending = new Set(models.keys());
   const ordered: string[] = [];
   while (pending.size > 0) {
-    const ready = [...pending].filter((name) => [...dependencies.get(name)!.required].every((target) => !pending.has(target)));
-    if (ready.length === 0) break;
+    let ready = [...pending].filter((name) => [...dependencies.get(name)!.required].every((target) => !pending.has(target)));
+    // Existing records can break a cycle even when none of its models ran yet.
+    if (!ready.length && available.size) {
+      ready = [...pending].filter(name => [...dependencies.get(name)!.required].every(target => !pending.has(target) || available.has(target)));
+    }
+    if (!ready.length) break;
     const next = ready.find((name) => [...dependencies.get(name)!.optional].every((target) => target === name || !pending.has(target)))
       ?? ready[0];
     ordered.push(next);
     pending.delete(next);
   }
-  return { ordered, blocked: [...pending] };
+  return { ordered, blocked: [...pending], dependencies };
 }
 `;
 }

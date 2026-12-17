@@ -14,7 +14,9 @@ type RelationModelCardProps = {
   fromModel: string;
   rels: Relations.RelationMetadata[];
   connectedModels: Set<string> | null;
-  onHoverModel: (model: string | null) => void;
+  selected: boolean;
+  onSelectModel: (model: string | null) => void;
+  onHoverModel?: (model: string | null) => void;
 };
 
 function keyDetails(rel: Relations.RelationMetadata): string | null {
@@ -24,20 +26,47 @@ function keyDetails(rel: Relations.RelationMetadata): string | null {
   return [columns, actions].filter(Boolean).join(" · ") || null;
 }
 
-export function RelationModelCard({ fromModel, rels, connectedModels, onHoverModel }: RelationModelCardProps) {
+export function RelationModelCard({ fromModel, rels, connectedModels, selected, onSelectModel, onHoverModel }: RelationModelCardProps) {
+  const button = ${imp("useRef@react")}<HTMLButtonElement>(null);
+  ${imp("useEffect@react")}(() => {
+    if (!selected) return;
+    button.current?.focus({ preventScroll: true });
+    button.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
   const dimmed = connectedModels !== null && !connectedModels.has(fromModel);
 
   return (
-    <${Card} className={${cn}("p-[18px] pb-2 transition-opacity duration-200", dimmed ? "opacity-30" : "opacity-100")}>
+    <${Card}
+      className={${cn}("cursor-pointer p-[18px] pb-2 transition-opacity duration-200",
+        dimmed && "opacity-30 focus-within:opacity-100",
+        selected && "border-primary bg-primary/5 ring-2 ring-primary"
+      )}
+      onClick={(event) => {
+        const control = (event.target as Element).closest("button, [tabindex]");
+        if ((control && event.currentTarget.contains(control)) || window.getSelection()?.isCollapsed === false) return;
+        onSelectModel(fromModel);
+      }}
+      onKeyDown={(event) => { if (event.key === "Escape") onSelectModel(null); }}
+    >
       <div
         className="mb-2.5 flex items-center gap-2.5"
-        onMouseEnter={() => onHoverModel(fromModel)}
-        onMouseLeave={() => onHoverModel(null)}
+        onMouseEnter={() => onHoverModel?.(fromModel)}
+        onMouseLeave={() => onHoverModel?.(null)}
       >
         <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground/90">
           <${Table2} className="h-4 w-4" />
         </span>
-        <h2 className="truncate text-[15px] font-bold">{fromModel}</h2>
+        <h2 className="min-w-0 text-[15px] font-bold">
+          <button
+            ref={button}
+            type="button"
+            className="block max-w-full scroll-mt-24 truncate rounded-sm focus-visible:ring-2 focus-visible:ring-primary"
+            aria-pressed={selected}
+            title={selected ? "Clear selection" : "Group related models"}
+            onClick={() => onSelectModel(fromModel)}
+          >{fromModel}</button>
+        </h2>
+        {selected && <span className="text-xs font-medium text-primary">Selected</span>}
         <span
           className="ml-auto rounded-md bg-primary/15 px-2.5 py-1 text-[10px] font-semibold text-primary"
           title={\`\${rels.length} relation\${rels.length !== 1 ? "s" : ""}\`}
@@ -50,8 +79,8 @@ export function RelationModelCard({ fromModel, rels, connectedModels, onHoverMod
           <li
             key={\`\${rel.from}-\${rel.fromField}-\${rel.to}-\${i}\`}
             className="border-t border-border/80 px-3.5 py-[11px] text-[13px]"
-            onMouseEnter={() => onHoverModel(rel.to)}
-            onMouseLeave={() => onHoverModel(null)}
+            onMouseEnter={() => onHoverModel?.(rel.to)}
+            onMouseLeave={() => onHoverModel?.(null)}
           >
             <div className="flex items-center gap-2.5">
             <span className="min-w-0 truncate font-mono text-muted-foreground">{rel.fromField}</span>

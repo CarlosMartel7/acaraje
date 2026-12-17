@@ -6,6 +6,7 @@ const useRef = imp("useRef@react")
 const Copy = imp("Copy@lucide-react")
 const Card = imp("Card@@/components/ui/card")
 const Button = imp("Button@@/components/ui/button")
+const Textarea = imp("Textarea@@/components/ui/textarea")
 const useProposeView = imp("useProposeView@@/query/hooks/use-views")
 const ViewReviewGate = imp("ViewReviewGate@@/lib/views/review-gate")
 const useViewDefinition = imp("useViewDefinition@@/query/hooks/use-views")
@@ -205,7 +206,7 @@ export function ViewEditor({ change, dialect, onClose }: { change: ViewChange; d
       ) : (
         <label className="block space-y-1.5 text-xs">
           <span className="font-semibold">One CREATE VIEW statement ({dialect})</span>
-          <textarea
+          <${Textarea}
             value={sql}
             onChange={(e) => {
               reviewGate.current.invalidate();
@@ -215,7 +216,7 @@ export function ViewEditor({ change, dialect, onClose }: { change: ViewChange; d
             }}
             rows={10}
             spellCheck={false}
-            className="w-full rounded-lg border border-border bg-background p-2.5 font-mono text-[11px]"
+            className="font-mono text-[11px]"
           />
           <span className="block text-muted-foreground">
             The SQL isn't run here. Name every output column (a column list or aliases) so the review can compare them.

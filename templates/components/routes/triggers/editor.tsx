@@ -4,6 +4,7 @@ const useState = imp("useState@react")
 const Copy = imp("Copy@lucide-react")
 const Card = imp("Card@@/components/ui/card")
 const Button = imp("Button@@/components/ui/button")
+const Textarea = imp("Textarea@@/components/ui/textarea")
 const useProposeTrigger = imp("useProposeTrigger@@/query/hooks/use-triggers")
 
 // Create, edit or remove a general trigger in a local development panel. Nothing here changes the
@@ -194,23 +195,23 @@ export function TriggerEditor({ change, dialect, onClose }: { change: TriggerCha
         <>
           <label className="block space-y-1.5 text-xs">
             <span className="font-semibold">CREATE TRIGGER statement ({dialect})</span>
-            <textarea
+            <${Textarea}
               value={sql}
               onChange={(e) => edited(() => setSql(e.target.value))}
               rows={8}
               spellCheck={false}
-              className="w-full rounded-lg border border-border bg-background p-2.5 font-mono text-[11px]"
+              className="font-mono text-[11px]"
             />
           </label>
           {dialect === "postgresql" && (
             <label className="block space-y-1.5 text-xs">
               <span className="font-semibold">Trigger function (optional: CREATE OR REPLACE FUNCTION ... RETURNS trigger)</span>
-              <textarea
+              <${Textarea}
                 value={functionSql}
                 onChange={(e) => edited(() => setFunctionSql(e.target.value))}
                 rows={8}
                 spellCheck={false}
-                className="w-full rounded-lg border border-border bg-background p-2.5 font-mono text-[11px]"
+                className="font-mono text-[11px]"
               />
             </label>
           )}

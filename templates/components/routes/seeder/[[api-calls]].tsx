@@ -30,6 +30,7 @@ interface SeedOutcome {
   created: number;
   failed: number;
   requestFailed: boolean;
+  skipped?: boolean;
 }
 
 const records = (n: number) => \`\${n.toLocaleString()} \${n === 1 ? "record" : "records"}\`;
@@ -50,7 +51,8 @@ export default function AcarajeCalls_seeder() {
 
   const [counts, setCounts] = ${useState}<Record<string, number>>({});
   const [states, setStates] = ${useState}<Record<string, ModelState>>({});
-  const [seedingAll, setSeedingAll] = ${useState}(false);
+  const [batch, setBatch] = ${useState}<"all" | "ordered" | null>(null);
+  const busy = !!batch || Object.values(states).some(state => state.loading);
 
   const { models, blocked } = ${useMemo}(() => {
     if (!schema) return { models: [], blocked: [] };
@@ -79,6 +81,14 @@ export default function AcarajeCalls_seeder() {
   const updateState = ${useCallback}((model: string, patch: Partial<ModelState>) => {
     setStates((prev) => ({ ...prev, [model]: { ...prev[model], ...patch } }));
   }, []);
+
+  const setAllCounts = (count: number) => {
+    setStates(prev => {
+      const next = { ...prev };
+      for (const model of models) next[model.name] = { ...prev[model.name], count };
+      return next;
+    });
+  };
 
   const setSeederConfig = ${useSetSeederConfigCache}();
 
@@ -123,13 +133,26 @@ export default function AcarajeCalls_seeder() {
     [runSeed],
   );
 
-  // Seeds every model in order and reports the whole run in one toast; each card keeps its own result.
-  const seedAll = ${useCallback}(async () => {
-    if (blocked.length || models.length === 0) return;
-    setSeedingAll(true);
+  const runBatch = async (mode: "all" | "ordered") => {
+    if (busy || !schema || !models.length || (mode === "all" && blocked.length)) return;
+    setBatch(mode);
     const run = async () => {
       const outcomes: SeedOutcome[] = [];
-      for (const model of models) outcomes.push(await runSeed(model.name));
+      const available = new Set(Object.keys(counts).filter(name => counts[name] > 0));
+      const plan = ${seedDependencyOrder}(schema, available);
+      for (const name of [...plan.ordered, ...plan.blocked]) {
+        if (mode === "ordered") {
+          const missing = [...plan.dependencies.get(name)!.required].filter(parent => !available.has(parent));
+          if (missing.length) {
+            updateState(name, { result: null, expanded: false, error: "Skipped. Seed these required models first: " + missing.join(", ") });
+            outcomes.push({ created: 0, failed: 0, requestFailed: false, skipped: true });
+            continue;
+          }
+        }
+        const outcome = await runSeed(name);
+        if (outcome.created > 0) available.add(name);
+        outcomes.push(outcome);
+      }
       return outcomes;
     };
     try {
@@ -138,6 +161,12 @@ export default function AcarajeCalls_seeder() {
         success: (outcomes): ${ToastOutcome} => {
           const created = outcomes.reduce((sum, o) => sum + o.created, 0);
           const withProblems = outcomes.filter((o) => o.requestFailed || o.failed > 0).length;
+          const skipped = outcomes.filter(o => o.skipped).length;
+          if (skipped) return {
+            kind: "alert",
+            title: "Created " + records(created) + " · Skipped " + skipped + (skipped === 1 ? " model" : " models"),
+            description: "Check the model cards for missing dependencies and errors.",
+          };
           if (withProblems === 0) return \`Created \${records(created)} across \${outcomes.length.toLocaleString()} \${outcomes.length === 1 ? "model" : "models"}\`;
           if (created === 0) return { kind: "error", title: "Couldn't seed any model", description: "See each model's card for the errors." };
           return {
@@ -149,9 +178,9 @@ export default function AcarajeCalls_seeder() {
         error: "Couldn't seed the models",
       });
     } finally {
-      setSeedingAll(false);
+      setBatch(null);
     }
-  }, [blocked, models, runSeed]);
+  };
 
   return {
     models,
@@ -161,11 +190,14 @@ export default function AcarajeCalls_seeder() {
     setSeederConfig,
     counts,
     states,
-    seedingAll,
+    busy,
+    batch,
+    setAllCounts,
     loading: schemaLoading || countsLoading || configLoading,
     updateState,
     seedModel,
-    seedAll,
+    seedAll: () => runBatch("all"),
+    seedInOrder: () => runBatch("ordered"),
   };
 }
 `.toString({ prefix: '"use client";' });

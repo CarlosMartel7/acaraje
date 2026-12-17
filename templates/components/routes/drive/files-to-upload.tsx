@@ -288,7 +288,7 @@ export function FilesToUpload({ files, setFiles, selectedFolder }: FilesToUpload
         <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           <${Button} size="lg" onClick={handleUpload} disabled={!canUpload} className="h-10 px-6 text-xs">
             {isUploading && <${Loader2} className="h-4 w-4 animate-spin" />}
-            {isUploading ? "Uploading…" : uploadCount > 0 ? \`Upload \${uploadCount} file\${uploadCount !== 1 ? "s" : ""}\` : "Upload"}
+            {isUploading ? "Uploading…" : uploadCount > 0 ? \`Confirm Upload (\${uploadCount} file\${uploadCount !== 1 ? "s" : ""})\` : "Confirm Upload"}
           </${Button}>
         </div>
       </${Card}>
