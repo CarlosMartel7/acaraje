@@ -4,6 +4,33 @@ export default function writeDialLayout() {
   return code`
 import type { DialSector, GraphNode } from "@/lib/graph/contract";
 
+export const pointRadius = 9;
+
+type Point = { x: number; y: number };
+
+// A quadratic curve ends along the line from its control point to the target.
+// Clip both ends along those tangents so the arrow points at the circle's center.
+export function dialEdgePath(a: Point, b: Point, sourceSelected: boolean, targetSelected: boolean) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const distance = Math.hypot(dx, dy);
+  const start = pointRadius + (sourceSelected ? 4 : 0);
+  const end = pointRadius + (targetSelected ? 4 : 0);
+  if (!distance) {
+    const s = start / Math.SQRT2;
+    const t = end / Math.SQRT2;
+    return ["M", a.x-s, a.y-s, "C", a.x-40, a.y-40, b.x+40, b.y-40, b.x+t, b.y-t].join(" ");
+  }
+  const bend = Math.max(.16, 24 / distance - .5);
+  const cx = (a.x + b.x)/2 + dy*bend;
+  const cy = (a.y + b.y)/2 - dx*bend;
+  const rim = (point: Point, radius: number) => {
+    const scale = radius / Math.hypot(cx-point.x, cy-point.y);
+    return [point.x + (cx-point.x)*scale, point.y + (cy-point.y)*scale];
+  };
+  return ["M", ...rim(a,start), "Q", cx, cy, ...rim(b,end)].join(" ");
+}
+
 const compare = new Intl.Collator("en", { numeric: true });
 const compareLabels = (a: string, b: string) => Number(!a) - Number(!b) || compare.compare(a, b) || a.localeCompare(b);
 const sectorOf = (node: GraphNode) => node.sectorKey ?? "";

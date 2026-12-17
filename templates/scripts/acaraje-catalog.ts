@@ -139,6 +139,10 @@ try {
   // No .env: rely on the environment.
 }
 
+if (process.env.NODE_ENV === "production" || (process.env.ACARAJE_DEV_TOOLS ?? "true") !== "true") {
+  console.error("Development tools disabled. Set ACARAJE_DEV_TOOLS=true locally outside production.");
+  process.exit(1);
+}
 run(process.argv[2]).then(
   (result) => report(result, 0),
   (error: unknown) => report({ ok: false, error: errorMessage(error) }, 1),

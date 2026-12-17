@@ -14,6 +14,7 @@ import writeRelationsPage from '../../templates/app/project_name/relations/page'
 import writeRelationsLoading from '../../templates/app/project_name/relations/loading'
 import writeRoutinesPage from '../../templates/app/project_name/routines/page'
 import writeRoutinesLoading from '../../templates/app/project_name/routines/loading'
+import writeGraphLoading from '../../templates/app/project_name/graph/loading'
 import writeGraphPage from '../../templates/app/project_name/graph/page'
 import writeViewsPage from '../../templates/app/project_name/views/page'
 import writeViewsLoading from '../../templates/app/project_name/views/loading'
@@ -64,6 +65,7 @@ const PROJECT_FILES: Record<string, () => { toString(): string }> = {
   'routines/page.tsx': writeRoutinesPage,
   'routines/loading.tsx': writeRoutinesLoading,
 
+  'graph/loading.tsx': writeGraphLoading,
   'graph/page.tsx': writeGraphPage,
   'views/page.tsx': writeViewsPage,
   'views/loading.tsx': writeViewsLoading,

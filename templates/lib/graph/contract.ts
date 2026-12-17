@@ -15,7 +15,7 @@ export type PrismaMembership =
   | { table: PrismaTable; bridge: string[]; source: string; target: string };
 export type Relation =
   | { kind: "prisma"; target: string; field: string; many: boolean; inverse: string; inverseMany: boolean }
-  | { kind: "sql"; target: string; pairs: Pair[] }
+  | { kind: "sql"; reverse?: boolean; target: string; pairs: Pair[] }
   | { kind: "join"; target: string; table: string; sourcePairs: Pair[]; targetPairs: Pair[] };
 
 export type DialSector = { value: string; color?: string };
@@ -38,7 +38,7 @@ export interface GraphDefinition {
 }
 
 export type GraphOption = {
-  id: string; label: string; model: string; grouped: boolean; sectors?: DialSector[]; columnField?: string;
+  id: string; label: string; model: string; grouped: boolean; relations: string[]; sectors?: DialSector[]; columnField?: string;
   limits: { nodes: number; edges: number; depth: number };
 };
 export type GraphNode = { id: string; title: string; column?: string; sectorKey?: string; category?: string | null; level?: string | null; fields: { name: string; value: string | null }[] };
@@ -50,6 +50,10 @@ export type GraphSearch = { results: GraphChoice[]; partial: boolean };
 
 const recordId = ${z}.string().min(1).max(512);
 const base = { graph: ${z}.string().min(1).max(64), group: recordId.optional() };
+export const graphConnection = ${z}.strictObject({
+  ...base, source: recordId, target: recordId, relation: ${z}.number().int().nonnegative(),
+});
+export type GraphConnection = ${z}.infer<typeof graphConnection>;
 export const graphRequest = ${z}.discriminatedUnion("action", [
   ${z}.strictObject({ action: ${z}.literal("list") }),
   ${z}.strictObject({ ...base, action: ${z}.literal("overview"), sector: recordId.optional() }),

@@ -192,8 +192,10 @@ describe("the bundled chart catalog", () => {
     expect(variants["line-chart"]).toEqual(["Line", "Multiple series", "Points and target"]);
     expect(variants["area-chart"]).toEqual(["Area", "Stacked"]);
     expect(variants["comparison-chart"]).toEqual(["Side by side"]);
-    expect(variants["bar-chart"]).toEqual(["Vertical", "Horizontal ranking", "Grouped", "Stacked", "Diverging"]);
-    expect(variants["scatter-chart"]).toEqual(["Scatter", "Grouped", "Bubble"]);
+    expect(variants["distribution-chart"]).toEqual(["Segmented strip", "Tabbed donut"]);
+    expect(variants["progress-chart"]).toEqual(["Progress ring", "Segmented gauge"]);
+    expect(variants["bar-chart"]).toEqual(["Vertical", "Target markers", "Horizontal ranking", "Grouped", "Stacked", "Diverging", "Totals with pie tooltip", "Percentage ranking"]);
+    expect(variants["scatter-chart"]).toEqual(["Scatter", "Grouped", "Grouped bubbles", "Bubble"]);
   });
 
   test("offers the pie and specialty families with school starter titles", () => {
@@ -203,21 +205,23 @@ describe("the bundled chart catalog", () => {
     );
     expect(families).toEqual({
       "pie-chart": ["Students by Subject", ["Pie", "Donut"]],
-      "funnel-chart": ["Admissions Funnel", ["Stages"]],
-      "treemap-chart": ["Enrollment by Department", ["Proportions"]],
-      "calendar-heatmap": ["Daily Attendance", ["School days"]],
-      "radar-chart": ["Skills Assessment", ["Categories"]],
+      "funnel-chart": ["Admissions Funnel", ["Stages", "Tapered funnel"]],
+      "treemap-chart": ["Enrollment by Department", ["Proportions", "Size and intensity"]],
+      "calendar-heatmap": ["Daily Attendance", ["Full year", "180-day dot calendar", "School days"]],
+      "radar-chart": ["Skills Assessment", ["Categories", "Single profile"]],
     });
   });
 
-  test("offers the five Overview blocks with their chart swaps", () => {
+  test("offers the Overview blocks with their chart swaps", () => {
     const blocks = pieces.filter(({ piece }) => piece.family === "blocks").map(({ id, piece }) => [id, piece.variants.map((variant) => variant.label)]);
     expect(blocks).toEqual([
       ["metrics-trend-block", ["Area trend", "Line trend", "Bar trend"]],
-      ["chart-breakdown-block", ["Donut", "Ranking", "Conversion stages"]],
-      ["chart-activity-block", ["Line and feed", "Bars and feed"]],
-      ["chart-table-block", ["Bars and table", "Lines and table"]],
+      ["chart-breakdown-block", ["Donut", "Distribution and contact", "Ranking", "Conversion stages"]],
+      ["chart-activity-block", ["Line and feed", "Split, activity and bars", "Bars and feed"]],
+      ["chart-table-block", ["Bars and table", "Trend and series summary", "Lines and table"]],
       ["tabbed-overview-block", ["Chart, metrics and list"]],
+      ["summary-report-block", ["Weekly activity", "Completion ring", "Conversion trend", "Inflow and outflow", "Area and tabbed list", "Profile and results"]],
+      ["performance-block", ["Period comparison", "Trend with side metrics", "Status and stacked history", "Goal and progress meters", "Growth and target"]],
     ]);
   });
 

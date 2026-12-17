@@ -13,6 +13,9 @@ BETTER_AUTH_SECRET=
 BETTER_AUTH_URL=http://localhost:3000`;
 
 export const writeEnvExample = (auth: "env" | "better-auth" = "env") => code`
+# Set to false to disable local development tools. Production always disables them.
+# ACARAJE_DEV_TOOLS=false
+
 # Which prisma/schema.<provider>.prisma variant \`npm run db:generate|db:push|db:studio\` selects
 # (via scripts/select-schema.ts, run automatically as a \`pre*\` hook). One of: postgresql | mysql | sqlite.
 # Force a specific variant regardless of this value with \`npm run db:use:<provider>\`.

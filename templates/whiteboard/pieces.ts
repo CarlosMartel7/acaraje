@@ -44,6 +44,9 @@ export interface PieceField {
 }
 
 export interface PieceVariant {
+  minSize?: PieceSize;
+  /** Initial copy for this layout, used only while a field still has its default value. */
+  defaults?: Record<string, string>;
   id: string;
   label: string;
   props: Record<string, JsonValue>;

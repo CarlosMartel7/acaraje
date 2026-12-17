@@ -118,4 +118,10 @@ whiteboard
   .description("Add a Whiteboard at the first free app/<panel>/whiteboard, whiteboard-1, … folder and print its URL")
   .action(async () => WhiteboardAdd())
 
+program.hook("preAction", () => {
+  if (process.env.NODE_ENV === "production" || (process.env.ACARAJE_DEV_TOOLS ?? "true") !== "true") {
+    program.error("Development tools disabled. Set ACARAJE_DEV_TOOLS=true in your local shell outside production.");
+  }
+});
+
 program.parse()

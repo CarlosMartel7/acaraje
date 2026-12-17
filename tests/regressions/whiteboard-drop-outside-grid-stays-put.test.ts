@@ -44,15 +44,13 @@ const pointer = (column: number, row: number) => ({
   currentTarget: { closest: () => ({ getBoundingClientRect: () => GRID_BOX }), setPointerCapture() {} },
 });
 
-/** Total Students at columns 1-2, rows 1-2; Students by Subject at 3-6, 1-3; Enrollment Trend at 1-4, 4-6. */
+/** Total Students at columns 1-2, row 1; Students by Subject at 3-6, 1-3; Enrollment Trend at 1-4, 4-6. */
 function composed() {
   const { WhiteboardEditor } = loadRegistryModule(dir, `${instance.folder}/_components/editor.tsx`, stubs);
   const view = mount(WhiteboardEditor, {});
   const add = (column: number, row: number, title: string) => {
     view.find(label(`Add a piece at column ${column + 1}, row ${row + 1}`), "cell").props.onClick();
-    view
-      .find((e) => e.type === "button" && textOf(e.children.find((child) => typeof child !== "string" && child.type === "span")).startsWith(title), title)
-      .props.onClick();
+    view.find(label(`Add ${title}`), title).props.onClick();
   };
   add(0, 0, "Metric card");
   add(2, 0, "Pie chart");

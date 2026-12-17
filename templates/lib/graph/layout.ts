@@ -8,10 +8,10 @@ const GraphEdge = imp("t:GraphEdge@@/lib/graph/contract");
 export default function writeGraphLayout() {
   return code`
 export type Point = { x: number; y: number };
-export const NODE_WIDTH = 208;
-export const NODE_HEIGHT = 64;
+export const NODE_WIDTH = 188;
+export const NODE_HEIGHT = 44;
 const COLUMN_STEP = NODE_WIDTH + 104;
-const ROW_STEP = NODE_HEIGHT + 36;
+const ROW_STEP = NODE_HEIGHT + 24;
 const columnOrder = new Intl.Collator("en", { numeric: true });
 
 export function edgeId(edge: ${GraphEdge}): string {

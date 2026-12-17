@@ -16,6 +16,7 @@ export interface FunnelStage {
 
 export interface FunnelChartProps {
   stages: FunnelStage[];
+  tapered?: boolean;
   /** Show each stage's conversion from the one before it. */
   showConversion?: boolean;
   /** Any CSS color for the bars; defaults to the theme's first chart color. */
@@ -25,8 +26,29 @@ export interface FunnelChartProps {
   className?: string;
 }
 
-export function FunnelChart({ stages, showConversion = true, color = chartColor(0), ariaLabel, className }: FunnelChartProps) {
+export function FunnelChart({ stages, tapered, showConversion = true, color = chartColor(0), ariaLabel, className }: FunnelChartProps) {
   const first = stages[0]?.value ?? 0;
+  if (tapered) {
+    const peak = Math.max(1, ...stages.map(stage => stage.value));
+    const edge = (value: number) => (1 - Math.max(0, value) / peak) * 50;
+    return (
+      <ol className={cn("m-0 flex flex-1 list-none flex-col gap-1 p-0", className)} aria-label={ariaLabel ?? "Conversion funnel"}>
+        {stages.map((stage, index) => {
+          const top = edge(stage.value);
+          const bottom = edge(stages[index + 1]?.value ?? stage.value);
+          const polygon = [top + "% 0", (100 - top) + "% 0", (100 - bottom) + "% 100%", bottom + "% 100%"];
+          return (
+            <li key={stage.label} className="relative flex min-h-8 flex-1 items-center justify-center" title={stage.label + " · " + formatValue(stage.value)}>
+              <span aria-hidden="true" className="absolute inset-0" style={{ background: chartColor(index), clipPath: "polygon(" + polygon.join(",") + ")" }} />
+              <span className="relative max-w-full truncate rounded bg-card/90 px-2 text-xs font-medium">
+                {stage.label} · {first ? formatShare(stage.value, first) : "—"}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    );
+  }
   return (
     <ol className={cn("m-0 flex list-none flex-col gap-2 p-0", className)} aria-label={ariaLabel ?? "Funnel of " + stages.map((s) => s.label).join(", ")}>
       {stages.map((stage, index) => {
@@ -79,6 +101,7 @@ export function FunnelChartCard({
       empty={empty ?? chart.stages.length === 0}
       emptyMessage={emptyMessage}
     >
+      {chart.tapered ? <strong className="mb-2 text-2xl tabular-nums">{formatValue(chart.stages[0]?.value ?? 0)}</strong> : null}
       <FunnelChart ariaLabel={title} {...chart} />
     </DashboardCard>
   );

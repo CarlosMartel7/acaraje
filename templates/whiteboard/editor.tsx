@@ -7,7 +7,7 @@ import { registrySource } from "../registry/source";
 // with Shift and the arrow keys), snapping to the grid. A drop over another piece is rejected and
 // the piece stays where it was. Mobile previews the same layout stacked in reading order.
 export const writeWhiteboardEditor = registrySource(`
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { usePathname } from "next/navigation";
 
@@ -19,6 +19,7 @@ import {
   type Rect,
   fits,
   gridRows,
+  minimumFor,
   movedTo,
   placeAt,
   placePiece,
@@ -47,7 +48,7 @@ import {
   saveToProject,
 } from "./save";
 
-type Selection = { kind: "cell"; cell: Cell } | { kind: "piece"; key: string } | null;
+type Selection = { kind: "cell"; cell: Cell; expandedPieceId?: string } | { kind: "piece"; key: string } | null;
 type View = "desktop" | "mobile";
 
 /** A move or resize in progress: where the piece would land, and from which cell it was grabbed. */
@@ -72,6 +73,8 @@ export function WhiteboardEditor() {
   const [selection, setSelection] = useState<Selection>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [view, setView] = useState<View>("desktop");
+  const preview = useRef<HTMLDialogElement>(null);
+  const [maximized, setMaximized] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [routeName, setRouteName] = useState("page-1");
   const [exportStatus, setExportStatus] = useState<ExportStatus | null>(null);
@@ -109,9 +112,31 @@ export function WhiteboardEditor() {
   const selected = selection?.kind === "piece" ? board.placements.find((placement) => placement.key === selection.key) : undefined;
   const selectedPiece = selected ? pieceById(selected.pieceId) : undefined;
 
-  const pick = (piece: PieceDefinition) => {
+  const selectedKey = selected?.key;
+  const removeSelected = useCallback(() => {
+    if (!selectedKey) return;
+    setBoard((current) => removePlacement(current, selectedKey));
+    setSelection(null);
+    setMessage(null);
+  }, [selectedKey]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.addEventListener || maximized || view !== "desktop" || !selectedKey || drag) return;
+    const onDelete = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Delete" || event.defaultPrevented || event.repeat || event.isComposing) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest("input, textarea, select, [role='textbox'], [role='combobox'], [role='listbox']"))) return;
+      event.preventDefault();
+      removeSelected();
+    };
+    window.addEventListener("keydown", onDelete);
+    return () => window.removeEventListener("keydown", onDelete);
+  }, [maximized, view, selectedKey, drag, removeSelected]);
+
+  const pick = (piece: PieceDefinition, variantId: string) => {
     if (selection?.kind !== "cell") return;
-    const result = placePiece(board, piece, selection.cell);
+    const result = placePiece(board, piece, selection.cell, variantId);
     if (!result.ok) {
       setMessage(result.reason);
       return;
@@ -182,7 +207,7 @@ export function WhiteboardEditor() {
           <h1 className="text-xl font-semibold tracking-tight">Whiteboard</h1>
           <p className="text-sm text-muted-foreground">
             Click an empty cell to add a chart, card or block with sample data. Drag a piece by its grip or resize it from
-            its corner; with a piece focused, arrow keys move it and Shift+arrow keys resize it. This route only exists in
+            its corner; with a piece focused, arrow keys move it and Shift+arrow keys resize it. Press Delete to remove the selected piece. This route only exists in
             development.
           </p>
         </div>
@@ -201,8 +226,34 @@ export function WhiteboardEditor() {
               {option}
             </button>
           ))}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            className="rounded-md px-3 py-1 text-sm hover:bg-muted"
+            onClick={() => {
+              setMaximized(true);
+              preview.current?.showModal();
+            }}
+          >
+            Maximize
+          </button>
         </div>
       </header>
+      <dialog
+        ref={preview}
+        aria-label="Dashboard preview"
+        onClose={() => setMaximized(false)}
+        className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-auto overscroll-contain border-0 bg-background p-0 text-foreground"
+      >
+        <button
+          type="button"
+          onClick={() => preview.current?.close()}
+          className="fixed bottom-4 right-4 z-50 rounded-lg border border-border bg-background px-3 py-2 text-sm shadow-md hover:bg-muted"
+        >
+          Back to editor
+        </button>
+        {maximized ? <PagePreview board={board} /> : null}
+      </dialog>
       {message ? (
         <p role="alert" className="rounded-lg border border-destructive/40 px-3 py-2 text-sm text-destructive">
           {message}
@@ -211,7 +262,7 @@ export function WhiteboardEditor() {
       {view === "mobile" ? (
         <MobilePreview board={board} />
       ) : (
-        <div className="flex flex-col gap-6 xl:flex-row xl:items-start">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           <Canvas
             board={board}
             selectedKey={selected?.key}
@@ -224,19 +275,27 @@ export function WhiteboardEditor() {
             onSelectPiece={(key) => setSelection({ kind: "piece", key })}
             onPieceKey={onPieceKey}
           />
-          <div className="flex w-full shrink-0 flex-col gap-4 xl:sticky xl:top-6 xl:w-80">
+          <div
+            key={selection?.kind ?? "idle"}
+            role="region"
+            aria-label="Whiteboard sidebar"
+            className="flex max-h-[max(16rem,calc(100dvh-16rem))] w-full shrink-0 flex-col gap-4 overflow-y-auto overscroll-contain pr-2 lg:sticky lg:top-6 lg:w-80"
+          >
             <aside className="rounded-xl border border-border p-4">
               {selection?.kind === "cell" ? (
-                <Picker cell={selection.cell} onPick={pick} onCancel={() => setSelection(null)} />
+                <Picker
+                  cell={selection.cell}
+                  expandedPieceId={selection.expandedPieceId}
+                  onExpand={(expandedPieceId) => setSelection({ ...selection, expandedPieceId })}
+                  onPick={pick}
+                  onCancel={() => setSelection(null)}
+                />
               ) : selected && selectedPiece ? (
                 <Inspector
                   placement={selected}
                   piece={selectedPiece}
                   onChange={(patch) => setBoard((current) => updatePlacement(current, selected.key, patch))}
-                  onRemove={() => {
-                    setBoard((current) => removePlacement(current, selected.key));
-                    setSelection(null);
-                  }}
+                  onRemove={removeSelected}
                   onClose={() => setSelection(null)}
                 />
               ) : (
@@ -349,7 +408,9 @@ function Canvas({ board, selectedKey, selectedCell, gesture, onSelectCell, onSel
 function dropRespectsMinimum(board: Board, drag: Drag): boolean {
   const placement = board.placements.find((candidate) => candidate.key === drag.key);
   const piece = placement && pieceById(placement.pieceId);
-  return !!piece && drag.rect.columns >= piece.minSize.columns && drag.rect.rows >= piece.minSize.rows;
+  if (!placement || !piece) return false;
+  const min = minimumFor(piece, placement.variantId);
+  return drag.rect.columns >= min.columns && drag.rect.rows >= min.rows;
 }
 
 /** The grid cell under a pointer event, measured on the grid element that contains its target. */
@@ -419,6 +480,24 @@ function PlacedPiece({ placement, selected, dragging, gesture, onSelect, onKey }
         aria-label={"Resize " + title}
         title="Drag to resize"
       />
+    </div>
+  );
+}
+
+/** Match the exported page without mounting any editor controls inside the grid. */
+function PagePreview({ board }: { board: Board }) {
+  return (
+    <div className="flex-col max-lg:!flex" style={{ ...gridStyle, padding: 24 }} aria-label="Dashboard layout">
+      {readingOrder(board.placements).map((placement) => {
+        const piece = pieceById(placement.pieceId);
+        if (!piece) return null;
+        const Component = piece.component;
+        return (
+          <section key={placement.key} className="min-h-0 overflow-hidden" style={{ ...areaStyle(placement), height: pieceHeight(placement.rows) }}>
+            <Component {...propsFor(piece, placement)} />
+          </section>
+        );
+      })}
     </div>
   );
 }

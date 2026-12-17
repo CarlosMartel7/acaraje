@@ -10,7 +10,7 @@ import { notFound } from "next/navigation";
 // A Whiteboard is a development tool: it never runs in production. Delete this folder once its
 // exported pages have been turned into project-owned dashboards.
 export default function WhiteboardLayout({ children }: { children: ReactNode }) {
-  if (process.env.NODE_ENV === "production") notFound();
+  if (process.env.NODE_ENV !== "development" || (process.env.ACARAJE_DEV_TOOLS ?? "true") !== "true") notFound();
   return <>{children}</>;
 }
 `);

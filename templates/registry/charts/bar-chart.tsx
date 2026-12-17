@@ -4,9 +4,10 @@ import { registrySource } from "../source";
 // value, groups of bars side by side, stacked segments whose top is the total, and diverging bars
 // that grow above or below zero in two colors.
 export const writeBarChart = registrySource(`
-import { Bar, BarChart as Rechart, Cell, Legend, ReferenceLine, ResponsiveContainer } from "recharts";
+import { Bar, BarChart as Rechart, Cell, ComposedChart, Legend, Line, ReferenceLine, ResponsiveContainer, Tooltip } from "recharts";
 
-import { DIVERGING, surfaceStroke } from "../lib/chart-theme";
+import { formatShare, formatValue } from "../lib/format";
+import { chartColor, DIVERGING, surfaceStroke } from "../lib/chart-theme";
 import { DashboardCard, type DashboardCardState } from "../shared/dashboard-card";
 import {
   type ChartRow,
@@ -31,6 +32,12 @@ export interface BarChartProps {
   stacked?: boolean;
   /** Color each bar by its sign around zero, with zero marked (one series). */
   diverging?: boolean;
+  /** Sum each row and show the contributing series on hover. */
+  composition?: boolean;
+  /** A separate target value for each category, on the same scale as the bars. */
+  target?: ChartSeries;
+  /** Rank a series measured on a 0–100 scale. */
+  percentages?: boolean;
   /** Dashed lines across the chart, such as a target. */
   referenceLines?: ReferenceMark[];
   /** Fixed height in pixels; fills the parent's height when omitted. */
@@ -45,6 +52,30 @@ export interface BarChartProps {
 
 const RADIUS = 4;
 
+export function CompositionTooltip({ row, series }: { row: ChartRow; series: ChartSeries[] }) {
+  const values = series.map(s => Math.max(0, Number(row[s.key] ?? 0)));
+  const sum = values.reduce((a, b) => a + b, 0);
+  let cursor = 0;
+  const stops = values.map((value, index) => {
+    const start = cursor;
+    cursor += sum ? value / sum * 100 : 0;
+    return seriesColor(series[index], index) + " " + start + "% " + cursor + "%";
+  });
+  return (
+    <div className="space-y-2 rounded-lg border border-border bg-card p-3 text-xs text-card-foreground shadow-lg">
+      <strong>{row.label} · {formatValue(sum)}</strong>
+      {sum > 0 ? <div className="mx-auto size-16 rounded-full" style={{ background: "conic-gradient(" + stops.join(",") + ")" }} /> : null}
+      {series.map((s, i) => (
+        <div key={s.key} className="flex items-center gap-2">
+          <span className="size-2 rounded-full" style={{ background: seriesColor(s, i) }} />
+          <span className="flex-1">{s.label}</span>
+          {formatShare(values[i], sum)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function BarChart({
   data,
   series,
@@ -52,6 +83,9 @@ export function BarChart({
   sort = "none",
   stacked = false,
   diverging = false,
+  composition,
+  target,
+  percentages,
   referenceLines: marks,
   height,
   showGrid = true,
@@ -65,7 +99,34 @@ export function BarChart({
     sort === "descending" && first !== undefined
       ? [...data].sort((a, b) => Number(b[first] ?? 0) - Number(a[first] ?? 0))
       : data;
-  const legend = showLegend ?? (series.length > 1 && !diverging);
+  if (percentages && first) {
+    return (
+      <figure className="m-0 grid h-full min-h-40 items-center gap-4 sm:grid-cols-2" aria-label={ariaLabel ?? "Percentage ranking"} style={{ height }}>
+        <ol className="space-y-2">
+          {rows.map((row, i) => (
+            <li key={row.label} className="flex items-center gap-2 text-xs tabular-nums">
+              {i + 1}
+              <div className="flex-1 rounded bg-muted" title={row.label + " · " + row[first] + "%"}>
+                <div className="h-5 rounded" style={{ width: Math.min(100, Math.max(0, Number(row[first] ?? 0))) + "%", background: chartColor(i) }} />
+              </div>
+            </li>
+          ))}
+        </ol>
+        <dl className="grid grid-cols-2 gap-3">
+          {rows.map((row, i) => (
+            <div key={row.label} className="border-l-2 pl-2" style={{ borderColor: chartColor(i) }}>
+              <dt className="truncate text-xs text-muted-foreground">{row.label}</dt>
+              <dd className="text-sm font-semibold">{formatValue(row[first] ?? 0)}%</dd>
+            </div>
+          ))}
+        </dl>
+      </figure>
+    );
+  }
+  const plotted = composition ? [{ key: "__total", label: "Total" }] : series;
+  const legend = showLegend ?? (!!target || (plotted.length > 1 && !diverging));
+  const Chart = target ? ComposedChart : Rechart;
+  const targetColor = target ? seriesColor(target, plotted.length) : undefined;
   // Rounded at the data end only; in a stack, only the outermost segment.
   const radius = (index: number): [number, number, number, number] => {
     if (stacked && index !== series.length - 1) return [0, 0, 0, 0];
@@ -79,27 +140,36 @@ export function BarChart({
       className={className}
       values={
         <>
-          <ChartValues data={rows} series={series} />
+          <ChartValues data={rows} series={target ? [...series, target] : series} />
           <ReferenceValues marks={marks} />
         </>
       }
     >
       <ResponsiveContainer width="100%" height="100%">
-        <Rechart
-          data={rows}
+        <Chart
+          data={composition ? rows.map(row => ({
+            ...row, __total: series.reduce((sum, s) => sum + Math.max(0, Number(row[s.key] ?? 0)), 0),
+          })) : rows}
           layout={layout}
           margin={{ top: 8, right: 12, bottom: 0, left: 0 }}
           barCategoryGap="20%"
           barGap={2}
           stackOffset={diverging ? "sign" : undefined}
         >
-          {cartesianAxes({ showGrid, layout })}
+          {cartesianAxes({
+            showGrid, layout,
+            tooltip: composition ? (
+              <Tooltip key="composition" content={({ active, payload }) => active && payload?.[0]?.payload
+                ? <CompositionTooltip row={payload[0].payload} series={series} />
+                : null} />
+            ) : undefined,
+          })}
           {legend ? <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} /> : null}
           {diverging ? (
             <ReferenceLine {...(layout === "horizontal" ? { y: 0 } : { x: 0 })} stroke={DIVERGING.midpoint} strokeWidth={1} />
           ) : null}
           {referenceLines(marks, layout)}
-          {series.map((s, index) => (
+          {plotted.map((s, index) => (
             <Bar
               key={s.key}
               dataKey={s.key}
@@ -119,7 +189,20 @@ export function BarChart({
                 : null}
             </Bar>
           ))}
-        </Rechart>
+          {target ? (
+            <Line dataKey={target.key} name={target.label} stroke={targetColor} strokeWidth={0}
+              legendType="plainline" activeDot={false} isAnimationActive={false}
+              dot={({ cx, cy, index }) => (
+                <g key={index}>
+                  {cx != null && cy != null ? (
+                    <path d={orientation === "horizontal" ? "M" + cx + " " + (cy - 10) + "v20" : "M" + (cx - 10) + " " + cy + "h20"}
+                      stroke={targetColor} strokeWidth={4} strokeLinecap="round" />
+                  ) : null}
+                </g>
+              )}
+            />
+          ) : null}
+        </Chart>
       </ResponsiveContainer>
     </ChartFrame>
   );
