@@ -13,7 +13,7 @@ const getEnumValues = imp("getEnumValues@@/lib/enum-values")
  * "@/lib/seeder/seed-model": the seeding logic shared by the REST seed route and the tRPC seed
  * router. It goes through "@/lib/model-store", so it works for Prisma and pure-SQL projects alike.
  */
-export const writeSeedModel = () => code`
+export const writeSeedModel = (accounts = false) => code`
 export interface SeedResult {
   created: number;
   errors: string[];
@@ -33,6 +33,12 @@ export async function seedModel(modelDef: PrismaSchema.PrismaModel, count: numbe
   let created = 0;
   const errors: string[] = [];
 
+  ${accounts ? code`const linked = modelDef.fields.filter(field => ${imp("userFields@@/lib/auth/user-fields")}.includes(modelDef.name + "." + field.name));
+  const seedId = process.env.ACARAJE_SEED_USER_ID;
+  const owner = linked.length && seedId ? await (await ${imp("auth@@/lib/auth/better-auth")}.$context).internalAdapter.findUserById(seedId) : null;
+  if (!owner && linked.some(field => field.isRequired && !field.hasDefault)) {
+    return { created: 0, errors: ["Set ACARAJE_SEED_USER_ID to an existing test account before seeding this model."] };
+  }` : ""}
   for (let i = 0; i < count; i++) {
     const data: Record<string, unknown> = {};
 
@@ -40,6 +46,10 @@ export async function seedModel(modelDef: PrismaSchema.PrismaModel, count: numbe
       if (field.isId && field.hasDefault) continue;
       if (["createdAt", "updatedAt"].includes(field.name)) continue;
       if (field.isList) continue;
+      ${accounts ? code`if (linked.includes(field)) {
+        if (owner) data[field.name] = /^(Int|INTEGER|INT|SERIAL)$/i.test(field.type) ? Number(owner.id) : owner.id;
+        continue;
+      }` : ""}
 
       if (field.isRelation && (!field.relationFields || field.relationFields.length === 0)) continue;
 

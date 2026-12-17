@@ -23,6 +23,7 @@ const COMPONENT_PATHS = [
   "routes/drive/folder-tree.tsx",
   "routes/drive/index.tsx",
   "routes/drive/select-drive.tsx",
+  "routes/drive/storage-error.tsx",
   "routes/drive/target-folder.tsx",
   "routes/drive/view/[[api-calls]].tsx",
   "routes/drive/view/folder-breadcrumbs.tsx",
@@ -50,6 +51,7 @@ const COMPONENT_PATHS = [
   "ui/skeleton.tsx",
   "ui/table.tsx",
   "ui/tabs.tsx",
+  "ui/textarea.tsx",
   "ui/toast.tsx",
   "ui/tooltip.tsx",
 ];
@@ -107,6 +109,44 @@ test("sidebar keeps the collapsible CRUD model list and Drive Upload/View sub-pa
   expect(sidebar).toMatch(/acarajePath\(`\/crud\/\$\{model\}`\)/);
   expect(sidebar).toContain('acarajePath("/drive/view")');
   expect(sidebar).toContain("aria-expanded={open}");
+});
+
+test("sidebar lists DATA before SCHEMA, with Overview under SCHEMA and an Audit group of Logs and Triggers", () => {
+  const sidebar = files["sidebar.tsx"];
+  const data = sidebar.indexOf(">DATA<");
+  const schema = sidebar.indexOf(">SCHEMA<");
+  expect(data).toBeGreaterThan(-1);
+  expect(schema).toBeGreaterThan(data);
+  expect(sidebar.indexOf('label="Overview"')).toBeGreaterThan(schema);
+  const audit = sidebar.indexOf('<NavGroup paths={[auditLogsHref, auditTriggersHref]} label="Audit"');
+  expect(audit).toBeGreaterThan(data);
+  expect(audit).toBeLessThan(schema);
+  expect(sidebar).toMatch(/<SubLink\s+href=\{auditLogsHref\}\s+label="Logs"/);
+  expect(sidebar).toMatch(/<SubLink\s+href=\{auditTriggersHref\}\s+label="Triggers"/);
+});
+
+test("the Drive page confirms uploads and links its Target folder card to Drive View", () => {
+  expect(files["routes/drive/files-to-upload.tsx"]).toContain('"Confirm Upload"');
+  const targetFolder = files["routes/drive/target-folder.tsx"];
+  expect(targetFolder).toContain('<Link href={acarajePath("/drive/view")}>');
+  expect(targetFolder).toMatch(/from "@\/lib\/acaraje-routes"/);
+});
+
+test("ui/textarea.tsx is the styled form textarea, and forms and SQL editors use it instead of a bare <textarea>", () => {
+  expect(files["ui/textarea.tsx"]).toContain("const Textarea = React.forwardRef<HTMLTextAreaElement");
+  expect(files["ui/textarea.tsx"]).toContain("focus:ring-primary/20");
+  for (const file of ["routes/crud/dynamic-form.tsx", "routes/triggers/editor.tsx", "routes/views/editor.tsx"]) {
+    const source = fs.readFileSync(componentPath(outDir, file), "utf-8");
+    expect(source).toMatch(/from "@\/components\/ui\/textarea"/);
+    expect(source).not.toContain("<textarea");
+  }
+});
+
+test("a table's Database metadata card starts collapsed", () => {
+  const metadata = fs.readFileSync(componentPath(outDir, "routes/schemas/metadata.tsx"), "utf-8");
+  expect(metadata).toContain("const [open, setOpen] = useState(false);");
+  expect(metadata).toContain("aria-expanded={open}");
+  expect(metadata).toContain("{open && (");
 });
 
 test("sidebar shows live model/relation counts and an honest database status", () => {
@@ -248,7 +288,10 @@ test("schema viewer links each model to its CRUD table and shows its record coun
 
 test("drive storage card reports the real backend status from the folder query", () => {
   expect(files["routes/drive/select-drive.tsx"]).toContain('"UNREACHABLE"');
-  expect(files["routes/drive/index.tsx"]).toContain('status={foldersError ? "error" : "connected"}');
+  const page = files["routes/drive/index.tsx"];
+  expect(page).toMatch(/foldersError\s*\?\s*\(/);
+  expect(page).toContain('<SelectDrive value={storageInfo?.driver} status="error" />');
+  expect(page).toContain('<SelectDrive value={storageInfo?.driver} status="connected" />');
 });
 
 test("select-drive.tsx is a distinct component from target-folder.tsx", () => {

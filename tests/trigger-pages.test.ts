@@ -1,5 +1,5 @@
 /**
- * The Triggers and Audit Triggers pages of a generated panel: the sidebar's Schema group, the two
+ * The Triggers and Audit Triggers pages of a generated panel: their sidebar entries, the two
  * pages, and their endpoints in both API layers, loaded from the panel's own files. Lists carry no
  * SQL; the detail endpoint does, and only with a session. Managed audit triggers are told apart
  * by their ownership marker, and an unavailable catalog is never shown as an empty one.
@@ -174,20 +174,24 @@ describe("tRPC router", () => {
 });
 
 describe("pages and navigation", () => {
-  test.each(["rest", "trpc"] as const)("the %s panel groups Models, Relations, Triggers and Audit Triggers under Schema", (api) => {
+  test.each(["rest", "trpc"] as const)("the %s panel groups Models, Relations and Triggers under Schema, and Audit Triggers under Data's Audit", (api) => {
     const dir = panel(api);
     generateComponents("Acaraje", api, dir);
     generateFrontEnd("Acaraje", dir);
     generateQuery(api, dir);
 
     const sidebar = read(dir, "components", "sidebar.tsx");
-    const schemaGroup = sidebar.slice(sidebar.indexOf(">SCHEMA<"), sidebar.indexOf(">DATA<"));
+    const dataGroup = sidebar.slice(sidebar.indexOf(">DATA<"), sidebar.indexOf(">SCHEMA<"));
+    const schemaGroup = sidebar.slice(sidebar.indexOf(">SCHEMA<"), sidebar.indexOf("</nav>"));
     expect(schemaGroup).toContain('acarajePath("/schemas")');
     expect(schemaGroup).toContain('acarajePath("/relations")');
     expect(schemaGroup).toContain('label="Triggers"');
     expect(schemaGroup).toContain('acarajePath("/triggers")');
-    expect(schemaGroup).toContain('label="Audit Triggers"');
-    expect(schemaGroup).toContain('acarajePath("/audit-triggers")');
+    expect(schemaGroup).not.toContain("audit-triggers");
+    // Audit Triggers sits in Data, under Audit, next to the Logs.
+    const auditGroup = dataGroup.slice(dataGroup.indexOf('label="Audit"'));
+    expect(auditGroup).toMatch(/<SubLink\s+href=\{auditTriggersHref\}\s+label="Triggers"/);
+    expect(sidebar).toContain('const auditTriggersHref = acarajePath("/audit-triggers");');
 
     expect(read(dir, "app", "acaraje", "triggers", "page.tsx")).toContain('scope="general"');
     expect(read(dir, "app", "acaraje", "audit-triggers", "page.tsx")).toContain('scope="audit"');

@@ -44,6 +44,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAPIError } from "better-auth/api";
 import { PANEL_ACCESS_DENIED } from "@/lib/auth/access";
 import { auth } from "@/lib/auth/better-auth";
+import { hasPanelAccess } from "@/lib/auth/access";
 import { displayName } from "@/lib/auth/session";
 
 const INVALID_CREDENTIALS = "${identifiers.length > 1 ? "Invalid sign-in details" : `Invalid ${label} or password`}";
@@ -73,6 +74,7 @@ export async function POST(request: NextRequest) {
   try {
     const result = ${signIn};
     if (!result) return NextResponse.json({ error: INVALID_CREDENTIALS }, { status: 401 });
+    if (!hasPanelAccess(result.user)) return NextResponse.json({ error: "This account doesn't have access to the panel." }, { status: 403 });
     return NextResponse.json({ ok: true, username: displayName(result.user) });
   } catch (error) {
     if (!isAPIError(error)) throw error;

@@ -27,74 +27,14 @@ one of them, stop and explain the conflict instead of working around it.
 
 ## Steps
 
-### 1. Decide what a registrant can do before an administrator grants access
-
-The generated `databaseHooks.session.create.before` hook refuses a session to any account without
-panel access. Pick one option and confirm it with the developer:
-
-- **A. Register now, sign in after approval (default).** Keep the session hook. Registrants get an
-  account but no session until an administrator gives them an allowed access value. Set
-  `emailAndPassword.autoSignIn: false`: otherwise Better Auth creates the account, then fails
-  to sign it in and returns a 403.
-- **B. Registrants also use another part of the app.** They need sessions without panel access.
-  Remove the session hook, and keep rule 3: the proxy, `requireAuth` and tRPC still deny the
-  panel to anyone without an allowed value. Remove `PANEL_ACCESS_DENIED` handling only if nothing
-  else throws it.
-
-### 2. Turn sign-up on and force the access field
-
-In `lib/auth/better-auth.ts`:
-
-```ts
-emailAndPassword: {
-  enabled: true,
-  disableSignUp: false,
-  autoSignIn: false, // option A only
-},
-databaseHooks: {
-  user: {
-    create: {
-      // Public sign-up can never set the access field. Accounts created outside a sign-up request
-      // (for example by `scripts/acaraje-auth.ts create-admin`) are left as they are.
-      before: async (user, context) => {
-        if (!context?.path?.startsWith("/sign-up")) return;
-        return { data: { ...user, [PANEL_ACCESS.field]: null } };
-      },
-    },
-  },
-  session: { /* keep the generated hook for option A; remove it for option B */ },
-},
-```
-
-Import `PANEL_ACCESS` from `@/lib/auth/access`. If the access column is required and can't be
-null, use a fixed value that is **not** in `PANEL_ACCESS.allowedValues`, such as the schema's
-member role, and make it a named constant next to the hook.
-
-Only check `context.path`; never decide from anything in the request body. Leave the `input: false`
-on the access field in place: the hook covers the field, `input: false` keeps it out of the API.
-
-### 3. Recommended hardening
-
-- **Email verification**: set `emailAndPassword.requireEmailVerification: true` and implement
-  `emailVerification.sendVerificationEmail`. Without it, anyone can register any address.
-- **Rate limiting**: Better Auth's rate limiter only runs in production by default. Keep it on, and
-  consider `rateLimit.storage: "database"` when the panel runs on several instances.
-- **Usernames**: with the username plugin, sign-up accepts `username`. Keep the plugin's
-  validation (3-30 letters, digits, underscores and dots by default).
-
-### 4. Add the registration page outside the panel
-
-Put the page at a public path such as `app/register/page.tsx`, not under the panel's base path
-(`app/<panel>/...`), which the proxy protects. Post to Better Auth's own endpoint
-`POST /api/auth/sign-up/email` with `{ email, password, name }` (plus `username` when the username
-plugin is on). The proxy leaves `/api/auth/*` to Better Auth. After a successful sign-up with
-option A, say the account waits for approval instead of redirecting to the panel.
-
-### 5. Keep the change through re-generation
-
-`acaraje init` rewrites `lib/auth/better-auth.ts`. Tell the developer to re-apply this change
-after re-running it. How `acaraje update-schema` should treat authentication files hasn't been
-decided yet, so don't promise that it keeps them.
+1. Pick an existing non-panel value such as `LEARNER` with the developer. Set
+   `AUTH.config.registration` to `{ "accessValue": "LEARNER" }` using that value.
+2. Set `AUTH.config.sharedSessions` to true only when other application users need sessions.
+   The panel checks access separately. Registration does not automatically sign anyone in.
+3. Use a trusted local shell. Run `npx acaraje init` for a new
+   project or review `npx acaraje auth sync` for an existing Better Auth panel.
+4. Open `/register`. The generated server assigns the role and the form does not accept it.
+   Configure email verification and delivery in the host application if required.
 
 ## Verify
 
@@ -105,8 +45,8 @@ Run each check once against the running panel (`npm run dev`), with the first ad
    to the body (for example `"role": "ADMIN"`). Either Better Auth rejects the field, or the
    account is created with the access field empty (or the fixed non-allowed value). Check it in
    the database.
-2. Sign in as that registrant through `POST /api/auth/login`. Option A: 403 "This account doesn't
-   have access to the panel" and no session cookie. Option B: the sign-in succeeds, but
+2. Sign in as that registrant through `POST /api/auth/login`. Default: 403 "This account doesn't
+   have access to the panel" and no session cookie. Shared sessions through Better Auth’s sign-in endpoint: the sign-in succeeds, but
    `GET /api/stats` (or any panel API) answers 403 and panel pages redirect to `/login`.
 3. Sign in as the first administrator: the panel works as before.
 4. Give the registrant an allowed access value in the database: the panel now works for them (with

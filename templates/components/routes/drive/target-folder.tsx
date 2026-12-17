@@ -3,6 +3,10 @@ import { code, imp } from "ts-poet";
 const Dispatch = imp("t:Dispatch@react")
 const SetStateAction = imp("t:SetStateAction@react")
 const FolderOpen = imp("FolderOpen@lucide-react")
+const ArrowRight = imp("ArrowRight@lucide-react")
+const Link = imp("Link=next/link")
+const Button = imp("Button@@/components/ui/button")
+const acarajePath = imp("acarajePath@@/lib/acaraje-routes")
 const Card = imp("Card@@/components/ui/card")
 const FolderTree = imp("FolderTree@./folder-tree")
 const AcarajeCalls_drive = imp("AcarajeCalls_drive=./[[api-calls]]")
@@ -70,10 +74,16 @@ export function TargetFolder({ value, onChange, folders, setFolders }: TargetFol
         <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground/90">
           <${FolderOpen} className="h-4 w-4" />
         </span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold">Target folder</h2>
           <p className="text-[11px] text-muted-foreground">Select a folder, or create, rename and delete folders</p>
         </div>
+        <${Button} asChild variant="outline" size="sm" className="flex-shrink-0">
+          <${Link} href={${acarajePath}("/drive/view")}>
+            View files
+            <${ArrowRight} className="h-3.5 w-3.5" />
+          </${Link}>
+        </${Button}>
       </div>
       <div className="max-h-[320px] overflow-y-auto rounded-lg border border-border bg-background/40 p-1.5">
           <${FolderTree}

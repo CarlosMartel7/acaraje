@@ -6,6 +6,7 @@ const useSearchParams = imp("useSearchParams@next/navigation")
 const SelectDrive = imp("SelectDrive@@/components/routes/drive/select-drive")
 const TargetFolder = imp("TargetFolder@@/components/routes/drive/target-folder")
 const FilesToUpload = imp("FilesToUpload@@/components/routes/drive/files-to-upload")
+const DriveStorageError = imp("DriveStorageError@@/components/routes/drive/storage-error")
 const DriveUploadHeader = imp("DriveUploadHeader@@/components/routes/skeletons")
 const DriveUploadBodySkeleton = imp("DriveUploadBodySkeleton@@/components/routes/skeletons")
 const useDriveFolders = imp("useDriveFolders@@/query/hooks/use-drive")
@@ -44,7 +45,14 @@ export default function DrivePageInner() {
   const [fetchedFolders, setFetchedFolders] = ${useState}<Drive.FolderNode[]>([]);
 
   const { data: storageInfo } = ${useStorageConfig}();
-  const { data: foldersData, isLoading: foldersLoading, isError: foldersError } = ${useDriveFolders}();
+  const {
+    data: foldersData,
+    isLoading: foldersLoading,
+    isError: foldersError,
+    error: foldersFailure,
+    refetch: refetchFolders,
+    isFetching: foldersFetching,
+  } = ${useDriveFolders}();
 
   ${useEffect}(() => {
     const id = searchParams.get("folderId");
@@ -61,10 +69,16 @@ export default function DrivePageInner() {
 
       {foldersLoading ? (
         <${DriveUploadBodySkeleton} />
+      ) : foldersError ? (
+        // Nothing here works without storage: say why instead of an empty folder tree.
+        <div className="space-y-4">
+          <${SelectDrive} value={storageInfo?.driver} status="error" />
+          <${DriveStorageError} error={foldersFailure} onRetry={() => void refetchFolders()} retrying={foldersFetching} />
+        </div>
       ) : (
         <>
           <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))]">
-            <${SelectDrive} value={storageInfo?.driver} status={foldersError ? "error" : "connected"} />
+            <${SelectDrive} value={storageInfo?.driver} status="connected" />
             <${TargetFolder}
               value={selectedFolder}
               onChange={setSelectedFolder}

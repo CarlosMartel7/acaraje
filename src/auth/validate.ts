@@ -294,6 +294,13 @@ export function validateBetterAuth(
     }
   }
 
+  if (config.registration) {
+    const value = config.registration.accessValue;
+    if (allowedValues.includes(value) || (accessFieldValues && !accessFieldValues.includes(value))) {
+      issues.push("AUTH.config.registration.accessValue must be a valid role without panel access");
+    }
+  }
+
   // Columns Better Auth doesn't know about must accept rows it inserts without them.
   for (const [model, found] of models) {
     const used = new Set([...Object.values(fields[model]), "id", ...(model === "user" ? [accessName] : [])]);

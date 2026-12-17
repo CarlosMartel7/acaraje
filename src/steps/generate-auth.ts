@@ -1,3 +1,5 @@
+import { accountActions, accountsPage, accountList, enrollmentPage } from "../../templates/lib/auth/accounts"
+import { sanitizeProjectName } from "./generate-folders"
 import fs from 'fs'
 import path from 'path'
 import writeAuthConfig from '../../templates/lib/auth/config'
@@ -31,7 +33,7 @@ const AUTH_SCRIPT = path.join("scripts", "acaraje-auth.ts")
 // What a Better Auth panel's sign-in is generated from (see src/auth/validate.ts).
 // lib/auth and app/api/auth of a Better Auth panel. None of the environment-based files
 // (config.ts, credentials.ts, session-token.ts) are written: nothing reads ACARAJE_ADMIN_* here.
-function generateBetterAuth(baseDir: string, { resolved, orm }: BetterAuthGeneration): void {
+function generateBetterAuth(baseDir: string, { resolved, orm, panelName }: BetterAuthGeneration): void {
   const identifiers = resolved.config.signIn.identifiers
   const files: Record<string, { toString(): string }> = {
     [path.join("lib", "auth", "better-auth.ts")]: writeBetterAuthServer(resolved, orm),
@@ -43,6 +45,13 @@ function generateBetterAuth(baseDir: string, { resolved, orm }: BetterAuthGenera
     [path.join("app", "api", "auth", "login", "route.ts")]: writeBetterAuthLoginRoute(identifiers),
     [path.join("app", "api", "auth", "logout", "route.ts")]: writeBetterAuthLogoutRoute(),
     [path.join("app", "api", "auth", "session", "route.ts")]: writeBetterAuthSessionRoute(),
+    ...(panelName ? {
+      "lib/auth/accounts.ts": accountActions(resolved),
+      "components/user-list.tsx": accountList,
+      ["app/" + sanitizeProjectName(panelName) + "/accounts/page.tsx"]: accountsPage(resolved),
+      "app/accept-invite/page.tsx": enrollmentPage(resolved, true),
+      ...(resolved.config.registration ? { "app/register/page.tsx": enrollmentPage(resolved, false) } : {}),
+    } : {}),
     [AUTH_SCRIPT]: writeAuthScript(resolved, orm),
   }
   for (const [file, content] of Object.entries(files)) {
@@ -51,7 +60,7 @@ function generateBetterAuth(baseDir: string, { resolved, orm }: BetterAuthGenera
   }
 }
 
-export type BetterAuthGeneration = { resolved: ResolvedBetterAuth; orm: "prisma" | "pure-sql" }
+export type BetterAuthGeneration = { panelName?: string; resolved: ResolvedBetterAuth; orm: "prisma" | "pure-sql" }
 
 export function generateAuth(baseDir: string = process.cwd(), betterAuth?: BetterAuthGeneration): void {
   const authLibDir = path.join(baseDir, "lib", "auth")

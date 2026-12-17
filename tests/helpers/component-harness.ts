@@ -173,8 +173,9 @@ export function renderComponent(appDir: string, file: string, props: Record<stri
   const allStubs: Record<string, unknown> = { react, "react/jsx-runtime": runtime, ...stubs };
   const requireFor = (id: string) => {
     if (Object.prototype.hasOwnProperty.call(allStubs, id)) return allStubs[id];
-    if (id.startsWith("@/")) return loadGeneratedModule(appDir, moduleFile(appDir, id.slice(2)), allStubs);
-    if (id.startsWith(".")) return loadGeneratedModule(appDir, moduleFile(appDir, path.join(path.dirname(file), id)), allStubs);
+    // Imported components render through the same runtime as the root one.
+    if (id.startsWith("@/")) return loadGeneratedModule(appDir, moduleFile(appDir, id.slice(2)), allStubs, { jsx: "automatic" });
+    if (id.startsWith(".")) return loadGeneratedModule(appDir, moduleFile(appDir, path.join(path.dirname(file), id)), allStubs, { jsx: "automatic" });
     return require(id);
   };
   const mod = { exports: {} as any };

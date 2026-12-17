@@ -44,7 +44,7 @@ export const writeBetterAuthServer = (resolved: ResolvedBetterAuth, orm: "prisma
     return { modelName: betterAuthModelName(config.models[name].model, orm), fields: own, ...extra };
   };
   const options: Record<string, unknown> = {
-    emailAndPassword: { enabled: true, disableSignUp: true },
+    emailAndPassword: { enabled: true, disableSignUp: !config.registration, ...(config.registration ? { autoSignIn: false } : {}) },
     user: model("user", {
       additionalFields: { [config.access.field]: { type: "string", required: false, input: false } },
     }),
@@ -91,7 +91,16 @@ export const auth = betterAuth({
   database: ${database},
   ${body},
   databaseHooks: {
-    session: {
+    ${config.registration ? `user: {
+      create: {
+        before: async (user, context) => {
+          if (context?.path?.startsWith("/sign-up")) {
+            return { data: { ...user, [${JSON.stringify(config.access.field)}]: ${JSON.stringify(config.registration.accessValue)} } };
+          }
+        }
+      }
+    },` : ""}
+    ${config.sharedSessions ? "" : `session: {
       create: {
         // No session for an account that may not use the panel, whichever endpoint signs it in
         // (the panel's login route or Better Auth's own). Without a request context there is no
@@ -103,7 +112,7 @@ export const auth = betterAuth({
           }
         },
       },
-    },
+    },` }
   },
   // nextCookies() must stay last: it sets the session cookie from server actions.
   plugins: [

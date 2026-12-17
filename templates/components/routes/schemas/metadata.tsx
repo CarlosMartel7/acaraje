@@ -1,6 +1,8 @@
 import { code, imp } from "ts-poet";
 
 const cn = imp("cn@@/lib/utils")
+const useState = imp("useState@react")
+const ChevronDown = imp("ChevronDown@lucide-react")
 const Card = imp("Card@@/components/ui/card")
 const Tooltip = imp("Tooltip@@/components/ui/tooltip")
 const TooltipContent = imp("TooltipContent@@/components/ui/tooltip")
@@ -15,7 +17,7 @@ const TableRow = imp("TableRow@@/components/ui/table")
 /**
  * components/routes/schemas/metadata.tsx: a table's keys, constraints and indexes as the schema
  * declares them and as the last catalog read verified them. Everything comes from the published
- * snapshot; nothing here reads the database.
+ * snapshot; nothing here reads the database. The card starts collapsed to its header.
  */
 export const writeSchemaMetadata = () => code`
 const PROVENANCE: Record<SchemaMetadata.Provenance, { label: string; tone: string; description: string }> = {
@@ -124,116 +126,134 @@ function references(key: SchemaMetadata.ForeignKey) {
 export function SchemaTableMetadata({ table, snapshot }: { table: SchemaMetadata.TableMetadata; snapshot: SchemaMetadata.Snapshot }) {
   const unavailable = (section: SchemaMetadata.CatalogSection) => snapshot.unavailable.find((entry) => entry.section === section);
   const keys = [...(table.primaryKey ? [{ kind: "primary key", item: table.primaryKey }] : []), ...table.uniques.map((item) => ({ kind: "unique", item }))];
+  const [open, setOpen] = ${useState}(false);
+  const contentId = "database-metadata-" + (table.schema ? table.schema + "-" : "") + table.name;
 
   return (
     <${Card} className="space-y-5 p-[18px]">
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h3 className="text-sm font-semibold">Database metadata</h3>
+          <h3 className="text-sm font-semibold">
+            <button
+              type="button"
+              onClick={() => setOpen((value) => !value)}
+              aria-expanded={open}
+              aria-controls={contentId}
+              className="flex items-center gap-1.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+            >
+              <${ChevronDown} className={${cn}("h-3.5 w-3.5 text-muted-foreground transition-transform duration-200", !open && "-rotate-90")} />
+              Database metadata
+            </button>
+          </h3>
           <span className="font-mono text-[11px] text-muted-foreground">{(table.schema ? table.schema + "." : "") + table.name}</span>
           <ProvenanceBadge status={table.status} />
         </div>
         <VerificationNote verification={snapshot.verification} />
       </div>
 
-      <Section title="Columns" count={table.columns.length} unavailable={unavailable("generated")}>
-        <${Table}>
-          <${TableHeader}>
-            <${TableRow}>
-              <${TableHead}>Column</${TableHead}>
-              <${TableHead}>Type</${TableHead}>
-              <${TableHead}>Null</${TableHead}>
-              <${TableHead}>Default or expression</${TableHead}>
-              <${TableHead} className="text-right">Source</${TableHead}>
-            </${TableRow}>
-          </${TableHeader}>
-          <${TableBody}>
-            {table.columns.map((column) => {
-              const value = shownValue(column);
-              return (
-                <${TableRow} key={value.name}>
-                  <${TableCell} className="font-mono text-xs">
-                    {value.name}
-                    {value.field && value.field !== value.name && <span className="ml-1.5 text-muted-foreground">({value.field})</span>}
-                  </${TableCell}>
-                  <${TableCell} className="font-mono text-xs">{detail(column, "type", (c) => c.type ?? "?")}</${TableCell}>
-                  <${TableCell} className="font-mono text-xs">{detail(column, "nullable", (c) => (c.nullable ? "yes" : "no"))}</${TableCell}>
-                  <${TableCell} className="whitespace-normal break-words font-mono text-xs">
-                    {value.generated !== null || column.differences.includes("generated")
-                      ? detail(column, "generated", (c) => (c.generated === null ? orNone(null) : "GENERATED AS (" + c.generated + ")"))
-                      : detail(column, column.differences.includes("autoIncrement") ? "autoIncrement" : "default", (c) => orNone(c.autoIncrement && c.default === null ? "auto increment" : c.default))}
-                  </${TableCell}>
-                  <${TableCell} className="text-right">
-                    <ProvenanceBadge status={column.status} differences={column.differences} />
-                  </${TableCell}>
+      {open && (
+        <div id={contentId} className="space-y-5">
+
+          <Section title="Columns" count={table.columns.length} unavailable={unavailable("generated")}>
+            <${Table}>
+              <${TableHeader}>
+                <${TableRow}>
+                  <${TableHead}>Column</${TableHead}>
+                  <${TableHead}>Type</${TableHead}>
+                  <${TableHead}>Null</${TableHead}>
+                  <${TableHead}>Default or expression</${TableHead}>
+                  <${TableHead} className="text-right">Source</${TableHead}>
                 </${TableRow}>
-              );
-            })}
-          </${TableBody}>
-        </${Table}>
-      </Section>
+              </${TableHeader}>
+              <${TableBody}>
+                {table.columns.map((column) => {
+                  const value = shownValue(column);
+                  return (
+                    <${TableRow} key={value.name}>
+                      <${TableCell} className="font-mono text-xs">
+                        {value.name}
+                        {value.field && value.field !== value.name && <span className="ml-1.5 text-muted-foreground">({value.field})</span>}
+                      </${TableCell}>
+                      <${TableCell} className="font-mono text-xs">{detail(column, "type", (c) => c.type ?? "?")}</${TableCell}>
+                      <${TableCell} className="font-mono text-xs">{detail(column, "nullable", (c) => (c.nullable ? "yes" : "no"))}</${TableCell}>
+                      <${TableCell} className="whitespace-normal break-words font-mono text-xs">
+                        {value.generated !== null || column.differences.includes("generated")
+                          ? detail(column, "generated", (c) => (c.generated === null ? orNone(null) : "GENERATED AS (" + c.generated + ")"))
+                          : detail(column, column.differences.includes("autoIncrement") ? "autoIncrement" : "default", (c) => orNone(c.autoIncrement && c.default === null ? "auto increment" : c.default))}
+                      </${TableCell}>
+                      <${TableCell} className="text-right">
+                        <ProvenanceBadge status={column.status} differences={column.differences} />
+                      </${TableCell}>
+                    </${TableRow}>
+                  );
+                })}
+              </${TableBody}>
+            </${Table}>
+          </Section>
 
-      <Section title="Keys" count={keys.length}>
-        <ul className="divide-y divide-border">
-          {keys.map(({ kind, item }, i) => (
-            <ObjectRow key={i} item={item} name={shownValue(item).name}>
-              {kind} {detail(item, "columns", (k) => columnsLabel(k.columns))}
-            </ObjectRow>
-          ))}
-        </ul>
-      </Section>
+          <Section title="Keys" count={keys.length}>
+            <ul className="divide-y divide-border">
+              {keys.map(({ kind, item }, i) => (
+                <ObjectRow key={i} item={item} name={shownValue(item).name}>
+                  {kind} {detail(item, "columns", (k) => columnsLabel(k.columns))}
+                </ObjectRow>
+              ))}
+            </ul>
+          </Section>
 
-      <Section title="Foreign keys" count={table.foreignKeys.length}>
-        <ul className="divide-y divide-border">
-          {table.foreignKeys.map((item, i) => (
-            <ObjectRow key={i} item={item} name={shownValue(item).name}>
-              {columnsLabel(shownValue(item).columns)} → {detail(item, "references", references)}
-              <div>{detail(item, item.differences.includes("onDelete") ? "onDelete" : "onUpdate", referentialActions)}</div>
-            </ObjectRow>
-          ))}
-        </ul>
-      </Section>
+          <Section title="Foreign keys" count={table.foreignKeys.length}>
+            <ul className="divide-y divide-border">
+              {table.foreignKeys.map((item, i) => (
+                <ObjectRow key={i} item={item} name={shownValue(item).name}>
+                  {columnsLabel(shownValue(item).columns)} → {detail(item, "references", references)}
+                  <div>{detail(item, item.differences.includes("onDelete") ? "onDelete" : "onUpdate", referentialActions)}</div>
+                </ObjectRow>
+              ))}
+            </ul>
+          </Section>
 
-      <Section title="Checks" count={table.checks.length} unavailable={unavailable("checks")}>
-        <ul className="divide-y divide-border">
-          {table.checks.map((item, i) => (
-            <ObjectRow key={i} item={item} name={shownValue(item).name}>
-              {item.status === "differs" && item.declared && item.verified ? (
-                <Differing declared={"CHECK (" + item.declared.expression + ")"} verified={"CHECK (" + item.verified.expression + ")"} />
-              ) : (
-                "CHECK (" + shownValue(item).expression + ")"
-              )}
-            </ObjectRow>
-          ))}
-        </ul>
-      </Section>
+          <Section title="Checks" count={table.checks.length} unavailable={unavailable("checks")}>
+            <ul className="divide-y divide-border">
+              {table.checks.map((item, i) => (
+                <ObjectRow key={i} item={item} name={shownValue(item).name}>
+                  {item.status === "differs" && item.declared && item.verified ? (
+                    <Differing declared={"CHECK (" + item.declared.expression + ")"} verified={"CHECK (" + item.verified.expression + ")"} />
+                  ) : (
+                    "CHECK (" + shownValue(item).expression + ")"
+                  )}
+                </ObjectRow>
+              ))}
+            </ul>
+          </Section>
 
-      <Section title="Indexes" count={table.indexes.length}>
-        <ul className="divide-y divide-border">
-          {table.indexes.map((item, i) => (
-            <ObjectRow key={i} item={item} name={shownValue(item).name}>
-              {detail(item, "unique", (index) => (index.unique ? "unique " : ""))}
-              {detail(item, item.differences.includes("direction") ? "direction" : "columns", (index) => "(" + index.columns.map(indexColumn).join(", ") + ")")}
-              {shownValue(item).method && <> using {detail(item, "method", (index) => index.method ?? "default")}</>}
-              {(shownValue(item).predicate || item.differences.includes("predicate")) && (
-                <div>WHERE {detail(item, "predicate", (index) => orNone(index.predicate))}</div>
-              )}
-            </ObjectRow>
-          ))}
-        </ul>
-      </Section>
+          <Section title="Indexes" count={table.indexes.length}>
+            <ul className="divide-y divide-border">
+              {table.indexes.map((item, i) => (
+                <ObjectRow key={i} item={item} name={shownValue(item).name}>
+                  {detail(item, "unique", (index) => (index.unique ? "unique " : ""))}
+                  {detail(item, item.differences.includes("direction") ? "direction" : "columns", (index) => "(" + index.columns.map(indexColumn).join(", ") + ")")}
+                  {shownValue(item).method && <> using {detail(item, "method", (index) => index.method ?? "default")}</>}
+                  {(shownValue(item).predicate || item.differences.includes("predicate")) && (
+                    <div>WHERE {detail(item, "predicate", (index) => orNone(index.predicate))}</div>
+                  )}
+                </ObjectRow>
+              ))}
+            </ul>
+          </Section>
 
-      {table.unparsed.length > 0 && (
-        <Section title="Declarations not interpreted" count={table.unparsed.length}>
-          <p className="text-[11px] text-muted-foreground">Kept as written; they aren't compared with the database.</p>
-          <ul className="divide-y divide-border">
-            {table.unparsed.map((text, i) => (
-              <li key={i} className="whitespace-pre-wrap break-words py-2.5 font-mono text-xs text-muted-foreground">
-                {text}
-              </li>
-            ))}
-          </ul>
-        </Section>
+          {table.unparsed.length > 0 && (
+            <Section title="Declarations not interpreted" count={table.unparsed.length}>
+              <p className="text-[11px] text-muted-foreground">Kept as written; they aren't compared with the database.</p>
+              <ul className="divide-y divide-border">
+                {table.unparsed.map((text, i) => (
+                  <li key={i} className="whitespace-pre-wrap break-words py-2.5 font-mono text-xs text-muted-foreground">
+                    {text}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+        </div>
       )}
     </${Card}>
   );

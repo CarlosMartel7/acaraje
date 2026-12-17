@@ -42,6 +42,13 @@ export function RelationsContent() {
   const [search, setSearch] = ${useState}("");
   const [hoveredModel, setHoveredModel] = ${useState}<string | null>(null);
 
+  const [selectedModel, setSelectedModel] = ${useState}<string | null>(null);
+
+  function selectModel(model: string | null) {
+    setHoveredModel(null);
+    setSelectedModel(model === selectedModel ? null : model);
+  }
+
   const getFiltered = (f: RelationFilter) =>
     allRelations.filter((r) => {
       if (f !== "all" && r.type !== f) return false;
@@ -58,8 +65,9 @@ export function RelationsContent() {
       return true;
     });
 
-  const connectedModels = hoveredModel
-    ? new Set(allRelations.filter((r) => r.from === hoveredModel || r.to === hoveredModel).flatMap((r) => [r.from, r.to]))
+  const activeModel = selectedModel ?? hoveredModel;
+  const connectedModels = activeModel
+    ? new Set(allRelations.filter((r) => r.from === activeModel || r.to === activeModel).flatMap((r) => [r.from, r.to]))
     : null;
 
   const typeCount = Object.fromEntries(
@@ -78,19 +86,19 @@ export function RelationsContent() {
       {loading ? (
         <${RelationsBodySkeleton} />
       ) : (
-        <${Tabs} value={filter} onValueChange={(v) => setFilter(v as RelationFilter)}>
+        <${Tabs} value={filter} onValueChange={(v) => { selectModel(null); setFilter(v as RelationFilter); }}>
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative w-full sm:w-[280px]">
               <${Search} className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
               <${Input}
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { selectModel(null); setSearch(e.target.value); }}
                 placeholder="Filter models, fields and columns…"
                 aria-label="Filter relations"
                 className="h-[38px] pl-9 text-xs"
               />
             </div>
-            <${Select} value={keyFilter} onValueChange={(v) => setKeyFilter(v as KeyFilter)}>
+            <${Select} value={keyFilter} onValueChange={(v) => { selectModel(null); setKeyFilter(v as KeyFilter); }}>
               <${SelectTrigger} className="h-[38px] w-[210px] text-xs" aria-label="Foreign key">
                 <${SelectValue} />
               </${SelectTrigger}>
@@ -115,23 +123,29 @@ export function RelationsContent() {
           {verification && <${VerificationNote} verification={verification} className="mt-2.5" />}
 
           {(["all", ...${RELATION_TYPES}] as const).map((tabValue) => {
-            const grouped = groupByModel(getFiltered(tabValue));
+            const cards = Object.entries(groupByModel(getFiltered(tabValue)));
+            if (selectedModel) {
+              const rank = (model: string) => model === selectedModel ? 0 : connectedModels?.has(model) ? 1 : 2;
+              cards.sort(([a], [b]) => rank(a) - rank(b));
+            }
             return (
               <${TabsContent} key={tabValue} value={tabValue} className="mt-[18px]">
-                {Object.keys(grouped).length === 0 ? (
+                {cards.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-20 text-center">
                     <${GitBranch} className="mb-4 h-10 w-10 text-muted-foreground/30" />
                     <p className="text-sm text-muted-foreground">No relations found</p>
                   </div>
                 ) : (
                   <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))]">
-                    {Object.entries(grouped).map(([fromModel, rels]) => (
+                    {cards.map(([fromModel, rels]) => (
                       <${RelationModelCard}
                         key={fromModel}
                         fromModel={fromModel}
                         rels={rels}
                         connectedModels={connectedModels}
-                        onHoverModel={setHoveredModel}
+                        selected={selectedModel === fromModel}
+                        onSelectModel={selectModel}
+                        onHoverModel={selectedModel ? undefined : setHoveredModel}
                       />
                     ))}
                   </div>

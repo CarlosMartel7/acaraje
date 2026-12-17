@@ -77,7 +77,7 @@ export function generateConfigFiles(
   }
 
   // Only write a docker-compose.yml when the user said they'd actually use Docker locally.
-  if (docker) {
+  if (docker && !["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"].some(file => fs.existsSync(path.join(baseDir, file)))) {
     fs.writeFileSync(path.join(baseDir, "docker-compose.yml"), writeDockerCompose(dbProvider, storage).toString())
   }
 }
