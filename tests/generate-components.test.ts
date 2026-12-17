@@ -275,7 +275,7 @@ test("redesigned pages share PageHeader with the Direction F titles", () => {
 
 test("seeder banner lists the schema's real dependency order instead of hardcoded model names", () => {
   const seeder = files["routes/seeder/index.tsx"];
-  expect(seeder).toContain('models.map((m) => m.name).join(" → ")');
+  expect(seeder).toMatch(/models\.map\(\((\w+)\) => \1\.name\)\.join\(" → "\)/);
   expect(seeder).not.toMatch(/<strong>(User|Category)<\/strong>/);
 });
 
